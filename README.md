@@ -40,8 +40,22 @@ dotnet run --project tools/DemoData
 - Ordnerbaum mit Unterordnern, Sitzungen vom Typ RDP, SSH und Web; anlegen, bearbeiten, verschieben, löschen
 - Suche über Name, Host, URL, Benutzer, Beschreibung (Strg+K)
 - Übersicht mit Kopieren-Buttons; Passwort anzeigen/kopieren (Zwischenablage wird nach 30 s geleert)
-- Verbinden (vorerst extern): RDP über mstsc bzw. FreeRDP mit hinterlegten Zugangsdaten, SSH im System-Terminal, Web im Standardbrowser
-- Schnellverbindung in der Statusleiste, Favoriten, helles/dunkles Design
+- **SSH eingebettet in Tabs**: eigenes xterm-kompatibles Terminal (256 Farben/Truecolor, UTF-8, vim/top/htop, Maus, Scrollback, Markieren & Kopieren), Host-Schlüssel-Prüfung mit Warnung bei Änderung, Anmeldung per Passwort, Rückfrage (z. B. Einmalcode) oder Schlüssel aus `~/.ssh`
+- RDP extern über mstsc bzw. FreeRDP mit hinterlegten Zugangsdaten, Web im Standardbrowser, SSH optional im System-Terminal
+- Schnellverbindung in der Statusleiste (SSH: `benutzer@host:port`), Favoriten, helles/dunkles Design
+
+### Terminal-Tastenkürzel
+
+| Kürzel | Aktion |
+|---|---|
+| Strg+C mit Markierung · Strg+Umschalt+C | Kopieren |
+| Strg+Umschalt+V · Umschalt+Einfg · mittlere Maustaste | Einfügen |
+| Umschalt+Bild↑/↓ · Mausrad | Scrollback |
+| Strg+Mausrad | Schriftgröße |
+| Strg+Tab / Strg+Umschalt+Tab | Tab wechseln |
+| Enter (nach Verbindungsende) | Erneut verbinden |
+
+Bekannte Host-Schlüssel liegen in `%APPDATA%\IT-Desk\known_hosts.json` (macOS/Linux: `~/.config/IT-Desk/`).
 
 ## Struktur
 
@@ -52,6 +66,7 @@ dotnet run --project tools/DemoData
 | `src/ITDesk.Crypto` | Tresor, Schlüsselableitung, Verschlüsselung |
 | `src/ITDesk.Data.*` | `.itdesk`/SQLite, PostgreSQL, SQL Server |
 | `src/ITDesk.Protocols.*` | RDP, SSH, Web |
+| `src/ITDesk.Terminal` | Terminal-Emulator (VT100/xterm), unabhängig von der Oberfläche |
 | `tools/AotProbe` | Prüft, ob alle Kernbibliotheken unter Native AOT laufen |
 | `tools/DemoData` | Erzeugt eine Demo-`.itdesk`-Datei mit fiktiven Daten |
 | `assets/branding` | Logo-Paket |

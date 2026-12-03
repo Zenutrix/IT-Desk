@@ -5,7 +5,7 @@ namespace ITDesk.Protocols.Ssh;
 /// <summary>
 /// Startet SSH im System-Terminal (Windows Terminal / cmd, macOS Terminal, Linux-Terminal).
 /// OpenSSH nimmt kein Passwort über die Befehlszeile an – es wird daher in die Zwischenablage gelegt.
-/// Das eingebettete Terminal (SSH.NET) folgt in einer späteren Phase.
+/// Standard ist das eingebettete Terminal (<see cref="SshSession"/>); dieser Weg ist die Alternative „In externem Terminal öffnen“.
 /// </summary>
 public sealed class ExternalSshLauncher : IConnectionLauncher
 {

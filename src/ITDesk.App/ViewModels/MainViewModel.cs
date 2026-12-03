@@ -25,12 +25,27 @@ public partial class MainViewModel : ViewModelBase
     private readonly Dictionary<Guid, Entry> _entries = [];
     private readonly HashSet<Guid> _expanded = [];
     private CancellationTokenSource? _clipboardClear;
+    private readonly SemaphoreSlim _dialogGate = new(1, 1);
 
     public MainViewModel()
     {
+        Overview = new OverviewTabViewModel(this);
+        Tabs.Add(Overview);
+        SelectedTab = Overview;
         RefreshRecent();
         ApplyTheme(_settings.Theme);
     }
+
+    /// <summary>Bekannte SSH-Host-Schlüssel (pro Benutzer und Rechner).</summary>
+    public KnownHostsStore KnownHosts { get; } = new(KnownHostsStore.DefaultPath);
+
+    public OverviewTabViewModel Overview { get; }
+    public ObservableCollection<TabViewModel> Tabs { get; } = [];
+
+    [ObservableProperty]
+    public partial TabViewModel? SelectedTab { get; set; }
+
+    private IEnumerable<SshTabViewModel> SessionTabs => Tabs.OfType<SshTabViewModel>();
 
     [RelayCommand]
     private void SetTheme(string theme)
@@ -79,7 +94,8 @@ public partial class MainViewModel : ViewModelBase
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(SelectedEntry), nameof(SelectedFolder), nameof(HasSelection), nameof(NothingSelected))]
     [NotifyCanExecuteChangedFor(nameof(EditCommand), nameof(DeleteCommand), nameof(ConnectCommand), nameof(CopyHostCommand),
-        nameof(CopyUsernameCommand), nameof(CopyPasswordCommand), nameof(CopyDomainCommand), nameof(TogglePasswordCommand), nameof(ToggleFavoriteCommand))]
+        nameof(CopyUsernameCommand), nameof(CopyPasswordCommand), nameof(CopyDomainCommand), nameof(TogglePasswordCommand), nameof(ToggleFavoriteCommand),
+        nameof(ConnectExternalCommand))]
     public partial NodeViewModel? SelectedNode { get; set; }
 
     public EntryNodeViewModel? SelectedEntry => SelectedNode as EntryNodeViewModel;
@@ -223,6 +239,7 @@ public partial class MainViewModel : ViewModelBase
     [RelayCommand(CanExecute = nameof(CanUseSource))]
     private async Task Lock()
     {
+        if (!await ConfirmCloseSessionsAsync("Sperren")) return;
         var path = _source?.Location;
         await CloseSourceAsync();
         StatusText = "Gesperrt.";
@@ -232,12 +249,14 @@ public partial class MainViewModel : ViewModelBase
     [RelayCommand]
     private async Task CloseFile()
     {
+        if (!await ConfirmCloseSessionsAsync("Schließen")) return;
         await CloseSourceAsync();
         StatusText = "Datei geschlossen.";
     }
 
     private async Task CloseSourceAsync()
     {
+        CloseAllSessions();
         if (_source is not null) await _source.DisposeAsync();
         _source = null;
         _folders.Clear();
@@ -501,21 +520,45 @@ public partial class MainViewModel : ViewModelBase
         if (SelectedEntry is { } node) await LaunchAsync(node.Entry);
     }
 
+    private bool IsSshEntry() => SelectedNode is EntryNodeViewModel { Entry.Type: ConnectionType.Ssh };
+
+    /// <summary>SSH im System-Terminal statt im eingebetteten Tab öffnen.</summary>
+    [RelayCommand(CanExecute = nameof(IsSshEntry))]
+    private async Task ConnectExternal()
+    {
+        if (SelectedEntry is { } node) await LaunchAsync(node.Entry, external: true);
+    }
+
     [RelayCommand]
     private async Task QuickConnect()
     {
         var target = QuickConnectTarget.Trim();
         if (target.Length == 0) { StatusText = "Bitte Host oder URL eingeben."; return; }
         var entry = new Entry { Name = target, Type = QuickConnectType };
-        if (QuickConnectType == ConnectionType.Web) entry.Url = target; else entry.Host = target;
+        if (QuickConnectType == ConnectionType.Web) entry.Url = target;
+        else if (QuickConnectType == ConnectionType.Ssh)
+        {
+            if (!SshTarget.TryParse(target, out var user, out var host, out var port))
+            {
+                StatusText = "Ungültiges Ziel – Format: [benutzer@]host[:port]";
+                return;
+            }
+            (entry.Username, entry.Host, entry.Port) = (user, host, port);
+        }
+        else entry.Host = target;
         await LaunchAsync(entry);
     }
 
-    private async Task LaunchAsync(Entry entry)
+    private async Task LaunchAsync(Entry entry, bool external = false)
     {
         try
         {
             var password = entry.HasPassword && _source is not null ? await _source.GetPasswordAsync(entry.Id) : null;
+            if (entry.Type == ConnectionType.Ssh && !external)
+            {
+                OpenSshTab(entry, password);
+                return;
+            }
             var result = await _launchers[entry.Type].LaunchAsync(entry, password);
             if (result.CopyPasswordToClipboard && password is not null) await CopySensitiveAsync(password);
             StatusText = result.Message;
@@ -524,6 +567,68 @@ public partial class MainViewModel : ViewModelBase
         {
             StatusText = $"Verbindung fehlgeschlagen: {ex.Message}";
         }
+    }
+
+    private void OpenSshTab(Entry entry, string? password)
+    {
+        if (!LaunchGuard.IsSafeHost(entry.Host)) { StatusText = "Ungültiger oder fehlender Host."; return; }
+        var entryId = _entries.ContainsKey(entry.Id) ? entry.Id : (Guid?)null;
+        var tab = new SshTabViewModel(this, entryId, entry.Name, entry.Host!, entry.Port, entry.Username, password);
+        Tabs.Add(tab);
+        SelectedTab = tab;
+        StatusText = $"SSH-Sitzung „{entry.Name}“ geöffnet.";
+        _ = tab.StartAsync();
+    }
+
+    public void CloseTab(TabViewModel tab)
+    {
+        if (!tab.CanClose) return;
+        var index = Tabs.IndexOf(tab);
+        if (index < 0) return;
+        tab.Dispose();
+        Tabs.RemoveAt(index);
+        if (SelectedTab is null || SelectedTab == tab) SelectedTab = Tabs[Math.Min(index, Tabs.Count - 1)];
+    }
+
+    [RelayCommand]
+    private void NextTab() => SwitchTab(+1);
+
+    [RelayCommand]
+    private void PreviousTab() => SwitchTab(-1);
+
+    private void SwitchTab(int delta)
+    {
+        if (Tabs.Count < 2) return;
+        var index = SelectedTab is null ? 0 : Tabs.IndexOf(SelectedTab);
+        SelectedTab = Tabs[(index + delta + Tabs.Count) % Tabs.Count];
+    }
+
+    /// <summary>Alle eingebetteten Sitzungen trennen und schließen.</summary>
+    public void CloseAllSessions()
+    {
+        foreach (var tab in Tabs.Where(t => t.CanClose).ToList())
+        {
+            tab.Dispose();
+            Tabs.Remove(tab);
+        }
+        SelectedTab = Overview;
+    }
+
+    private async Task<bool> ConfirmCloseSessionsAsync(string action)
+    {
+        var active = SessionTabs.Count(t => t.State is SessionState.Connected or SessionState.Connecting);
+        if (active == 0) return true;
+        var text = active == 1 ? "Eine Sitzung ist noch verbunden und wird getrennt." : $"{active} Sitzungen sind noch verbunden und werden getrennt.";
+        return await ShowDialogAsync(new ConfirmDialogViewModel(action, text, $"{action} und trennen", danger: true, Controls.Icons.Ssh));
+    }
+
+    /// <summary>Im Anmeldedialog eingegebenes Passwort in der Sitzung speichern.</summary>
+    public async Task SaveSessionPasswordAsync(Guid entryId, string password)
+    {
+        if (_source is null || !_entries.TryGetValue(entryId, out var entry)) return;
+        var copy = entry.Clone();
+        await SaveAndRefresh(async () => await _source.SaveEntryAsync(copy, PasswordChange.Set(password)), () => _entries[copy.Id] = copy, copy.FolderId, SelectedNode?.Id ?? copy.Id);
+        StatusText = $"Passwort für „{copy.Name}“ gespeichert.";
     }
 
     [RelayCommand(CanExecute = nameof(HasEntry))]
@@ -596,11 +701,17 @@ public partial class MainViewModel : ViewModelBase
 
     // ---- Dialoge --------------------------------------------------------------------------
 
-    private async Task<bool> ShowDialogAsync(DialogViewModel dialog)
+    /// <summary>Zeigt einen Dialog; gleichzeitige Anfragen (z. B. mehrerer Sitzungen) werden nacheinander angezeigt.</summary>
+    public async Task<bool> ShowDialogAsync(DialogViewModel dialog)
     {
+        await _dialogGate.WaitAsync();
         Dialog = dialog;
         try { return await dialog.Result; }
-        finally { Dialog = null; }
+        finally
+        {
+            Dialog = null;
+            _dialogGate.Release();
+        }
     }
 
     public void CancelDialog() => Dialog?.CancelCommand.Execute(null);

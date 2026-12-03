@@ -3,6 +3,9 @@ using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using ITDesk.App.Controls;
 using ITDesk.App.Services;
 using ITDesk.App.ViewModels;
 
@@ -18,6 +21,31 @@ public partial class MainWindow : Window, IUiHost
     }
 
     private MainViewModel? Vm => DataContext as MainViewModel;
+
+    protected override void OnDataContextChanged(EventArgs e)
+    {
+        base.OnDataContextChanged(e);
+        if (Vm is { } vm) vm.PropertyChanged += OnVmPropertyChanged;
+    }
+
+    private void OnVmPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        // Nach einem Dialog bzw. Tabwechsel bekommt das Terminal des aktiven Tabs den Fokus zurück.
+        if ((e.PropertyName == nameof(MainViewModel.HasDialog) && Vm?.HasDialog == false) || e.PropertyName == nameof(MainViewModel.SelectedTab))
+            Dispatcher.UIThread.Post(FocusActiveTerminal, DispatcherPriority.Background);
+    }
+
+    private void FocusActiveTerminal()
+    {
+        if (Vm is not { HasDialog: false, SelectedTab: SshTabViewModel }) return;
+        this.GetVisualDescendants().OfType<TerminalView>().FirstOrDefault(t => t.IsEffectivelyVisible)?.Focus();
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        Vm?.CloseAllSessions();
+        base.OnClosed(e);
+    }
 
     protected override void OnKeyDown(KeyEventArgs e)
     {

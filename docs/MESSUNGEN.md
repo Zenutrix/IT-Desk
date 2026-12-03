@@ -48,3 +48,16 @@ Demo-Datei (`tools/DemoData`, 11 Einträge) geöffnet, Ruhezustand nach 5 s:
 Entsperren (Argon2id 64 MiB) dauert ca. 60–80 ms; danach wird der Argon2-Speicher wieder freigegeben.
 
 **Offen:** Welcher Modus Standard wird, entscheiden wir, wenn eingebettetes RDP läuft (Bildaufbau großer Auflösungen mit CPU- vs. GPU-Rendering messen). Bis dahin ist der Modus per Umgebungsvariable umschaltbar; später als Einstellung.
+
+## 2026-12-03 · Eingebettetes SSH-Terminal (Native AOT)
+
+Größe: **46,2 MB** ohne Debug-Symbole (ITDesk.exe 26,0 MB, Skia 11,1 MB, ANGLE 5,1 MB, SQLite 1,9 MB, HarfBuzz 1,7 MB, libsodium 0,4 MB) – SSH.NET und Terminal kosten +4,1 MB. 0 AOT-Warnungen.
+
+Echter Test gegen einen lokalen Wegwerf-Container (Alpine 3, OpenSSH, `127.0.0.1:2222`):
+
+- Host-Key-Dialog (Fingerabdruck stimmt mit `ssh-keygen -lf` überein), Warnung bei geändertem Schlüssel, Abbruch verweigert die Verbindung
+- Anmeldung per Passwort inkl. „Passwort speichern“, Wiederverbinden per Enter, Trennen beim Sperren (serverseitig geprüft)
+- `top`, `vi` (alternativer Bildschirm), Truecolor/256 Farben, Unterstreichen/Durchstreichen, CJK, UTF-8 hin und zurück, `stty size` folgt der Fenstergröße
+- `seq 1 20000` läuft flüssig durch; Scrollback, Markieren, Kopieren, Strg+C
+
+Speicher (GPU-Rendering) mit einer offenen Sitzung und vollem Scrollback (5 000 Zeilen): **192 MB Working Set / 147 MB privat** (ohne Sitzung 173 / 131 MB) → rund **16 MB je Sitzung**.

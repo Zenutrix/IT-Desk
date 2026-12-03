@@ -35,5 +35,6 @@
     <ProjectReference Include="..\ITDesk.Protocols.Rdp\ITDesk.Protocols.Rdp.csproj" />
     <ProjectReference Include="..\ITDesk.Protocols.Ssh\ITDesk.Protocols.Ssh.csproj" />
     <ProjectReference Include="..\ITDesk.Protocols.Web\ITDesk.Protocols.Web.csproj" />
+    <ProjectReference Include="..\ITDesk.Terminal\ITDesk.Terminal.csproj" />
   </ItemGroup>
 </Project>

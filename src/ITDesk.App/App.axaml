@@ -109,6 +109,11 @@
             <Setter Property="Width" Value="18" />
             <Setter Property="Height" Value="18" />
         </Style>
+        <Style Selector="Button.tabClose">
+            <Setter Property="Padding" Value="3" />
+            <Setter Property="Margin" Value="2,0,-6,0" />
+            <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+        </Style>
 
         <!-- Primärer Button in Markenfarbe -->
         <Style Selector="Button.primary">

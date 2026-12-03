@@ -78,7 +78,8 @@ IT-Desk/
 │  ├─ ITDesk.Data.PostgreSql/     PostgreSQL
 │  ├─ ITDesk.Data.SqlServer/      SQL Server
 │  ├─ ITDesk.Protocols.Rdp/       IronRDP / mstsc / FreeRDP
-│  ├─ ITDesk.Protocols.Ssh/       SSH.NET + Terminal-Control
+│  ├─ ITDesk.Protocols.Ssh/       SSH.NET-Sitzung, Known-Hosts (TOFU), externer Start
+│  ├─ ITDesk.Terminal/            VT100/xterm-Emulator, Tastatur-/Maus-Kodierung (ohne UI)
 │  └─ ITDesk.Protocols.Web/       WebView-Sitzungen
 ├─ tests/                         xUnit-Tests je Projekt
 ├─ installer/                     WiX (MSI), Velopack, macOS/Linux-Packaging
@@ -154,7 +155,7 @@ Erster Start: Assistent „Neue `.itdesk`-Datei anlegen“ oder „Mit PostgreSQ
 | Phase | Inhalt |
 |---|---|
 | **0 – Fundament** | Solution-Struktur, Avalonia-Gerüst, CI, `.itdesk`-Datei, Vault/Crypto, Ordnerbaum + Sitzungs-CRUD |
-| **1 – MVP** | SSH (eingebettetes Terminal), Web (eingebettet), RDP extern (mstsc / FreeRDP), Suche, Import aus RDM/Royal TS/mRemoteNG |
+| **1 – MVP** | SSH (eingebettetes Terminal in Tabs ✅), Web (eingebettet), RDP extern (mstsc / FreeRDP) ✅, Suche ✅ |
 | **2 – Team** | PostgreSQL + SQL Server, Benutzer/Rollen/ACL, Offline-Cache, Sync, Audit-Log |
 | **3 – RDP eingebettet** | IronRDP in Tabs, RD-Gateway, Multi-Monitor, Laufwerk-/Zwischenablage-Umleitung |
 | **4 – Erweiterungen** | VNC, SFTP-Browser, Telnet, PowerShell/WinRM, Passwort-Generator, Plugin-API |
@@ -167,4 +168,6 @@ Erster Start: Assistent „Neue `.itdesk`-Datei anlegen“ oder „Mit PostgreSQ
 2. ~~Git-Repo, Solution-Struktur, Avalonia-App mit Branding, AOT-Prüfung aller Treiber~~ ✅. Ergebnisse siehe [MESSUNGEN.md](MESSUNGEN.md).
    **Performance-Budget** (Native AOT): Kaltstart < 0,5 s ✅ (~0,1–0,3 s) · RAM im Leerlauf < 80 MB ✅ mit Software-Rendering (47 MB), ❌ mit GPU-Rendering (143 MB, davon ~95 MB GPU-Treiber) · Installation < 40 MB: aktuell 37,6 MB ohne Treiber, mit Treibern ~55–60 MB → Budget auf **< 60 MB unkomprimiert** angepasst. Budget-Messung als CI-Schritt einrichten.
 3. `ITDesk.Crypto` + `.itdesk`-Dateiformat inkl. Tests.
-4. UI-Grundgerüst: Ordnerbaum, Tabs, Sitzungseditor.
+4. ~~UI-Grundgerüst: Ordnerbaum, Tabs, Sitzungseditor~~ ✅
+5. ~~Eingebettetes SSH-Terminal in Tabs~~ ✅ – eigener Emulator (`ITDesk.Terminal`), Rendering per GlyphRun im festen Raster, Host-Key-Prüfung (TOFU, Warnung bei Änderung), Passwort/keyboard-interactive/Standardschlüssel aus `~/.ssh`.
+   Offen: Schlüsseldateien pro Sitzung, SSH-Agent, Port-Forwarding, Jump-Hosts, SFTP, Terminal-Einstellungen (Schrift, Farbschema).

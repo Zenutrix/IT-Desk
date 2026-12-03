@@ -1,0 +1,43 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ITDesk.App.ViewModels"
+             xmlns:c="using:ITDesk.App.Controls"
+             x:Class="ITDesk.App.Views.HostKeyDialogView"
+             x:DataType="vm:HostKeyDialogViewModel"
+             Width="520">
+    <StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="10">
+            <Panel>
+                <c:IconPath Data="{x:Static c:Icons.Key}" Stroke="{DynamicResource AccentTextBrush}" Width="22" Height="22" IsVisible="{Binding IsUnknown}" />
+                <c:IconPath Data="{x:Static c:Icons.Key}" Stroke="{DynamicResource DangerBrush}" Width="22" Height="22" IsVisible="{Binding IsChanged}" />
+            </Panel>
+            <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
+        </StackPanel>
+        <TextBlock Text="{Binding HostText}" Classes="muted" Margin="32,2,0,0" />
+
+        <TextBlock Text="{Binding Message}" TextWrapping="Wrap" Margin="0,14,0,0" FontSize="13" />
+
+        <Border Classes="field" Margin="0,14,0,0" Padding="12,10">
+            <StackPanel Spacing="8">
+                <StackPanel>
+                    <TextBlock Classes="fieldLabel" Text="Schlüsseltyp" />
+                    <SelectableTextBlock Text="{Binding KeyType}" />
+                </StackPanel>
+                <StackPanel>
+                    <TextBlock Classes="fieldLabel" Text="{Binding FingerprintLabel}" />
+                    <SelectableTextBlock Text="{Binding Fingerprint}" FontFamily="Cascadia Mono, Consolas, Menlo, monospace" TextWrapping="Wrap" />
+                </StackPanel>
+                <StackPanel IsVisible="{Binding IsChanged}">
+                    <TextBlock Classes="fieldLabel" Text="Bisher gespeicherter Fingerabdruck" />
+                    <SelectableTextBlock Text="{Binding KnownFingerprint}" FontFamily="Cascadia Mono, Consolas, Menlo, monospace" TextWrapping="Wrap" Opacity="0.75" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,22,0,0">
+            <Button x:Name="First" Content="Abbrechen" Command="{Binding CancelCommand}" CornerRadius="6" Padding="14,7" />
+            <Button Classes="primary" Content="{Binding ConfirmText}" Command="{Binding ConfirmCommand}" IsVisible="{Binding IsUnknown}" />
+            <Button Classes="danger" Content="{Binding ConfirmText}" Command="{Binding ConfirmCommand}" IsVisible="{Binding IsChanged}" />
+        </StackPanel>
+    </StackPanel>
+</UserControl>

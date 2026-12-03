@@ -27,6 +27,8 @@
         <KeyBinding Gesture="Ctrl+N" Command="{Binding NewEntryCommand}" CommandParameter="{x:Static core:ConnectionType.Rdp}" />
         <KeyBinding Gesture="Ctrl+Shift+N" Command="{Binding NewFolderCommand}" />
         <KeyBinding Gesture="F2" Command="{Binding EditCommand}" />
+        <KeyBinding Gesture="Ctrl+Tab" Command="{Binding NextTabCommand}" />
+        <KeyBinding Gesture="Ctrl+Shift+Tab" Command="{Binding PreviousTabCommand}" />
     </Window.KeyBindings>
 
     <Window.DataTemplates>
@@ -34,6 +36,11 @@
         <DataTemplate DataType="vm:FolderDialogViewModel"><v:FolderDialogView /></DataTemplate>
         <DataTemplate DataType="vm:EntryDialogViewModel"><v:EntryDialogView /></DataTemplate>
         <DataTemplate DataType="vm:ConfirmDialogViewModel"><v:ConfirmDialogView /></DataTemplate>
+        <DataTemplate DataType="vm:HostKeyDialogViewModel"><v:HostKeyDialogView /></DataTemplate>
+        <DataTemplate DataType="vm:CredentialsDialogViewModel"><v:CredentialsDialogView /></DataTemplate>
+        <DataTemplate DataType="vm:PromptDialogViewModel"><v:PromptDialogView /></DataTemplate>
+        <DataTemplate DataType="vm:OverviewTabViewModel"><v:OverviewView DataContext="{Binding MainViewModel}" /></DataTemplate>
+        <DataTemplate DataType="vm:SshTabViewModel"><v:SshTabView /></DataTemplate>
     </Window.DataTemplates>
 
     <Panel>
@@ -264,6 +271,7 @@
                                 <TreeView.ContextMenu>
                                     <ContextMenu>
                                         <MenuItem Header="Sitzung öffnen" Command="{Binding ConnectCommand}" />
+                                        <MenuItem Header="In externem Terminal öffnen" Command="{Binding ConnectExternalCommand}" />
                                         <Separator />
                                         <MenuItem Header="Neue RDP-Sitzung" Command="{Binding NewEntryCommand}" CommandParameter="{x:Static core:ConnectionType.Rdp}" />
                                         <MenuItem Header="Neue SSH-Sitzung" Command="{Binding NewEntryCommand}" CommandParameter="{x:Static core:ConnectionType.Ssh}" />
@@ -294,135 +302,23 @@
 
                 <GridSplitter Grid.Column="1" Width="1" Background="{DynamicResource DividerBrush}" ResizeDirection="Columns" />
 
-                <!-- Inhalt: Tabs (Übersicht; später eingebettete Sitzungen) -->
-                <TabControl Grid.Column="2" Padding="0" Margin="0">
-                    <TabItem>
-                        <TabItem.Header>
-                            <StackPanel Orientation="Horizontal" Spacing="7">
-                                <c:IconPath Data="{x:Static c:Icons.Info}" Width="15" Height="15" />
-                                <TextBlock Text="Übersicht" FontSize="13" VerticalAlignment="Center" />
+                <!-- Inhalt: Übersicht und eingebettete Sitzungen -->
+                <TabControl Grid.Column="2" Padding="0" Margin="0" ItemsSource="{Binding Tabs}" SelectedItem="{Binding SelectedTab}">
+                    <TabControl.ItemTemplate>
+                        <DataTemplate DataType="vm:TabViewModel">
+                            <StackPanel Orientation="Horizontal" Spacing="7" Background="Transparent" ToolTip.Tip="{Binding ToolTip}">
+                                <Panel Width="15" Height="15" VerticalAlignment="Center">
+                                    <c:IconPath Data="{Binding Icon}" Stroke="{Binding IconBrush}" Width="15" Height="15" />
+                                    <Ellipse Width="7" Height="7" Fill="{Binding StateBrush}" IsVisible="{Binding HasState}"
+                                             HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-3,-3" />
+                                </Panel>
+                                <TextBlock Text="{Binding Title}" FontSize="13" VerticalAlignment="Center" MaxWidth="200" TextTrimming="CharacterEllipsis" />
+                                <Button Classes="icon tabClose" Command="{Binding CloseCommand}" IsVisible="{Binding CanClose}" ToolTip.Tip="Schließen">
+                                    <c:IconPath Data="{x:Static c:Icons.Close}" Width="12" Height="12" />
+                                </Button>
                             </StackPanel>
-                        </TabItem.Header>
-
-                        <Panel>
-                            <!-- Nichts ausgewählt -->
-                            <StackPanel IsVisible="{Binding NothingSelected}" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="6">
-                                <TextBlock Text="Keine Sitzung ausgewählt" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" />
-                                <TextBlock Classes="muted" Text="Wähle links eine Sitzung aus oder lege über die Werkzeugleiste eine neue an." HorizontalAlignment="Center" />
-                            </StackPanel>
-
-                            <!-- Ordner ausgewählt -->
-                            <StackPanel IsVisible="{Binding SelectedFolder, Converter={x:Static ObjectConverters.IsNotNull}}" Margin="28,24" Spacing="18">
-                                <Grid ColumnDefinitions="Auto,*">
-                                    <Border Width="52" Height="52" CornerRadius="12" Background="{DynamicResource CardBrush}" Margin="0,0,16,0">
-                                        <c:IconPath Data="{x:Static c:Icons.Folder}" Stroke="{x:Static c:Icons.FolderBrush}" Width="28" Height="28" />
-                                    </Border>
-                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding SelectedFolder.Name}" FontSize="22" FontWeight="SemiBold" />
-                                        <TextBlock Classes="muted" Text="{Binding SelectedFolder.Summary}" />
-                                    </StackPanel>
-                                </Grid>
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <Button Classes="primary" Command="{Binding NewEntryCommand}" CommandParameter="{x:Static core:ConnectionType.Rdp}">
-                                        <StackPanel Orientation="Horizontal" Spacing="8"><c:IconPath Data="{x:Static c:Icons.Plus}" Width="16" Height="16" /><TextBlock Text="Sitzung hinzufügen" /></StackPanel>
-                                    </Button>
-                                    <Button Command="{Binding NewFolderCommand}" CornerRadius="6" Padding="14,7">
-                                        <StackPanel Orientation="Horizontal" Spacing="8"><c:IconPath Data="{x:Static c:Icons.FolderPlus}" Width="16" Height="16" /><TextBlock Text="Unterordner" /></StackPanel>
-                                    </Button>
-                                    <Button Command="{Binding EditCommand}" CornerRadius="6" Padding="14,7">
-                                        <StackPanel Orientation="Horizontal" Spacing="8"><c:IconPath Data="{x:Static c:Icons.Edit}" Width="16" Height="16" /><TextBlock Text="Umbenennen / verschieben" /></StackPanel>
-                                    </Button>
-                                </StackPanel>
-                            </StackPanel>
-
-                            <!-- Sitzung ausgewählt -->
-                            <DockPanel IsVisible="{Binding SelectedEntry, Converter={x:Static ObjectConverters.IsNotNull}}">
-                                <!-- Kopf -->
-                                <Border DockPanel.Dock="Top" Padding="24,18" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1">
-                                    <Grid ColumnDefinitions="Auto,*,Auto">
-                                        <Border Width="52" Height="52" CornerRadius="12" Background="{DynamicResource CardBrush}" Margin="0,0,16,0">
-                                            <c:IconPath Data="{Binding SelectedEntry.Icon}" Stroke="{Binding SelectedEntry.IconBrush}" Width="28" Height="28" />
-                                        </Border>
-                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                                <TextBlock Text="{Binding SelectedEntry.Name}" FontSize="22" FontWeight="SemiBold" />
-                                                <Button Classes="icon" Command="{Binding ToggleFavoriteCommand}" ToolTip.Tip="Favorit" Foreground="{DynamicResource MutedTextBrush}">
-                                                    <c:IconPath Data="{x:Static c:Icons.Star}"
-                                                                Fill="{Binding SelectedEntry.IsFavorite, Converter={x:Static c:Converters.FavoriteFill}}"
-                                                                Stroke="{Binding SelectedEntry.IsFavorite, Converter={x:Static c:Converters.FavoriteStroke}}" />
-                                                </Button>
-                                                <Border CornerRadius="4" Padding="7,1" VerticalAlignment="Center" Background="{Binding SelectedEntry.IconBrush}">
-                                                    <TextBlock Text="{Binding SelectedEntry.TypeName}" FontSize="11" FontWeight="SemiBold" Foreground="White" />
-                                                </Border>
-                                            </StackPanel>
-                                            <TextBlock Text="{Binding SelectedEntry.Subtitle}" Foreground="{DynamicResource AccentTextBrush}" FontSize="12" TextTrimming="CharacterEllipsis" />
-                                        </StackPanel>
-                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                            <Button Command="{Binding EditCommand}" CornerRadius="6" Padding="12,7" ToolTip.Tip="Bearbeiten (F2)">
-                                                <StackPanel Orientation="Horizontal" Spacing="8"><c:IconPath Data="{x:Static c:Icons.Edit}" Width="16" Height="16" /><TextBlock Text="Bearbeiten" /></StackPanel>
-                                            </Button>
-                                            <Button Classes="primary" Command="{Binding ConnectCommand}">
-                                                <StackPanel Orientation="Horizontal" Spacing="8"><c:IconPath Data="{x:Static c:Icons.Play}" Width="16" Height="16" /><TextBlock Text="Verbinden" /></StackPanel>
-                                            </Button>
-                                        </StackPanel>
-                                    </Grid>
-                                </Border>
-
-                                <!-- Fußzeile -->
-                                <TextBlock DockPanel.Dock="Bottom" Classes="muted" FontSize="12" HorizontalAlignment="Center" Margin="0,10,0,14"
-                                           Text="{Binding SelectedEntry.HistoryText}" />
-
-                                <!-- Felder -->
-                                <ScrollViewer>
-                                    <StackPanel Margin="0,8,0,0">
-                                        <Border Classes="field" IsVisible="{Binding SelectedEntry.HasHost}">
-                                            <Grid ColumnDefinitions="*,Auto">
-                                                <StackPanel><TextBlock Classes="fieldLabel" Text="Host" /><SelectableTextBlock Classes="fieldValue" Text="{Binding SelectedEntry.Host}" /></StackPanel>
-                                                <Button Grid.Column="1" Classes="icon" Command="{Binding CopyHostCommand}" ToolTip.Tip="Kopieren"><c:IconPath Data="{x:Static c:Icons.Copy}" /></Button>
-                                            </Grid>
-                                        </Border>
-                                        <Border Classes="field" IsVisible="{Binding SelectedEntry.HasPort}">
-                                            <StackPanel><TextBlock Classes="fieldLabel" Text="Port" /><SelectableTextBlock Classes="fieldValue" Text="{Binding SelectedEntry.PortText}" /></StackPanel>
-                                        </Border>
-                                        <Border Classes="field" IsVisible="{Binding SelectedEntry.HasUrl}">
-                                            <Grid ColumnDefinitions="*,Auto,Auto">
-                                                <StackPanel><TextBlock Classes="fieldLabel" Text="URL" /><SelectableTextBlock Classes="fieldValue" Text="{Binding SelectedEntry.Url}" /></StackPanel>
-                                                <Button Grid.Column="1" Classes="icon" Command="{Binding OpenUrlCommand}" ToolTip.Tip="Im Browser öffnen"><c:IconPath Data="{x:Static c:Icons.Link}" /></Button>
-                                                <Button Grid.Column="2" Classes="icon" Command="{Binding CopyHostCommand}" ToolTip.Tip="Kopieren"><c:IconPath Data="{x:Static c:Icons.Copy}" /></Button>
-                                            </Grid>
-                                        </Border>
-                                        <Border Classes="field" IsVisible="{Binding SelectedEntry.HasUsername}">
-                                            <Grid ColumnDefinitions="*,Auto">
-                                                <StackPanel><TextBlock Classes="fieldLabel" Text="Benutzername" /><SelectableTextBlock Classes="fieldValue" Text="{Binding SelectedEntry.Username}" /></StackPanel>
-                                                <Button Grid.Column="1" Classes="icon" Command="{Binding CopyUsernameCommand}" ToolTip.Tip="Kopieren"><c:IconPath Data="{x:Static c:Icons.Copy}" /></Button>
-                                            </Grid>
-                                        </Border>
-                                        <Border Classes="field" IsVisible="{Binding SelectedEntry.HasDomain}">
-                                            <Grid ColumnDefinitions="*,Auto">
-                                                <StackPanel><TextBlock Classes="fieldLabel" Text="Domäne" /><SelectableTextBlock Classes="fieldValue" Text="{Binding SelectedEntry.Domain}" /></StackPanel>
-                                                <Button Grid.Column="1" Classes="icon" Command="{Binding CopyDomainCommand}" ToolTip.Tip="Kopieren"><c:IconPath Data="{x:Static c:Icons.Copy}" /></Button>
-                                            </Grid>
-                                        </Border>
-                                        <Border Classes="field" IsVisible="{Binding SelectedEntry.HasPassword}">
-                                            <Grid ColumnDefinitions="*,Auto,Auto">
-                                                <StackPanel><TextBlock Classes="fieldLabel" Text="Passwort" /><SelectableTextBlock Classes="fieldValue" Text="{Binding PasswordDisplay}" FontFamily="Consolas, Menlo, monospace" /></StackPanel>
-                                                <Button Grid.Column="1" Classes="icon" Command="{Binding TogglePasswordCommand}" ToolTip.Tip="Anzeigen / verbergen">
-                                                    <c:IconPath Data="{Binding IsPasswordRevealed, Converter={x:Static c:Converters.RevealIcon}}" />
-                                                </Button>
-                                                <Button Grid.Column="2" Classes="icon" Command="{Binding CopyPasswordCommand}" ToolTip.Tip="Kopieren (wird nach 30 s gelöscht)"><c:IconPath Data="{x:Static c:Icons.Copy}" /></Button>
-                                            </Grid>
-                                        </Border>
-                                        <Border Classes="field" IsVisible="{Binding SelectedEntry.HasDescription}">
-                                            <StackPanel><TextBlock Classes="fieldLabel" Text="Beschreibung" /><SelectableTextBlock Text="{Binding SelectedEntry.Description}" TextWrapping="Wrap" Margin="0,4,0,0" /></StackPanel>
-                                        </Border>
-                                        <Border Classes="field" IsVisible="{Binding SelectedEntry.HasNotes}">
-                                            <StackPanel><TextBlock Classes="fieldLabel" Text="Notizen" /><SelectableTextBlock Text="{Binding SelectedEntry.Notes}" TextWrapping="Wrap" Margin="0,4,0,0" /></StackPanel>
-                                        </Border>
-                                    </StackPanel>
-                                </ScrollViewer>
-                            </DockPanel>
-                        </Panel>
-                    </TabItem>
+                        </DataTemplate>
+                    </TabControl.ItemTemplate>
                 </TabControl>
             </Grid>
 

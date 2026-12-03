@@ -9,6 +9,7 @@
     <Project Path="src/ITDesk.Protocols.Rdp/ITDesk.Protocols.Rdp.csproj" />
     <Project Path="src/ITDesk.Protocols.Ssh/ITDesk.Protocols.Ssh.csproj" />
     <Project Path="src/ITDesk.Protocols.Web/ITDesk.Protocols.Web.csproj" />
+    <Project Path="src/ITDesk.Terminal/ITDesk.Terminal.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/ITDesk.Core.Tests/ITDesk.Core.Tests.csproj" />

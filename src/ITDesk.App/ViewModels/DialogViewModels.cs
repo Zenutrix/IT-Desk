@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ITDesk.Core;
 using ITDesk.Crypto;
+using ITDesk.Protocols.Ssh;
 
 namespace ITDesk.App.ViewModels;
 
@@ -239,10 +240,79 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
     private static string? NullIfEmpty(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 }
 
-public sealed class ConfirmDialogViewModel(string title, string message, string confirmText, bool danger) : DialogViewModel
+public sealed class ConfirmDialogViewModel(string title, string message, string confirmText, bool danger, Avalonia.Media.Geometry? icon = null) : DialogViewModel
 {
+    public Avalonia.Media.Geometry Icon { get; } = icon ?? Controls.Icons.Delete;
     public override string Title { get; } = title;
     public string Message { get; } = message;
     public override string ConfirmText { get; } = confirmText;
     public override bool IsDanger { get; } = danger;
+}
+
+/// <summary>Unbekannter oder geänderter SSH-Host-Schlüssel.</summary>
+public sealed class HostKeyDialogViewModel(HostKeyInfo key, bool changed, string? knownFingerprint) : DialogViewModel
+{
+    public bool IsChanged { get; } = changed;
+    public bool IsUnknown => !IsChanged;
+    public override string Title => IsChanged ? "Host-Schlüssel hat sich geändert!" : "Unbekannter Host";
+    public override string ConfirmText => IsChanged ? "Neuen Schlüssel akzeptieren" : "Vertrauen und verbinden";
+    public override bool IsDanger => IsChanged;
+    public string HostText { get; } = key.Port == 22 ? key.Host : $"{key.Host}:{key.Port}";
+    public string KeyType { get; } = key.KeyLength > 0 ? $"{key.KeyType} ({key.KeyLength} Bit)" : key.KeyType;
+    public string Fingerprint { get; } = key.Fingerprint;
+    public string? KnownFingerprint { get; } = knownFingerprint;
+    public string FingerprintLabel => IsChanged ? "Neuer Fingerabdruck" : "Fingerabdruck";
+
+    public string Message => IsChanged
+        ? "Der Server hat einen anderen Schlüssel vorgelegt als bei der letzten Verbindung. Das kann eine Neuinstallation sein – oder ein Angriff (Man-in-the-Middle). Verbinde nur, wenn du die Änderung bestätigen kannst."
+        : "Zu diesem Host gibt es noch keinen gespeicherten Schlüssel. Vergleiche den Fingerabdruck mit dem des Servers (ssh-keygen -lf /etc/ssh/ssh_host_*_key.pub), bevor du vertraust.";
+}
+
+/// <summary>Benutzername und/oder Passwort für eine Verbindung abfragen.</summary>
+public sealed partial class CredentialsDialogViewModel : DialogViewModel
+{
+    public CredentialsDialogViewModel(string target, string? username, string? message, bool canSave)
+    {
+        Target = target;
+        Username = username ?? "";
+        Message = message;
+        CanSave = canSave;
+        AskUsername = string.IsNullOrEmpty(username);
+    }
+
+    public override string Title => "Anmelden";
+    public override string ConfirmText => "Verbinden";
+    public string Target { get; }
+    public string? Message { get; }
+    public bool HasMessage => !string.IsNullOrEmpty(Message);
+    public bool CanSave { get; }
+    public bool AskUsername { get; }
+    public string PasswordPlaceholder => AskUsername ? "Leer lassen für Anmeldung per SSH-Schlüssel" : "";
+
+    [ObservableProperty] public partial string Username { get; set; }
+    [ObservableProperty] public partial string Password { get; set; } = "";
+    [ObservableProperty] public partial bool SavePassword { get; set; }
+
+    protected override Task<bool> ValidateAsync()
+    {
+        if (string.IsNullOrWhiteSpace(Username)) { Error = "Bitte Benutzername eingeben."; return Task.FromResult(false); }
+        if (!LaunchGuard.IsSafeUser(Username.Trim())) { Error = "Der Benutzername enthält ungültige Zeichen."; return Task.FromResult(false); }
+        Username = Username.Trim();
+        return Task.FromResult(true);
+    }
+}
+
+/// <summary>Rückfrage des Servers, z. B. Einmalcode bei Zwei-Faktor-Anmeldung.</summary>
+public sealed partial class PromptDialogViewModel(string target, string instruction, string prompt, bool echo) : DialogViewModel
+{
+    public override string Title => "Rückfrage des Servers";
+    public override string ConfirmText => "Senden";
+    public string Target { get; } = target;
+    public string Instruction { get; } = instruction;
+    public bool HasInstruction => !string.IsNullOrWhiteSpace(Instruction);
+    public string Prompt { get; } = string.IsNullOrWhiteSpace(prompt) ? "Antwort" : prompt.Trim();
+    public bool Echo { get; } = echo;
+    public char PasswordChar => Echo ? '\0' : '●';
+
+    [ObservableProperty] public partial string Answer { get; set; } = "";
 }

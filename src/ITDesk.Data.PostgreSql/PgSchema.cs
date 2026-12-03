@@ -12,10 +12,10 @@ namespace ITDesk.Data.PostgreSql;
 public static class PgSchema
 {
     /// <summary>Schema-Stand, den dieses Programm erwartet und anlegen kann.</summary>
-    public const int CurrentVersion = 1;
+    public const int CurrentVersion = 2;
 
     /// <summary>Schema-Stand, den dieser Client dem Server meldet (Versionssperre per Row-Level-Security).</summary>
-    public const int ClientSchema = 1;
+    public const int ClientSchema = 2;
 
     /// <summary>Mindestversion des Programms für Datenbanken mit diesem Schema (Contract-Phase, docs/UPDATES.md).</summary>
     public const string MinAppVersion = "0.1.0";
@@ -50,7 +50,7 @@ public static class PgSchema
         public string Checksum => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Template.ReplaceLineEndings("\n"))))[..16];
     }
 
-    internal static readonly Migration[] Migrations = [new(1, Migration1)];
+    internal static readonly Migration[] Migrations = [new(1, Migration1), new(2, Migration2)];
 
     /// <summary>SQL einer Migration mit eingesetzten Rollen- und Datenbanknamen.</summary>
     internal static string Render(string template, string database, RoleNames roles) => template
@@ -432,5 +432,31 @@ public static class PgSchema
         CREATE POLICY p_self ON itdesk.users
           USING (itdesk.client_ok() AND (login = current_user OR itdesk.is_admin()))
           WITH CHECK (itdesk.client_ok() AND (login = current_user OR itdesk.is_admin()));
+        """;
+
+    // ───────────────────────────── Migration 2 ─────────────────────────────
+    // Abgleich für den Offline-Cache: Jede Zeile trägt die Transaktions-ID ihrer letzten Änderung (xid8).
+    // Clients merken sich pg_snapshot_xmin() ihres letzten Abrufs und holen danach alle Zeilen mit txid >= diesem Wert –
+    // so gehen auch Änderungen aus Transaktionen nicht verloren, die beim Abruf noch liefen.
+
+    private const string Migration2 = """
+        CREATE FUNCTION itdesk.stamp_txid() RETURNS trigger
+          LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $f$
+        BEGIN
+          NEW.txid := pg_current_xact_id();
+          RETURN NEW;
+        END
+        $f$;
+        REVOKE ALL ON FUNCTION itdesk.stamp_txid() FROM PUBLIC;
+
+        ALTER TABLE itdesk.folders ADD COLUMN txid xid8 NOT NULL DEFAULT pg_current_xact_id();
+        ALTER TABLE itdesk.entries ADD COLUMN txid xid8 NOT NULL DEFAULT pg_current_xact_id();
+        ALTER TABLE itdesk.objects ADD COLUMN txid xid8 NOT NULL DEFAULT pg_current_xact_id();
+        CREATE INDEX ix_folders_txid ON itdesk.folders(txid);
+        CREATE INDEX ix_entries_txid ON itdesk.entries(txid);
+        CREATE INDEX ix_objects_txid ON itdesk.objects(txid);
+        CREATE TRIGGER trg_folders_txid BEFORE INSERT OR UPDATE ON itdesk.folders FOR EACH ROW EXECUTE FUNCTION itdesk.stamp_txid();
+        CREATE TRIGGER trg_entries_txid BEFORE INSERT OR UPDATE ON itdesk.entries FOR EACH ROW EXECUTE FUNCTION itdesk.stamp_txid();
+        CREATE TRIGGER trg_objects_txid BEFORE INSERT OR UPDATE ON itdesk.objects FOR EACH ROW EXECUTE FUNCTION itdesk.stamp_txid();
         """;
 }

@@ -23,6 +23,11 @@ public sealed class PgTestServer : IAsyncDisposable
     public const string Host = "127.0.0.1";
     public const int Port = 55432;
 
+    // Lokale Kopien (Offline-Cache) der Tests nicht im Benutzerprofil ablegen.
+    private static readonly string CacheDir = Path.Combine(Path.GetTempPath(), $"itdesk-test-cache-{Environment.ProcessId}");
+
+    static PgTestServer() => Environment.SetEnvironmentVariable("ITDESK_CACHE_DIR", CacheDir);
+
     public string Database { get; } = "itdesk_t" + Guid.NewGuid().ToString("N")[..10];
     public string Id => Database[8..];
     public string SuperPassword { get; } = ReadPassword();
@@ -69,6 +74,75 @@ public sealed class PgTestServer : IAsyncDisposable
             await using var cmd = new NpgsqlCommand($"DROP ROLE IF EXISTS \"{role}\"", conn);
             await cmd.ExecuteNonQueryAsync();
         }
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        try { Directory.Delete(CacheDir, recursive: true); }
+        catch (IOException) { /* Tests laufen nacheinander; Rest räumt das Temp-Verzeichnis */ }
+        catch (UnauthorizedAccessException) { }
+    }
+}
+
+/// <summary>TCP-Weiterleitung zum Testserver, die sich ab- und wieder einschalten lässt (simuliert einen Serverausfall).</summary>
+public sealed class TcpProxy : IAsyncDisposable
+{
+    private readonly List<System.Net.Sockets.TcpClient> _open = [];
+    private System.Net.Sockets.TcpListener? _listener;
+
+    public int Port { get; private set; }
+
+    public static TcpProxy Start()
+    {
+        var proxy = new TcpProxy();
+        proxy.Resume();
+        return proxy;
+    }
+
+    public void Resume()
+    {
+        _listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, Port);
+        _listener.Start();
+        Port = ((System.Net.IPEndPoint)_listener.LocalEndpoint).Port;
+        var listener = _listener;
+        _ = Task.Run(async () =>
+        {
+            while (true)
+            {
+                System.Net.Sockets.TcpClient client;
+                try { client = await listener.AcceptTcpClientAsync(); }
+                catch (Exception) { return; }
+                var upstream = new System.Net.Sockets.TcpClient();
+                try { await upstream.ConnectAsync(PgTestServer.Host, PgTestServer.Port); }
+                catch (Exception) { client.Dispose(); continue; }
+                lock (_open) _open.AddRange([client, upstream]);
+                _ = PumpAsync(client, upstream);
+                _ = PumpAsync(upstream, client);
+            }
+        });
+    }
+
+    /// <summary>Server „weg“: keine neuen Verbindungen, bestehende werden getrennt.</summary>
+    public void Stop()
+    {
+        _listener?.Stop();
+        _listener = null;
+        lock (_open)
+        {
+            foreach (var c in _open) c.Dispose();
+            _open.Clear();
+        }
+    }
+
+    private static async Task PumpAsync(System.Net.Sockets.TcpClient from, System.Net.Sockets.TcpClient to)
+    {
+        try { await from.GetStream().CopyToAsync(to.GetStream()); }
+        catch (Exception) { /* getrennt */ }
+        from.Dispose();
+        to.Dispose();
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        Stop();
+        return ValueTask.CompletedTask;
     }
 }
 
@@ -209,8 +283,9 @@ public class PgDataSourceTests
         Assert.Equal("fw-pass", await bertDs.GetPasswordAsync(entry.Id));
         await Assert.ThrowsAsync<DataSourceException>(() => bertDs.SaveFolderAsync(new Folder { Name = "x" }));
 
-        // Rolle ändern wirkt sofort in der offenen Sitzung.
+        // Rolle ändern wirkt beim nächsten Abgleich (in der App sofort per Benachrichtigung).
         await adminDs.SetUserRoleAsync(bert, ServerRole.User);
+        await bertDs.SyncNowAsync();
         Assert.Single(await bertDs.GetEntriesAsync());
         Assert.Equal(ServerRole.User, bertDs.Role);
         await bertDs.SaveFolderAsync(new Folder { Name = "Von Bert" });
@@ -220,6 +295,7 @@ public class PgDataSourceTests
 
         // Anna entfernen → Schlüsselwechsel; Admin und Bert (offene Sitzung) lesen weiter, Anna kommt nicht mehr rein.
         await adminDs.RemoveUserAsync(anna);
+        await bertDs.SyncNowAsync();
         Assert.Equal("fw-pass", await adminDs.GetPasswordAsync(entry.Id));
         Assert.Equal("fw-pass", await bertDs.GetPasswordAsync(entry.Id));
         Assert.Equal(2, (await bertDs.GetFoldersAsync()).Count); // „Von Anna“ + „Von Bert“ nach Neuverschlüsselung lesbar
@@ -266,6 +342,113 @@ public class PgDataSourceTests
         Assert.Same(tcs.Task, done);
         await Task.Delay(600);
         Assert.Equal(0, ownChanges); // eigene Änderungen lösen kein Neuladen aus
+    }
+
+    [PgFact]
+    public async Task Offline_Copy_Writes_And_Reconnect()
+    {
+        var (server, admin) = await SetUpAsync();
+        await using var _ = server;
+        await using var proxy = TcpProxy.Start();
+        var profile = server.As(admin) with { Port = proxy.Port };
+
+        var folder = new Folder { Name = "Kunden" };
+        var entry = new Entry { Name = "Router", FolderId = folder.Id, Type = ConnectionType.Ssh, Host = "10.0.0.1" };
+        await using (var online = await PgDataSource.OpenAsync(profile, AdminPw))
+        {
+            await online.SaveFolderAsync(folder);
+            await online.SaveEntryAsync(entry, PasswordChange.Set("router-pw"));
+            Assert.Equal(0, online.PendingChanges);
+        }
+
+        // Server weg: die lokale Kopie öffnet mit demselben Passwort.
+        proxy.Stop();
+        await Assert.ThrowsAsync<WrongPasswordException>(() => PgDataSource.OpenAsync(profile, "falsches-passwort"));
+        await using var off = await PgDataSource.OpenAsync(profile, AdminPw);
+        Assert.Equal(DataSourceState.Offline, off.State);
+        Assert.Equal("router-pw", await off.GetPasswordAsync(entry.Id));
+
+        var loaded = Assert.Single(await off.GetEntriesAsync());
+        loaded.Notes = "offline geändert";
+        await off.SaveEntryAsync(loaded, PasswordChange.Set("neues-pw"));
+        var newFolder = new Folder { Name = "Offline angelegt" };
+        await off.SaveFolderAsync(newFolder);
+        var temp = new Folder { Name = "Nur kurz" };
+        await off.SaveFolderAsync(temp);
+        await off.DeleteFolderAsync(temp.Id); // nie übertragen → einfach weg
+        Assert.Equal(2, off.PendingChanges);
+        Assert.Equal(2, (await off.GetFoldersAsync()).Count);
+
+        // Server wieder da → Abgleich überträgt alles.
+        proxy.Resume();
+        await off.SyncNowAsync();
+        Assert.Equal(DataSourceState.Online, off.State);
+        Assert.Equal(0, off.PendingChanges);
+
+        // Kontrolle mit einem zweiten Client (direkt, eigene lokale Kopie).
+        await using var check = await PgDataSource.OpenAsync(server.As(admin), AdminPw);
+        Assert.Equal("offline geändert", Assert.Single(await check.GetEntriesAsync()).Notes);
+        Assert.Equal("neues-pw", await check.GetPasswordAsync(entry.Id));
+        Assert.Equal(["Kunden", "Offline angelegt"], (await check.GetFoldersAsync()).Select(f => f.Name).Order());
+
+        // Änderung des zweiten Clients kommt beim nächsten Abgleich an; Löschen wird übertragen.
+        await check.DeleteFolderAsync(folder.Id);
+        await off.SyncNowAsync();
+        Assert.Empty(await off.GetEntriesAsync());
+        Assert.Equal("Offline angelegt", Assert.Single(await off.GetFoldersAsync()).Name);
+    }
+
+    [PgFact]
+    public async Task Offline_Conflict_Keeps_Copy()
+    {
+        var (server, admin) = await SetUpAsync();
+        await using var _ = server;
+        await using var proxy = TcpProxy.Start();
+        await using var a = await PgDataSource.OpenAsync(server.As(admin) with { Port = proxy.Port }, AdminPw);
+        await using var b = await PgDataSource.OpenAsync(server.As(admin), AdminPw);
+        var notices = new List<string>();
+        a.Notice += n => { lock (notices) notices.Add(n); };
+
+        var entry = new Entry { Name = "Firewall", Type = ConnectionType.Ssh, Host = "fw" };
+        await a.SaveEntryAsync(entry, PasswordChange.Set("fw-pw"));
+        var folder = new Folder { Name = "Alt" };
+        await a.SaveFolderAsync(folder);
+        await b.SyncNowAsync();
+
+        // A verliert die Verbindung und ändert offline; B ändert gleichzeitig online.
+        proxy.Stop();
+        var mine = Assert.Single(await a.GetEntriesAsync());
+        mine.Notes = "von A";
+        await a.SaveEntryAsync(mine, PasswordChange.Keep);
+        Assert.Equal(DataSourceState.Offline, a.State);
+        var myFolder = Assert.Single(await a.GetFoldersAsync());
+        myFolder.Name = "Von A umbenannt";
+        await a.SaveFolderAsync(myFolder);
+
+        var theirs = Assert.Single(await b.GetEntriesAsync());
+        theirs.Notes = "von B";
+        await b.SaveEntryAsync(theirs, PasswordChange.Keep);
+        var theirFolder = Assert.Single(await b.GetFoldersAsync());
+        theirFolder.Name = "Von B umbenannt";
+        await b.SaveFolderAsync(theirFolder);
+
+        proxy.Resume();
+        await a.SyncNowAsync();
+        Assert.Equal(0, a.PendingChanges);
+
+        // Sitzung: Server-Fassung bleibt, die eigene liegt als Kopie daneben (mit Passwort). Ordner: Server gewinnt.
+        var entries = await a.GetEntriesAsync();
+        Assert.Equal(2, entries.Count);
+        Assert.Equal("von B", entries.Single(e => e.Id == entry.Id).Notes);
+        var copy = entries.Single(e => e.Id != entry.Id);
+        Assert.Contains("Konflikt", copy.Name);
+        Assert.Equal("von A", copy.Notes);
+        Assert.Equal("fw-pw", await a.GetPasswordAsync(copy.Id));
+        Assert.Equal("Von B umbenannt", Assert.Single(await a.GetFoldersAsync()).Name);
+        lock (notices) Assert.Equal(2, notices.Count);
+
+        await b.SyncNowAsync();
+        Assert.Equal(2, (await b.GetEntriesAsync()).Count);
     }
 
     [Fact]

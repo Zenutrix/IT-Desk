@@ -40,13 +40,14 @@ dotnet run --project tools/DemoData
 
 **Neu in diesem Stand**
 
-- **Team-Server (PostgreSQL)**, zunächst im Online-Betrieb:
+- **Team-Server (PostgreSQL)** mit lokaler Kopie für den Offline-Betrieb:
   - Datei → Mit Server verbinden … / Server einrichten …; der Assistent richtet eine leere Datenbank ein (Schema, Rollen, erster Administrator) oder erzeugt ein SQL-Skript für den DBA.
   - Ende-zu-Ende-verschlüsselt: eigenes Schlüsselpaar pro Benutzer, gemeinsamer Team-Schlüssel; der Server sieht keine Inhalte.
   - Eigenes Datenbank-Konto pro Benutzer, Rollen Nur lesen / Bearbeiten / Administrator, serverseitig über Row-Level-Security durchgesetzt (Extras → Benutzer & Rechte).
   - Änderungen anderer erscheinen sofort; gleichzeitige Änderungen werden erkannt.
   - Entfernen eines Benutzers erneuert den Team-Schlüssel; ältere Programmversionen werden serverseitig ausgesperrt.
-  - Anleitung: [docs/SERVER-SETUP.md](docs/SERVER-SETUP.md). Offline-Cache und Synchronisation folgen.
+  - Ohne Server weiterarbeiten: verschlüsselte lokale Kopie, Änderungen werden nach dem Wiederverbinden übertragen; bei gleichzeitigen Änderungen an einer Sitzung bleibt die eigene Fassung als Konflikt-Kopie erhalten.
+  - Anleitung: [docs/SERVER-SETUP.md](docs/SERVER-SETUP.md).
 - **Lostippen im Baum**:
   - Ordner oder Eintrag markieren und lostippen, z. B. „Inter“, springt zum passenden Eintrag (auch in zugeklappten Ordnern).
   - Erneutes Drücken desselben Buchstabens springt weiter.

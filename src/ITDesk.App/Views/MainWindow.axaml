@@ -111,6 +111,7 @@
                             <Separator IsVisible="{Binding IsServerSource}" />
                             <MenuItem Header="Benutzer &amp; Rechte …" Command="{Binding ManageServerUsersCommand}" IsVisible="{Binding IsServerAdmin}" />
                             <MenuItem Header="Passwort ändern …" Command="{Binding ChangeServerPasswordCommand}" IsVisible="{Binding IsServerSource}" />
+                            <MenuItem Header="Jetzt abgleichen" Command="{Binding SyncServerCommand}" IsVisible="{Binding IsServerSource}" />
                         </MenuItem>
                         <MenuItem Header="_Hilfe">
                             <MenuItem Header="{Binding AppVersion}" IsEnabled="False" />

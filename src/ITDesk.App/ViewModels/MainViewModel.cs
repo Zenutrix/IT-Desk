@@ -252,7 +252,7 @@ public partial class MainViewModel : ViewModelBase
         DataSourceState.Online => "Mit der Datenbank verbunden – Änderungen werden sofort gespeichert.",
         DataSourceState.Offline => PendingChanges > 0
             ? $"Datenbank nicht erreichbar. {PendingChanges} Änderung(en) werden synchronisiert, sobald die Verbindung wieder steht."
-            : "Datenbank nicht erreichbar – es wird automatisch neu verbunden. Bis dahin sind keine Änderungen möglich; geöffnete Sitzungen laufen weiter.",
+            : "Datenbank nicht erreichbar – es wird mit der lokalen Kopie gearbeitet und automatisch neu verbunden. Änderungen werden danach übertragen.",
         DataSourceState.Connecting => "Verbindung zur Datenbank wird aufgebaut …",
         _ => "Lokale Datei – keine Datenbankverbindung nötig. Alle Inhalte liegen verschlüsselt auf diesem Gerät.",
     };
@@ -473,6 +473,7 @@ public partial class MainViewModel : ViewModelBase
         DataSourceLocation = source is PgDataSource pg ? ServerLocationText(pg) : source.Location;
         source.StateChanged += OnSourceStateChanged;
         source.RemoteChanged += OnRemoteChanged;
+        if (source is PgDataSource pgSource) pgSource.Notice += OnServerNotice;
         UpdateSourceState();
         FilterText = "";
         IsOpen = true;
@@ -622,6 +623,7 @@ public partial class MainViewModel : ViewModelBase
         {
             _source.StateChanged -= OnSourceStateChanged;
             _source.RemoteChanged -= OnRemoteChanged;
+            if (_source is PgDataSource pgSource) pgSource.Notice -= OnServerNotice;
             await _source.DisposeAsync();
         }
         _source = null;
@@ -664,6 +666,7 @@ public partial class MainViewModel : ViewModelBase
         OnPropertyChanged(nameof(IsServerAdmin));
         ManageServerUsersCommand.NotifyCanExecuteChanged();
         ChangeServerPasswordCommand.NotifyCanExecuteChanged();
+        SyncServerCommand.NotifyCanExecuteChanged();
     }
 
     [RelayCommand]
@@ -697,7 +700,14 @@ public partial class MainViewModel : ViewModelBase
     private async Task SetupServerAsync(ServerProfile? preset)
     {
         var dlg = new ServerSetupDialogViewModel(preset, name => Host?.PickDownloadTargetAsync(name) ?? Task.FromResult<string?>(null));
-        if (!await ShowDialogAsync(dlg) || dlg.AdminProfile is not { } admin) return;
+        if (!await ShowDialogAsync(dlg)) return;
+        if (dlg.UpgradedOnly)
+        {
+            StatusText = "Datenbank ist auf dem aktuellen Stand. Jetzt mit dem eigenen Konto anmelden.";
+            await ConnectServerAsync(preset is null ? null : dlg.Draft(preset.Username));
+            return;
+        }
+        if (dlg.AdminProfile is not { } admin) return;
 
         // Direkt als neuer Administrator anmelden – dabei entsteht der Team-Schlüssel.
         StatusText = "Server eingerichtet. Anmeldung als Administrator, Team-Schlüssel wird erzeugt …";
@@ -725,7 +735,10 @@ public partial class MainViewModel : ViewModelBase
                 return;
             }
             await AttachAsync(source);
-            StatusText = $"Verbunden mit {source.DisplayName} als {source.Login} ({source.Role.Display()}).";
+            StatusText = source.State == DataSourceState.Offline
+                ? $"{source.Profile.Host} nicht erreichbar – lokale Kopie von {source.DisplayName} geöffnet. Änderungen werden übertragen, sobald der Server wieder da ist."
+                : $"Verbunden mit {source.DisplayName} als {source.Login} ({source.Role.Display()}).";
+            if (source.TakeNotices() is { Count: > 0 } notices) StatusText = notices[^1];
         }
         catch (Exception ex)
         {
@@ -733,7 +746,7 @@ public partial class MainViewModel : ViewModelBase
             StatusText = $"Laden fehlgeschlagen: {ex.Message}";
             return;
         }
-        if (source.MustChangePassword)
+        if (source.MustChangePassword && source.State == DataSourceState.Online)
         {
             if (await ShowDialogAsync(new ChangePasswordDialogViewModel(source, forced: true)))
                 StatusText = "Eigenes Passwort gespeichert.";
@@ -761,7 +774,29 @@ public partial class MainViewModel : ViewModelBase
         if (await ShowDialogAsync(new ChangePasswordDialogViewModel(pg, forced: false))) StatusText = "Passwort geändert.";
     }
 
+    private bool CanSyncServer() => IsServerSource;
+
+    /// <summary>Sofort mit dem Server abgleichen (sonst automatisch bei Änderungen und nach dem Wiederverbinden).</summary>
+    [RelayCommand(CanExecute = nameof(CanSyncServer))]
+    private async Task SyncServer()
+    {
+        if (_source is not PgDataSource pg) return;
+        StatusText = "Gleiche mit dem Server ab …";
+        try
+        {
+            await pg.SyncNowAsync();
+            await ReloadFromSourceAsync();
+            StatusText = $"Abgeglichen ({DateTime.Now:HH:mm:ss}).";
+        }
+        catch (Exception ex)
+        {
+            StatusText = $"Abgleich nicht möglich: {ex.Message}";
+        }
+    }
+
     private void OnRemoteChanged() => Avalonia.Threading.Dispatcher.UIThread.Post(async () => await ReloadFromSourceAsync(remote: true));
+
+    private void OnServerNotice(string message) => Avalonia.Threading.Dispatcher.UIThread.Post(() => StatusText = message);
 
     /// <summary>Ordner, Sitzungen und Bibliothek neu laden (Änderungen anderer Benutzer oder nach einem Konflikt).</summary>
     public async Task ReloadFromSourceAsync(bool remote = false)
@@ -779,7 +814,7 @@ public partial class MainViewModel : ViewModelBase
             await ReloadLibraryAsync();
             RebuildTree();
             ApplyTerminalSettingsToTabs();
-            if (remote) StatusText = $"Änderungen anderer Benutzer geladen ({DateTime.Now:HH:mm:ss}).";
+            if (remote) StatusText = $"Stand vom Server übernommen ({DateTime.Now:HH:mm:ss}).";
         }
         catch (Exception ex)
         {

@@ -78,7 +78,7 @@
                 <!-- 3. Administrator -->
                 <TextBlock Text="3  IT-Desk-Administrator" FontWeight="SemiBold" Margin="0,20,0,0" />
                 <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0"
-                           Text="Eigenes Datenbank-Konto für die tägliche Arbeit. Sein Passwort schützt auch seinen persönlichen Schlüssel – bei der ersten Anmeldung entsteht der Team-Schlüssel. Weitere Benutzer legt er unter Extras → Benutzer &amp; Rechte an." />
+                           Text="Eigenes Datenbank-Konto für die tägliche Arbeit. Sein Passwort schützt auch seinen persönlichen Schlüssel – bei der ersten Anmeldung entsteht der Team-Schlüssel. Weitere Benutzer legt er unter Extras → Benutzer &amp; Rechte an. Nur aktualisieren (Datenbank schon eingerichtet): Passwortfelder leer lassen." />
                 <TextBlock Classes="formLabel" Text="Benutzername" />
                 <TextBox Text="{Binding AdminLogin}" PlaceholderText="z. B. admin.anna" />
                 <Grid ColumnDefinitions="*,12,*,12,Auto">

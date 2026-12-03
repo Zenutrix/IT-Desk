@@ -60,6 +60,15 @@ Die Rechte werden **auf dem Server** durchgesetzt (PostgreSQL-Rollen und Row-Lev
 - Änderungen anderer Benutzer erscheinen sofort (LISTEN/NOTIFY).
 - Ändern zwei Benutzer gleichzeitig denselben Eintrag, gewinnt der erste. Der zweite bekommt einen Hinweis, und die Ansicht wird neu geladen.
 
+### Offline arbeiten (lokale Kopie)
+
+- Jeder Client hält eine **lokale Kopie** der Datenquelle, verschlüsselt wie auf dem Server. Sie liegt unter `%LOCALAPPDATA%\IT-Desk\cache` (Windows) , `~/.local/share/IT-Desk/cache` (Linux) bzw. `~/Library/Application Support/IT-Desk/cache` (macOS), eine Datei pro Server, Datenbank und Benutzer.
+- Ist der Server nicht erreichbar, öffnet IT-Desk die lokale Kopie mit demselben Passwort. Die Statusleiste zeigt „Offline“ und die Zahl der ausstehenden Änderungen.
+- Offline gemachte Änderungen werden nach dem Wiederverbinden automatisch übertragen (sofort von Hand: **Extras → Jetzt abgleichen**).
+- Hat inzwischen jemand anderes **dieselbe Sitzung** geändert, bleibt dessen Fassung erhalten; die eigene landet als Kopie „… (Konflikt Name, Datum)“ daneben. Bei Ordnern und der Bibliothek gilt der Server-Stand, mit Hinweis in der Statusleiste.
+- Wer seinen Zugang verliert, dessen lokale Kopie wird bei der nächsten Verbindung gelöscht. Solange der Server nicht erreichbar ist, kann er sie aber noch öffnen. Das sind dieselben Daten, die er vorher schon sehen durfte. Nach einem Schlüsselwechsel sind neue Daten für ihn trotzdem unlesbar.
+- Benutzerverwaltung, Passwort ändern und Schlüsselwechsel gehen nur online.
+
 ### Was auf dem Server angelegt wird
 
 | Objekt | Zweck |
@@ -297,8 +306,9 @@ pg_restore -h db01 -U postgres -d itdesk itdesk-2026-12-01.dump
 ## 9. Updates und Versionssperre
 
 - Neue IT-Desk-Versionen bringen bei Bedarf neue **Schema-Stände** mit (Tabelle `itdesk.migrations`).
-- Eingespielt werden sie mit **Datei → Server einrichten …** und dem Einrichtungskonto.
-- Verbinden sich normale Benutzer mit einer älteren Datenbank, weist IT-Desk darauf hin.
+- Eingespielt werden sie mit **Datei → Server einrichten …** und dem Einrichtungskonto. Für ein reines Update die Passwortfelder des Administrators leer lassen.
+- Verbinden sich normale Benutzer mit einer älteren Datenbank, weist IT-Desk darauf hin und bietet „Server einrichten“ an.
+- Schema-Stand 2 ergänzt die Spalte `txid` (Abgleich für die lokale Kopie). Ein Update ist dafür nötig; Daten bleiben unverändert.
 
 Ältere Programmversionen werden ausgesperrt, sobald die Datenbank eine neuere verlangt:
 

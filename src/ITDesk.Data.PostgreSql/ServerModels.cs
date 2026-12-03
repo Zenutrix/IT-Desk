@@ -50,6 +50,9 @@ public sealed class ServerNotSetUpException(string message) : DataSourceExceptio
 /// <summary>Einrichtung oder Aktualisierung des Schemas nicht möglich.</summary>
 public sealed class DataSourceSetupException(string message) : DataSourceException(message);
 
+/// <summary>Der Zugang des Benutzers zu dieser Datenquelle wurde entfernt (lokaler Cache wird gelöscht).</summary>
+public sealed class AccessRevokedException() : DataSourceException("Dein Zugang zu dieser Datenquelle wurde entfernt. Die lokale Kopie wurde gelöscht.");
+
 /// <summary>Übersetzt Treiber- und Serverfehler in verständliche Meldungen.</summary>
 internal static class PgErrors
 {

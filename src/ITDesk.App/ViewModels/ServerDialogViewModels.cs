@@ -152,6 +152,11 @@ public sealed partial class ServerConnectDialogViewModel : ServerDialogBase
             Error = ex.Message + " Du kannst die Datenbank jetzt einrichten (Einrichtungskonto, z. B. postgres, nötig).";
             NeedsSetup = true;
         }
+        catch (DataSourceSetupException ex)
+        {
+            Error = ex.Message;
+            NeedsSetup = true;
+        }
         catch (WrongPasswordException ex)
         {
             Error = ex.Message;
@@ -285,15 +290,30 @@ public sealed partial class ServerSetupDialogViewModel : ServerDialogBase
         return true;
     }
 
+    /// <summary>Nur aktualisiert (kein neuer Administrator angegeben).</summary>
+    public bool UpgradedOnly { get; private set; }
+
     protected override async Task<bool> ValidateAsync()
     {
-        if (BuildProfile(SetupUser) is not { } profile || !CheckAdmin()) return false;
+        // Ohne Administrator-Passwort: nur Schema einrichten/aktualisieren – geht nur bei einer schon eingerichteten Datenbank.
+        var withAdmin = AdminPassword.Length > 0 || AdminPasswordRepeat.Length > 0;
+        if (BuildProfile(SetupUser) is not { } profile || (withAdmin && !CheckAdmin())) return false;
         if (SetupPassword.Length == 0) { Error = "Bitte das Passwort des Einrichtungskontos eingeben."; return false; }
         var progress = new Progress<string>(s => ProgressText = s);
         try
         {
-            await PgSetup.SetupAsync(profile, SetupPassword, AdminLogin.Trim(), AdminPassword, progress);
-            AdminProfile = profile.WithUser(AdminLogin.Trim());
+            if (!withAdmin)
+            {
+                var probe = await PgSetup.ProbeAsync(profile, SetupPassword);
+                if (probe.Status is not (ServerStatus.Ready or ServerStatus.NeedsUpgrade))
+                {
+                    Error = "Für eine neue Einrichtung bitte einen Administrator mit Passwort angeben.";
+                    return false;
+                }
+            }
+            await PgSetup.SetupAsync(profile, SetupPassword, withAdmin ? AdminLogin.Trim() : null, withAdmin ? AdminPassword : null, progress);
+            AdminProfile = withAdmin ? profile.WithUser(AdminLogin.Trim()) : null;
+            UpgradedOnly = !withAdmin;
             SetupPassword = "";
             return true;
         }

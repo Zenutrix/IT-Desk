@@ -10,8 +10,23 @@ public sealed class AppSettings
 
     public List<string> RecentFiles { get; set; } = [];
 
+    /// <summary>Datenquelle, die beim Start automatisch geöffnet wird.</summary>
+    public string? DefaultSource { get; set; }
+
+    /// <summary>Befehlsleiste: "Standard" (große Symbole, Gruppen) oder "Compact" (schmal, eine Zeile).</summary>
+    public string Toolbar { get; set; } = "Standard";
+
     /// <summary>"System", "Light" oder "Dark".</summary>
     public string Theme { get; set; } = "System";
+
+    /// <summary>Terminal-Darstellung (nur für diesen Benutzer).</summary>
+    public TerminalSettings Terminal { get; set; } = new();
+
+    /// <summary>Persönliche Regelsets zur Syntax-Hervorhebung (nur lokal, nicht in der Datenquelle).</summary>
+    public List<ITDesk.Core.HighlightSet> PersonalHighlightSets { get; set; } = [];
+
+    /// <summary>Programm-Updates (Kanal, automatische Prüfung).</summary>
+    public UpdateSettings Updates { get; set; } = new();
 
     [JsonIgnore]
     public static string FilePath { get; } = Path.Combine(
@@ -47,6 +62,22 @@ public sealed class AppSettings
     }
 }
 
-[JsonSourceGenerationOptions(WriteIndented = true)]
+/// <summary>Schrift, Größe und Farbschema des Terminals.</summary>
+public sealed class TerminalSettings
+{
+    public string FontFamily { get; set; } = "Cascadia Mono";
+    public double FontSize { get; set; } = 14;
+    /// <summary>Schlüssel aus <c>TerminalThemes</c>.</summary>
+    public string Theme { get; set; } = "itdesk";
+    /// <summary>Hervorhebung für diesen Benutzer überhaupt anwenden.</summary>
+    public bool HighlightEnabled { get; set; } = true;
+    public string CursorStyle { get; set; } = "Block";
+    public bool CursorBlink { get; set; } = true;
+    public int Scrollback { get; set; } = 5000;
+    /// <summary>Markierter Text wird automatisch kopiert, Rechtsklick fügt ein (wie PuTTY).</summary>
+    public bool CopyOnSelect { get; set; }
+}
+
+[JsonSourceGenerationOptions(WriteIndented = true, UseStringEnumConverter = true)]
 [JsonSerializable(typeof(AppSettings))]
 internal sealed partial class SettingsJsonContext : JsonSerializerContext;

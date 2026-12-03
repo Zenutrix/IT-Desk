@@ -3,10 +3,12 @@
     <Project Path="src/ITDesk.App/ITDesk.App.csproj" />
     <Project Path="src/ITDesk.Core/ITDesk.Core.csproj" />
     <Project Path="src/ITDesk.Crypto/ITDesk.Crypto.csproj" />
+    <Project Path="src/ITDesk.Data.Common/ITDesk.Data.Common.csproj" />
     <Project Path="src/ITDesk.Data.PostgreSql/ITDesk.Data.PostgreSql.csproj" />
     <Project Path="src/ITDesk.Data.Sqlite/ITDesk.Data.Sqlite.csproj" />
     <Project Path="src/ITDesk.Data.SqlServer/ITDesk.Data.SqlServer.csproj" />
     <Project Path="src/ITDesk.Protocols.Rdp/ITDesk.Protocols.Rdp.csproj" />
+    <Project Path="src/ITDesk.Protocols.Remote/ITDesk.Protocols.Remote.csproj" />
     <Project Path="src/ITDesk.Protocols.Ssh/ITDesk.Protocols.Ssh.csproj" />
     <Project Path="src/ITDesk.Protocols.Web/ITDesk.Protocols.Web.csproj" />
     <Project Path="src/ITDesk.Terminal/ITDesk.Terminal.csproj" />
@@ -17,5 +19,6 @@
   <Folder Name="/tools/">
     <Project Path="tools/AotProbe/AotProbe.csproj" />
     <Project Path="tools/DemoData/DemoData.csproj" />
+    <Project Path="tools/ReleaseTool/ReleaseTool.csproj" />
   </Folder>
 </Solution>

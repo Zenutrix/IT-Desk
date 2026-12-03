@@ -3,6 +3,7 @@
   <ItemGroup>
     <ProjectReference Include="..\ITDesk.Core\ITDesk.Core.csproj" />
     <ProjectReference Include="..\ITDesk.Terminal\ITDesk.Terminal.csproj" />
+    <ProjectReference Include="..\ITDesk.Crypto\ITDesk.Crypto.csproj" />
   </ItemGroup>
 
   <ItemGroup>

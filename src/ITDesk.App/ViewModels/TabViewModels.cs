@@ -7,6 +7,7 @@ using ITDesk.App.Controls;
 using ITDesk.Core;
 using ITDesk.Protocols.Ssh;
 using ITDesk.Terminal;
+using ITDesk.App.Services;
 
 namespace ITDesk.App.ViewModels;
 
@@ -48,27 +49,30 @@ public enum SessionState { Connecting, Connected, Disconnected, Failed }
 /// <summary>Eingebettete SSH-Sitzung mit Terminal.</summary>
 public sealed partial class SshTabViewModel : TabViewModel, ITerminalConnection
 {
-    private static readonly IBrush ConnectingBrush = new SolidColorBrush(Color.Parse("#E6B450"));
-    private static readonly IBrush ConnectedBrush = new SolidColorBrush(Color.Parse("#2FB37A"));
-    private static readonly IBrush DisconnectedBrush = new SolidColorBrush(Color.Parse("#8A97A8"));
-    private static readonly IBrush FailedBrush = new SolidColorBrush(Color.Parse("#E5534B"));
+    private static readonly IBrush ConnectingBrush = Controls.Palette.Pending;
+    private static readonly IBrush ConnectedBrush = Controls.Palette.Success;
+    private static readonly IBrush DisconnectedBrush = Controls.Palette.Neutral;
+    private static readonly IBrush FailedBrush = Controls.Palette.Error;
 
     private readonly Guid? _entryId;
     private readonly string _host;
     private readonly int _port;
+    private readonly SshConnectOptions _template;
     private string? _username;
     private string? _password;
     private SshSession? _session;
     private CancellationTokenSource? _cts;
     private bool _disposed;
 
-    public SshTabViewModel(MainViewModel main, Guid? entryId, string name, string host, int? port, string? username, string? password) : base(main)
+    /// <param name="options">Ziel, Schlüssel, Agent, Jump-Host und Weiterleitungen; Benutzer/Passwort dürfen fehlen (werden abgefragt).</param>
+    public SshTabViewModel(MainViewModel main, Guid? entryId, string name, SshConnectOptions options) : base(main)
     {
         _entryId = entryId;
-        _host = host;
-        _port = port ?? 22;
-        _username = username;
-        _password = password;
+        _template = options;
+        _host = options.Host;
+        _port = options.Port;
+        _username = options.Username.Length > 0 ? options.Username : null;
+        _password = options.Password;
         Title = name;
         UpdateToolTip();
 
@@ -77,7 +81,39 @@ public sealed partial class SshTabViewModel : TabViewModel, ITerminalConnection
     }
 
     public TerminalEmulator Terminal { get; } = new(100, 30);
+
+    /// <summary>Zugehörige Sitzung (null bei Schnellverbindungen).</summary>
+    public Guid? EntryId => _entryId;
     public event Action? Updated;
+
+    /// <summary>Liefert den aktuellen Einmalcode der Sitzung (TOTP) – für Zwei-Faktor-Abfragen des Servers.</summary>
+    public Func<Task<string?>>? OtpCode { get; init; }
+
+    // ---- Darstellung (aus den Terminal-Einstellungen) ----
+
+    [ObservableProperty] public partial TerminalPalette Palette { get; set; } = TerminalPalette.Default;
+    [ObservableProperty] public partial string FontFamily { get; set; } = TerminalFonts.Default;
+    [ObservableProperty] public partial double FontSize { get; set; } = 14;
+    [ObservableProperty] public partial TextHighlighter? Highlighter { get; set; }
+    [ObservableProperty] public partial bool CopyOnSelect { get; set; }
+    [ObservableProperty] public partial IBrush Background { get; set; } = new SolidColorBrush(Color.FromUInt32(0xFF000000 | TerminalPalette.Default.Background));
+
+    /// <summary>Regelset für die Hervorhebung (bleibt beim Ändern der Einstellungen erhalten).</summary>
+    public IReadOnlyList<HighlightRule>? HighlightRules { get; private set; }
+
+    public void ApplyTerminalSettings(Services.TerminalSettings s, IReadOnlyList<HighlightRule>? rules)
+    {
+        var theme = TerminalThemes.Find(s.Theme);
+        Palette = theme.Palette;
+        Background = new SolidColorBrush(Color.FromUInt32(0xFF000000 | theme.Palette.Background));
+        FontFamily = TerminalFonts.WithFallback(s.FontFamily);
+        FontSize = Math.Clamp(s.FontSize, 8, 32);
+        CopyOnSelect = s.CopyOnSelect;
+        HighlightRules = rules;
+        Highlighter = s.HighlightEnabled && rules is { Count: > 0 } ? new TextHighlighter(rules) : null;
+        lock (Terminal.SyncRoot) Terminal.ScrollbackLimit = Math.Clamp(s.Scrollback, 500, 100_000);
+        Updated?.Invoke();
+    }
 
     public override Geometry Icon => Icons.Ssh;
     public override IBrush IconBrush => Icons.SshBrush;
@@ -140,12 +176,13 @@ public sealed partial class SshTabViewModel : TabViewModel, ITerminalConnection
             var session = new SshSession { VerifyHostKey = VerifyHostKeyAsync, Prompt = PromptAsync };
             session.DataReceived += OnData;
             session.Closed += OnClosed;
+            session.Info += (text, warn) => Dispatcher.UIThread.Post(() => WriteInfo(text, warn ? "93" : "90"));
             int cols, rows;
             lock (Terminal.SyncRoot) (cols, rows) = (Terminal.Columns, Terminal.Rows);
 
             try
             {
-                await session.ConnectAsync(new SshConnectOptions(_host, _port, _username!, _password), cols, rows, _cts.Token);
+                await session.ConnectAsync(_template with { Username = _username!, Password = _password }, cols, rows, _cts.Token);
                 if (_disposed)
                 {
                     session.Dispose();
@@ -187,6 +224,14 @@ public sealed partial class SshTabViewModel : TabViewModel, ITerminalConnection
         }
     }
 
+    /// <summary>Markierten Text als Hervorhebungsregel übernehmen.</summary>
+    public Task HighlightTextAsync(string text) => Main.QuickHighlightAsync(text, _entryId);
+
+    /// <summary>Dateibrowser (SFTP) mit denselben Anmeldedaten öffnen.</summary>
+    [RelayCommand]
+    private void OpenFiles() =>
+        Main.OpenSftpTab(_entryId, Title, _template with { Username = _username ?? "", Password = _password }, Main.EntryHasOtp(_entryId));
+
     private bool CanReconnect() => IsOffline;
 
     [RelayCommand(CanExecute = nameof(CanReconnect))]
@@ -221,6 +266,16 @@ public sealed partial class SshTabViewModel : TabViewModel, ITerminalConnection
     private Task<string?> PromptAsync(SshPrompt prompt) =>
         Dispatcher.UIThread.InvokeAsync(async () =>
         {
+            // Zwei-Faktor: Einmalcode automatisch beantworten, wenn für die Sitzung ein OTP-Geheimnis hinterlegt ist.
+            if (!prompt.Echo && OtpCode is not null && Totp.LooksLikeOtpPrompt(prompt.Prompt) && prompt.Host == _host.Trim().Trim('[', ']'))
+            {
+                if (await OtpCode() is { } code)
+                {
+                    WriteInfo("Einmalcode (OTP) automatisch gesendet.", "90");
+                    return code;
+                }
+            }
+
             // Passwortabfrage per keyboard-interactive: wie Anmeldedialog behandeln (inkl. „Passwort speichern“).
             if (!prompt.Echo && _password is null && prompt.Prompt.Contains("pass", StringComparison.OrdinalIgnoreCase))
             {

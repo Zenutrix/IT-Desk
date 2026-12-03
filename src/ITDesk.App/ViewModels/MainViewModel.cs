@@ -4,8 +4,11 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ITDesk.App.Services;
 using ITDesk.Core;
+using ITDesk.Core.Updates;
+using ITDesk.Data.PostgreSql;
 using ITDesk.Data.Sqlite;
 using ITDesk.Protocols.Rdp;
+using ITDesk.Protocols.Remote;
 using ITDesk.Protocols.Ssh;
 using ITDesk.Protocols.Web;
 
@@ -18,11 +21,14 @@ public partial class MainViewModel : ViewModelBase
 
     private readonly AppSettings _settings = AppSettings.Load();
     private readonly Dictionary<ConnectionType, IConnectionLauncher> _launchers = new IConnectionLauncher[]
-        { new ExternalRdpLauncher(), new ExternalSshLauncher(), new BrowserLauncher() }.ToDictionary(l => l.Type);
+        { new ExternalRdpLauncher(), new ExternalSshLauncher(), new BrowserLauncher(), new VncLauncher(), new TeamViewerLauncher(), new AnyDeskLauncher() }
+        .ToDictionary(l => l.Type);
 
     private IDataSource? _source;
     private readonly Dictionary<Guid, Folder> _folders = [];
     private readonly Dictionary<Guid, Entry> _entries = [];
+    private List<SshKey> _sshKeys = [];
+    private List<HighlightSet> _highlightSets = [];
     private readonly HashSet<Guid> _expanded = [];
     private CancellationTokenSource? _clipboardClear;
     private readonly SemaphoreSlim _dialogGate = new(1, 1);
@@ -48,6 +54,22 @@ public partial class MainViewModel : ViewModelBase
     private IEnumerable<SshTabViewModel> SessionTabs => Tabs.OfType<SshTabViewModel>();
 
     [RelayCommand]
+    private void SetToolbar(string mode)
+    {
+        _settings.Toolbar = mode == "Compact" ? "Compact" : "Standard";
+        _settings.Save();
+        OnPropertyChanged(nameof(IsCompactToolbar));
+        OnPropertyChanged(nameof(IsStandardToolbar));
+    }
+
+    /// <summary>Schmale Befehlsleiste in einer Zeile; Standard ist die Leiste mit großen Symbolen und Gruppen.</summary>
+    public bool IsCompactToolbar => _settings.Toolbar == "Compact";
+    public bool IsStandardToolbar => !IsCompactToolbar;
+
+    [RelayCommand]
+    private void ToggleToolbar() => SetToolbar(IsCompactToolbar ? "Standard" : "Compact");
+
+    [RelayCommand]
     private void SetTheme(string theme)
     {
         _settings.Theme = theme;
@@ -70,12 +92,105 @@ public partial class MainViewModel : ViewModelBase
 
     public ObservableCollection<NodeViewModel> Nodes { get; } = [];
     public ObservableCollection<RecentFileViewModel> RecentFiles { get; } = [];
-    public IReadOnlyList<ConnectionType> ConnectionTypes { get; } = Enum.GetValues<ConnectionType>();
-    public string AppVersion => "IT-Desk 0.1.0";
+    public string AppVersion => $"IT-Desk {UpdateService.Current}";
+
+    // ---- Programm-Updates ------------------------------------------------------------------
+
+    private readonly UpdateService _updates = new();
+    private bool _updateBusy;
+
+    /// <summary>Hinweis in der Statusleiste, z. B. „Update 0.2.0 bereit“.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasUpdateNotice))]
+    public partial string? UpdateNotice { get; set; }
+
+    public bool HasUpdateNotice => UpdateNotice is not null;
+
+    [ObservableProperty]
+    public partial bool InstallUpdateOnExit { get; set; }
+
+    public bool HasStagedUpdate => _updates.Staged is not null;
+    public bool IsBetaChannel => _updates.EffectiveChannel(_settings.Updates) == "beta";
+    public bool CanChangeChannel => _updates.Policy.Channel is null && !_updates.Policy.UpdatesDisabled;
+
+    partial void OnInstallUpdateOnExitChanged(bool value) => _updates.InstallOnExit = value;
+
+    [RelayCommand]
+    private Task CheckForUpdates() => CheckForUpdatesAsync(silent: false);
+
+    [RelayCommand]
+    private void ToggleBetaChannel()
+    {
+        if (!CanChangeChannel) return;
+        _settings.Updates.Channel = IsBetaChannel ? "stable" : "beta";
+        _settings.Save();
+        OnPropertyChanged(nameof(IsBetaChannel));
+        StatusText = IsBetaChannel ? "Update-Kanal: Beta (Vorabversionen)." : "Update-Kanal: Stabil.";
+    }
+
+    [RelayCommand]
+    private void ToggleInstallOnExit() => InstallUpdateOnExit = !InstallUpdateOnExit && HasStagedUpdate;
+
+    /// <summary>Suchen, im Hintergrund herunterladen und prüfen; installiert wird beim Beenden.</summary>
+    private async Task CheckForUpdatesAsync(bool silent)
+    {
+        if (_updateBusy) return;
+        _updateBusy = true;
+        try
+        {
+            if (!silent) StatusText = "Suche nach Updates …";
+            var release = await _updates.CheckAsync(_settings.Updates);
+            _settings.Save();
+            if (release is null)
+            {
+                if (!silent) StatusText = $"IT-Desk {UpdateService.Current} ist aktuell.";
+                return;
+            }
+            if (release.Asset is null)
+            {
+                UpdateNotice = $"Version {release.Version} verfügbar";
+                if (!silent) StatusText = $"Version {release.Version} ist verfügbar, aber noch nicht für diese Plattform.";
+                return;
+            }
+
+            UpdateNotice = $"Lade Update {release.Version} …";
+            var progress = new Progress<double>(p => UpdateNotice = $"Lade Update {release.Version} … {p:0} %");
+            var staged = await _updates.DownloadAsync(release, progress, CancellationToken.None);
+            OnPropertyChanged(nameof(HasStagedUpdate));
+            InstallUpdateOnExit = staged.Kind is AssetKind.Msi or AssetKind.Installer;
+            UpdateNotice = InstallUpdateOnExit
+                ? $"Update {staged.Version} bereit – wird beim Beenden installiert"
+                : $"Update {staged.Version} heruntergeladen";
+            StatusText = release.IsCritical
+                ? $"Wichtiges Sicherheitsupdate {staged.Version} bereit – bitte IT-Desk bald neu starten."
+                : $"Update {staged.Version} geprüft und bereit. {string.Join(" · ", staged.Notes.Take(3))}";
+        }
+        catch (Exception ex)
+        {
+            if (UpdateNotice?.StartsWith("Lade", StringComparison.Ordinal) == true) UpdateNotice = null;
+            if (!silent) StatusText = ex is UpdateException ? ex.Message : $"Update-Prüfung fehlgeschlagen: {ex.Message}";
+        }
+        finally
+        {
+            _updateBusy = false;
+        }
+    }
+
+    /// <summary>Automatische Prüfung beim Start (höchstens einmal in 20 Stunden).</summary>
+    private void StartBackgroundUpdateCheck()
+    {
+        UpdateService.CleanUp();
+        if (!UpdateService.IsConfigured || _updates.Policy.UpdatesDisabled || !_settings.Updates.AutoCheck) return;
+        if (_settings.Updates.LastCheck is { } last && DateTimeOffset.UtcNow - last < TimeSpan.FromHours(20)) return;
+        _ = CheckForUpdatesAsync(silent: true);
+    }
+
+    /// <summary>Beim Beenden: geprüftes Update installieren (falls gewünscht).</summary>
+    public void OnExit() => _updates.ApplyOnExit();
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsClosed), nameof(WindowTitle))]
-    [NotifyCanExecuteChangedFor(nameof(LockCommand), nameof(NewFolderCommand), nameof(NewEntryCommand))]
+    [NotifyCanExecuteChangedFor(nameof(LockCommand), nameof(NewFolderCommand), nameof(NewEntryCommand), nameof(ToggleDefaultSourceCommand), nameof(NewItemCommand))]
     public partial bool IsOpen { get; set; }
 
     public bool IsClosed => !IsOpen;
@@ -91,11 +206,73 @@ public partial class MainViewModel : ViewModelBase
 
     public string WindowTitle => IsOpen ? $"{DataSourceName} – IT-Desk" : "IT-Desk";
 
+    // ---- Verbindungszustand der Datenquelle ----------------------------------------------
+
+    private static readonly Avalonia.Media.IBrush LocalBrush = Controls.Palette.Info;
+    private static readonly Avalonia.Media.IBrush OnlineBrush = Controls.Palette.Success;
+    private static readonly Avalonia.Media.IBrush OfflineBrush = Controls.Palette.Warning;
+    private static readonly Avalonia.Media.IBrush ConnectingBrush = Controls.Palette.Pending;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SourceStateText), nameof(SourceStateBrush), nameof(SourceStateToolTip), nameof(SourceKindText), nameof(SourceStateIcon))]
+    public partial DataSourceState SourceState { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SourceStateText), nameof(SourceStateToolTip))]
+    public partial int PendingChanges { get; set; }
+
+    public string SourceStateText => SourceState switch
+    {
+        DataSourceState.Online => PendingChanges > 0 ? $"Online · synchronisiere {PendingChanges}" : "Online",
+        DataSourceState.Offline => PendingChanges > 0 ? $"Offline · {PendingChanges} ausstehend" : "Offline",
+        DataSourceState.Connecting => "Verbinde …",
+        _ => "Lokal",
+    };
+
+    public string SourceKindText => SourceState switch
+    {
+        DataSourceState.Local => "Lokale Datei · verschlüsselt",
+        DataSourceState.Online => "Datenbank · verbunden",
+        DataSourceState.Offline => "Datenbank · getrennt",
+        _ => "Datenbank",
+    };
+
+    public Avalonia.Media.IBrush SourceStateBrush => SourceState switch
+    {
+        DataSourceState.Online => OnlineBrush,
+        DataSourceState.Offline => OfflineBrush,
+        DataSourceState.Connecting => ConnectingBrush,
+        _ => LocalBrush,
+    };
+
+    public Avalonia.Media.Geometry SourceStateIcon => SourceState == DataSourceState.Local ? Controls.Icons.File : Controls.Icons.Database;
+
+    public string SourceStateToolTip => SourceState switch
+    {
+        DataSourceState.Online => "Mit der Datenbank verbunden – Änderungen werden sofort gespeichert.",
+        DataSourceState.Offline => PendingChanges > 0
+            ? $"Datenbank nicht erreichbar. {PendingChanges} Änderung(en) werden synchronisiert, sobald die Verbindung wieder steht."
+            : "Datenbank nicht erreichbar – es wird automatisch neu verbunden. Bis dahin sind keine Änderungen möglich; geöffnete Sitzungen laufen weiter.",
+        DataSourceState.Connecting => "Verbindung zur Datenbank wird aufgebaut …",
+        _ => "Lokale Datei – keine Datenbankverbindung nötig. Alle Inhalte liegen verschlüsselt auf diesem Gerät.",
+    };
+
+    private void OnSourceStateChanged() => Avalonia.Threading.Dispatcher.UIThread.Post(UpdateSourceState);
+
+    private void UpdateSourceState()
+    {
+        if (_source is null) return;
+        SourceState = _source.State;
+        PendingChanges = _source.PendingChanges;
+        if (_source is PgDataSource pg) DataSourceLocation = ServerLocationText(pg);
+        NotifyServerProperties();
+    }
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(SelectedEntry), nameof(SelectedFolder), nameof(HasSelection), nameof(NothingSelected))]
     [NotifyCanExecuteChangedFor(nameof(EditCommand), nameof(DeleteCommand), nameof(ConnectCommand), nameof(CopyHostCommand),
-        nameof(CopyUsernameCommand), nameof(CopyPasswordCommand), nameof(CopyDomainCommand), nameof(TogglePasswordCommand), nameof(ToggleFavoriteCommand),
-        nameof(ConnectExternalCommand))]
+        nameof(CopyUsernameCommand), nameof(CopyPasswordCommand), nameof(CopyOtpCommand), nameof(CopyDomainCommand), nameof(TogglePasswordCommand), nameof(ToggleFavoriteCommand),
+        nameof(ConnectExternalCommand), nameof(CopyNameCommand), nameof(CopyUrlCommand), nameof(CopyCredentialsCommand))]
     public partial NodeViewModel? SelectedNode { get; set; }
 
     public EntryNodeViewModel? SelectedEntry => SelectedNode as EntryNodeViewModel;
@@ -103,7 +280,11 @@ public partial class MainViewModel : ViewModelBase
     public bool HasSelection => SelectedNode is not null;
     public bool NothingSelected => SelectedNode is null;
 
-    partial void OnSelectedNodeChanged(NodeViewModel? value) => RevealedPassword = null;
+    partial void OnSelectedNodeChanged(NodeViewModel? value)
+    {
+        RevealedPassword = null;
+        CredentialsStep = 0;
+    }
 
     [ObservableProperty]
     public partial string FilterText { get; set; } = "";
@@ -132,19 +313,49 @@ public partial class MainViewModel : ViewModelBase
 
     public bool HasDialog => Dialog is not null;
 
-    [ObservableProperty]
-    public partial ConnectionType QuickConnectType { get; set; } = ConnectionType.Rdp;
-
-    [ObservableProperty]
-    public partial string QuickConnectTarget { get; set; } = "";
-
     // ---- Start / Datei -------------------------------------------------------------------
 
-    /// <summary>Beim Start: Datei aus der Befehlszeile öffnen (z. B. Doppelklick auf .itdesk).</summary>
+    /// <summary>
+    /// Beim Start: Datei aus der Befehlszeile (z. B. Doppelklick auf .itdesk), sonst die Standard-Datenquelle öffnen.
+    /// </summary>
     public async Task InitializeAsync(string[] args)
     {
+        StartBackgroundUpdateCheck();
         var file = args.FirstOrDefault(a => a.EndsWith(ItDeskFile.Extension, StringComparison.OrdinalIgnoreCase) && File.Exists(a));
-        if (file is not null) await OpenPathAsync(Path.GetFullPath(file));
+        if (file is not null)
+        {
+            await OpenPathAsync(Path.GetFullPath(file), TakeDevPassword());
+            return;
+        }
+
+        if (_settings.DefaultSource is { } def)
+        {
+            if (ServerProfile.TryParse(def, out var server)) await ConnectServerAsync(server);
+            else if (File.Exists(def)) await OpenPathAsync(def, TakeDevPassword());
+            else StatusText = $"Standard-Datenquelle nicht gefunden: {def}";
+        }
+    }
+
+    /// <summary>True, wenn die geöffnete Datenquelle die Standard-Datenquelle ist.</summary>
+    public bool IsDefaultSource => _source is not null && string.Equals(_settings.DefaultSource, _source.Location, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Geöffnete Datenquelle als Standard festlegen bzw. die Festlegung wieder aufheben.</summary>
+    [RelayCommand(CanExecute = nameof(CanUseSource))]
+    private void ToggleDefaultSource()
+    {
+        if (_source is null) return;
+        if (IsDefaultSource)
+        {
+            _settings.DefaultSource = null;
+            StatusText = "Keine Standard-Datenquelle mehr – IT-Desk startet mit der Startseite.";
+        }
+        else
+        {
+            _settings.DefaultSource = _source.Location;
+            StatusText = $"{_source.DisplayName} wird beim Start automatisch geöffnet.";
+        }
+        _settings.Save();
+        OnPropertyChanged(nameof(IsDefaultSource));
     }
 
     [RelayCommand]
@@ -187,8 +398,29 @@ public partial class MainViewModel : ViewModelBase
     [RelayCommand]
     private Task OpenRecent(string path) => OpenPathAsync(path);
 
-    private async Task OpenPathAsync(string path)
+    /// <summary>
+    /// Nur Debug-Builds: Master-Passwort aus ITDESK_DEV_PASSWORD (setzt start-dev.cmd für die Demo-Datei).
+    /// Die Variable wird sofort gelöscht, damit sie nicht an gestartete Programme (mstsc, ssh …) vererbt wird.
+    /// Release-Builds ignorieren sie vollständig.
+    /// </summary>
+    private static string? TakeDevPassword()
     {
+#if DEBUG
+        var pw = Environment.GetEnvironmentVariable("ITDESK_DEV_PASSWORD");
+        Environment.SetEnvironmentVariable("ITDESK_DEV_PASSWORD", null);
+        return string.IsNullOrEmpty(pw) ? null : pw;
+#else
+        return null;
+#endif
+    }
+
+    private async Task OpenPathAsync(string path, string? devPassword = null)
+    {
+        if (ServerProfile.TryParse(path, out var server))
+        {
+            await ConnectServerAsync(server);
+            return;
+        }
         if (!File.Exists(path))
         {
             StatusText = $"Datei nicht gefunden: {path}";
@@ -196,6 +428,18 @@ public partial class MainViewModel : ViewModelBase
             _settings.Save();
             RefreshRecent();
             return;
+        }
+
+        if (devPassword is not null)
+        {
+            try
+            {
+                var file = await ItDeskFile.OpenAsync(path, devPassword);
+                await AttachAsync(file);
+                StatusText = $"{file.DisplayName} geöffnet (Entwicklermodus: automatisch entsperrt).";
+                return;
+            }
+            catch (Exception) { /* falsches Passwort o. Ä. → normale Abfrage */ }
         }
 
         ItDeskFile? opened = null;
@@ -223,18 +467,135 @@ public partial class MainViewModel : ViewModelBase
         _entries.Clear();
         foreach (var f in await source.GetFoldersAsync()) _folders[f.Id] = f;
         foreach (var e in await source.GetEntriesAsync()) _entries[e.Id] = e;
+        await ReloadLibraryAsync();
 
         DataSourceName = source.DisplayName;
-        DataSourceLocation = source.Location;
+        DataSourceLocation = source is PgDataSource pg ? ServerLocationText(pg) : source.Location;
+        source.StateChanged += OnSourceStateChanged;
+        source.RemoteChanged += OnRemoteChanged;
+        UpdateSourceState();
         FilterText = "";
         IsOpen = true;
         RebuildTree();
 
+        // Die erste verwendete Datenquelle wird automatisch Standard (später im Menü „Datei“ änderbar).
+        if (_settings.DefaultSource is null || !IsAvailable(_settings.DefaultSource)) _settings.DefaultSource = source.Location;
         _settings.AddRecent(source.Location);
+        OnPropertyChanged(nameof(IsDefaultSource));
         RefreshRecent();
     }
 
     private bool CanUseSource() => IsOpen;
+
+    /// <summary>SSH-Schlüssel und Hervorhebungsregeln aus der Datenquelle (plus persönliche Regelsets) neu laden.</summary>
+    public async Task ReloadLibraryAsync()
+    {
+        if (_source is null) return;
+        try
+        {
+            _sshKeys = [.. await _source.GetSshKeysAsync()];
+            _highlightSets = [.. await _source.GetHighlightSetsAsync(), .. _settings.PersonalHighlightSets];
+        }
+        catch (Exception ex)
+        {
+            StatusText = $"Bibliothek konnte nicht geladen werden: {ex.Message}";
+        }
+    }
+
+    public IReadOnlyList<SshKey> SshKeys => _sshKeys;
+    public IReadOnlyList<HighlightSet> HighlightSets => _highlightSets;
+    public IDataSource? Source => _source;
+    public AppSettings Settings => _settings;
+
+    public int CountEntriesUsingKey(Guid keyId) => _entries.Values.Count(e => e.SshKeyId == keyId);
+
+    [RelayCommand(CanExecute = nameof(CanUseSource))]
+    private async Task ManageSshKeys()
+    {
+        await ShowDialogAsync(new SshKeysDialogViewModel(this));
+    }
+
+    /// <summary>Regelset speichern (persönlich: lokal, sonst Datenquelle) und offene Terminals aktualisieren.</summary>
+    public async Task PersistHighlightSetAsync(HighlightSet set)
+    {
+        if (set.IsPersonal)
+        {
+            var list = _settings.PersonalHighlightSets;
+            if (set.IsDefault) foreach (var s in list) s.IsDefault = false;
+            list.RemoveAll(s => s.Id == set.Id);
+            set.UpdatedAt = DateTimeOffset.UtcNow;
+            list.Add(set);
+            _settings.Save();
+        }
+        else if (_source is not null)
+        {
+            await _source.SaveHighlightSetAsync(set);
+        }
+        await ReloadLibraryAsync();
+        ApplyTerminalSettingsToTabs();
+    }
+
+    /// <summary>Markierten Terminal-Text als Regel übernehmen (Rechtsklick → „Markierten Text hervorheben …“).</summary>
+    public async Task QuickHighlightAsync(string text, Guid? entryId)
+    {
+        var entry = entryId is { } id && _entries.TryGetValue(id, out var e) ? e : null;
+        // Vorschlag: das Set, das diese Sitzung gerade nutzt.
+        var current = entry?.HighlightMode == HighlightMode.Set ? entry.HighlightSetId
+            : (_highlightSets.FirstOrDefault(s => s.IsDefault && s.IsPersonal) ?? _highlightSets.FirstOrDefault(s => s.IsDefault))?.Id;
+        var dlg = new QuickHighlightDialogViewModel(text, _highlightSets, current);
+        if (!await ShowDialogAsync(dlg)) return;
+
+        HighlightSet set;
+        if (dlg.Target.SetId is { } setId && _highlightSets.FirstOrDefault(s => s.Id == setId) is { } existing)
+        {
+            set = existing.Clone();
+        }
+        else
+        {
+            set = _settings.PersonalHighlightSets.FirstOrDefault(s => s.Name == QuickHighlightDialogViewModel.NewSetName)?.Clone()
+                ?? new HighlightSet { Name = QuickHighlightDialogViewModel.NewSetName, IsPersonal = true };
+            // Ohne Standard-Set würde die Regel nirgends greifen.
+            if (!_highlightSets.Any(s => s.IsDefault)) set.IsDefault = true;
+        }
+        // Eigene Wörter haben Vorrang vor allgemeinen Mustern.
+        set.Rules.Insert(0, dlg.ToRule());
+        try
+        {
+            await PersistHighlightSetAsync(set);
+            var saved = _highlightSets.FirstOrDefault(s => s.Id == set.Id)?.Rules;
+            var appliesHere = entry is null || ReferenceEquals(HighlightRulesFor(entry), saved);
+            StatusText = !_settings.Terminal.HighlightEnabled
+                ? $"„{text}“ zu „{set.Name}“ hinzugefügt. Hinweis: Hervorhebung ist in den Terminal-Einstellungen ausgeschaltet."
+                : appliesHere
+                    ? $"„{text}“ wird jetzt hervorgehoben (Regelset „{set.Name}“)."
+                    : $"„{text}“ zu „{set.Name}“ hinzugefügt. Diese Sitzung nutzt ein anderes Regelset (Sitzung bearbeiten → SSH).";
+        }
+        catch (Exception ex)
+        {
+            StatusText = $"Speichern fehlgeschlagen: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    private async Task ManageHighlighting()
+    {
+        await ShowDialogAsync(new HighlightDialogViewModel(this));
+    }
+
+    [RelayCommand]
+    private async Task TerminalSettings()
+    {
+        var preview = _highlightSets.FirstOrDefault(s => s.IsDefault)?.Rules;
+        var dlg = new TerminalSettingsDialogViewModel(_settings.Terminal, preview);
+        if (!await ShowDialogAsync(dlg)) return;
+        _settings.Terminal = dlg.ToSettings();
+        _settings.Save();
+        ApplyTerminalSettingsToTabs();
+        StatusText = "Terminal-Einstellungen gespeichert.";
+    }
+
+    private EditorLibrary BuildLibrary() =>
+        new(_sshKeys, [.. _entries.Values.Where(e => e.Type == ConnectionType.Ssh)], _highlightSets);
 
     [RelayCommand(CanExecute = nameof(CanUseSource))]
     private async Task Lock()
@@ -251,13 +612,18 @@ public partial class MainViewModel : ViewModelBase
     {
         if (!await ConfirmCloseSessionsAsync("Schließen")) return;
         await CloseSourceAsync();
-        StatusText = "Datei geschlossen.";
+        StatusText = "Datenquelle geschlossen.";
     }
 
     private async Task CloseSourceAsync()
     {
         CloseAllSessions();
-        if (_source is not null) await _source.DisposeAsync();
+        if (_source is not null)
+        {
+            _source.StateChanged -= OnSourceStateChanged;
+            _source.RemoteChanged -= OnRemoteChanged;
+            await _source.DisposeAsync();
+        }
         _source = null;
         _folders.Clear();
         _entries.Clear();
@@ -269,13 +635,156 @@ public partial class MainViewModel : ViewModelBase
         EntryCount = 0;
         DataSourceName = "";
         DataSourceLocation = "";
+        OnPropertyChanged(nameof(IsDefaultSource));
+        NotifyServerProperties();
     }
 
     private void RefreshRecent()
     {
         RecentFiles.Clear();
-        foreach (var p in _settings.RecentFiles.Where(File.Exists)) RecentFiles.Add(new RecentFileViewModel(p));
+        foreach (var p in _settings.RecentFiles.Where(IsAvailable)) RecentFiles.Add(new RecentFileViewModel(p));
         OnPropertyChanged(nameof(HasRecentFiles));
+    }
+
+
+    // ---- Server-Datenquellen (PostgreSQL) --------------------------------------------------
+
+    /// <summary>Datei oder gespeicherte Server-Adresse.</summary>
+    private static bool IsAvailable(string location) => ServerProfile.IsServerLocation(location) || File.Exists(location);
+
+    private static string ServerLocationText(PgDataSource pg) =>
+        $"{pg.Login} · {pg.Profile.Host}:{pg.Profile.Port} · {pg.Role.Display()}";
+
+    public bool IsServerSource => _source is PgDataSource;
+    public bool IsServerAdmin => _source is PgDataSource { IsAdmin: true };
+
+    private void NotifyServerProperties()
+    {
+        OnPropertyChanged(nameof(IsServerSource));
+        OnPropertyChanged(nameof(IsServerAdmin));
+        ManageServerUsersCommand.NotifyCanExecuteChanged();
+        ChangeServerPasswordCommand.NotifyCanExecuteChanged();
+    }
+
+    [RelayCommand]
+    private Task ConnectServer() => ConnectServerAsync(LastServer());
+
+    [RelayCommand]
+    private Task SetupServer() => SetupServerAsync(LastServer());
+
+    /// <summary>Geöffneter bzw. zuletzt verwendeter Server als Vorbelegung (inkl. TLS-Einstellung).</summary>
+    private ServerProfile? LastServer()
+    {
+        if (_source is PgDataSource pg) return pg.Profile;
+        foreach (var location in _settings.RecentFiles)
+            if (ServerProfile.TryParse(location, out var profile)) return profile;
+        return null;
+    }
+
+    /// <summary>Anmeldung an einer Team-Datenbank; bietet bei leerer Datenbank die Einrichtung an.</summary>
+    private async Task ConnectServerAsync(ServerProfile? preset)
+    {
+        var dlg = new ServerConnectDialogViewModel(preset);
+        if (await ShowDialogAsync(dlg) && dlg.Opened is { } opened)
+        {
+            await AttachServerAsync(opened);
+            return;
+        }
+        // Kein verschachtelter Dialog: erst schließen, dann den Assistenten öffnen.
+        if (dlg.SetupRequested) await SetupServerAsync(dlg.Draft(dlg.Username.Trim().ToLowerInvariant()));
+    }
+
+    private async Task SetupServerAsync(ServerProfile? preset)
+    {
+        var dlg = new ServerSetupDialogViewModel(preset, name => Host?.PickDownloadTargetAsync(name) ?? Task.FromResult<string?>(null));
+        if (!await ShowDialogAsync(dlg) || dlg.AdminProfile is not { } admin) return;
+
+        // Direkt als neuer Administrator anmelden – dabei entsteht der Team-Schlüssel.
+        StatusText = "Server eingerichtet. Anmeldung als Administrator, Team-Schlüssel wird erzeugt …";
+        try
+        {
+            var opened = await PgDataSource.OpenAsync(admin, dlg.AdminPassword);
+            dlg.AdminPassword = dlg.AdminPasswordRepeat = "";
+            await AttachServerAsync(opened);
+            StatusText = "Server eingerichtet und verbunden. Weitere Benutzer unter Extras → Benutzer & Rechte.";
+        }
+        catch (Exception ex)
+        {
+            StatusText = $"Server eingerichtet, Anmeldung fehlgeschlagen: {ex.Message}";
+            await ConnectServerAsync(admin);
+        }
+    }
+
+    private async Task AttachServerAsync(PgDataSource source)
+    {
+        try
+        {
+            if (!await ConfirmCloseSessionsAsync("Datenquelle wechseln"))
+            {
+                await source.DisposeAsync();
+                return;
+            }
+            await AttachAsync(source);
+            StatusText = $"Verbunden mit {source.DisplayName} als {source.Login} ({source.Role.Display()}).";
+        }
+        catch (Exception ex)
+        {
+            await source.DisposeAsync();
+            StatusText = $"Laden fehlgeschlagen: {ex.Message}";
+            return;
+        }
+        if (source.MustChangePassword)
+        {
+            if (await ShowDialogAsync(new ChangePasswordDialogViewModel(source, forced: true)))
+                StatusText = "Eigenes Passwort gespeichert.";
+            else
+                StatusText = "Bitte das Startpasswort bald ändern (Extras → Passwort ändern …).";
+        }
+    }
+
+    private bool CanManageServerUsers() => IsServerAdmin;
+
+    [RelayCommand(CanExecute = nameof(CanManageServerUsers))]
+    private async Task ManageServerUsers()
+    {
+        if (_source is not PgDataSource pg) return;
+        await ShowDialogAsync(new ServerUsersDialogViewModel(pg, async pw => { if (pw is not null) await CopySensitiveAsync(pw); }));
+        UpdateSourceState();
+    }
+
+    private bool CanChangeServerPassword() => IsServerSource;
+
+    [RelayCommand(CanExecute = nameof(CanChangeServerPassword))]
+    private async Task ChangeServerPassword()
+    {
+        if (_source is not PgDataSource pg) return;
+        if (await ShowDialogAsync(new ChangePasswordDialogViewModel(pg, forced: false))) StatusText = "Passwort geändert.";
+    }
+
+    private void OnRemoteChanged() => Avalonia.Threading.Dispatcher.UIThread.Post(async () => await ReloadFromSourceAsync(remote: true));
+
+    /// <summary>Ordner, Sitzungen und Bibliothek neu laden (Änderungen anderer Benutzer oder nach einem Konflikt).</summary>
+    public async Task ReloadFromSourceAsync(bool remote = false)
+    {
+        if (_source is not { } source) return;
+        try
+        {
+            var folders = await source.GetFoldersAsync();
+            var entries = await source.GetEntriesAsync();
+            if (!ReferenceEquals(source, _source)) return; // inzwischen gewechselt
+            _folders.Clear();
+            _entries.Clear();
+            foreach (var f in folders) _folders[f.Id] = f;
+            foreach (var e in entries) _entries[e.Id] = e;
+            await ReloadLibraryAsync();
+            RebuildTree();
+            ApplyTerminalSettingsToTabs();
+            if (remote) StatusText = $"Änderungen anderer Benutzer geladen ({DateTime.Now:HH:mm:ss}).";
+        }
+        catch (Exception ex)
+        {
+            StatusText = $"Neu laden fehlgeschlagen: {ex.Message}";
+        }
     }
 
     // ---- Baum -------------------------------------------------------------------------
@@ -386,6 +895,18 @@ public partial class MainViewModel : ViewModelBase
 
     // ---- Bearbeiten ---------------------------------------------------------------------
 
+    /// <summary>Auswahl „Neuer Eintrag“: Art wählen, danach öffnet der passende Editor.</summary>
+    [RelayCommand(CanExecute = nameof(CanUseSource))]
+    private async Task NewItem()
+    {
+        if (_source is null) return;
+        var path = CurrentFolderId is { } id ? BuildFolderOptions().FirstOrDefault(o => o.Id == id)?.Path : null;
+        var dlg = new NewItemDialogViewModel(path);
+        if (!await ShowDialogAsync(dlg) || dlg.SelectedItem is not { } kind) return;
+        if (kind.IsFolder) await NewFolder();
+        else if (kind.Type is { } type) await NewEntry(type);
+    }
+
     [RelayCommand(CanExecute = nameof(CanUseSource))]
     private async Task NewFolder()
     {
@@ -394,7 +915,7 @@ public partial class MainViewModel : ViewModelBase
         var dlg = new FolderDialogViewModel(true, "", options, options.First(o => o.Id == CurrentFolderId));
         if (!await ShowDialogAsync(dlg)) return;
 
-        var folder = new Folder { Name = dlg.Name.Trim(), ParentId = dlg.SelectedParent.Id };
+        var folder = new Folder { Name = dlg.Name.Trim(), ParentId = dlg.SelectedParent.Id, Icon = dlg.SelectedIcon?.Key, Color = dlg.SelectedColor?.Key };
         await SaveAndRefresh(async () => await _source.SaveFolderAsync(folder), () => _folders[folder.Id] = folder, folder.ParentId, folder.Id);
         StatusText = $"Ordner „{folder.Name}“ angelegt.";
     }
@@ -405,11 +926,12 @@ public partial class MainViewModel : ViewModelBase
         if (_source is null) return;
         var entry = new Entry { Type = type, FolderId = CurrentFolderId };
         var options = BuildFolderOptions();
-        var dlg = new EntryDialogViewModel(entry, true, options, options.First(o => o.Id == entry.FolderId));
+        var dlg = new EntryDialogViewModel(entry, true, options, options.First(o => o.Id == entry.FolderId), BuildLibrary());
         if (!await ShowDialogAsync(dlg)) return;
 
-        await SaveAndRefresh(async () => await _source.SaveEntryAsync(entry, dlg.PasswordChange), () => _entries[entry.Id] = entry, entry.FolderId, entry.Id);
+        await SaveAndRefresh(async () => await _source.SaveEntryAsync(entry, dlg.PasswordChange, dlg.OtpChange), () => _entries[entry.Id] = entry, entry.FolderId, entry.Id);
         StatusText = $"Sitzung „{entry.Name}“ angelegt.";
+        if (dlg.OpenAfterSave && _entries.ContainsKey(entry.Id)) await LaunchAsync(entry);
     }
 
     [RelayCommand(CanExecute = nameof(HasSelection))]
@@ -422,20 +944,26 @@ public partial class MainViewModel : ViewModelBase
             {
                 var copy = e.Entry.Clone();
                 var options = BuildFolderOptions();
-                var dlg = new EntryDialogViewModel(copy, false, options, options.FirstOrDefault(o => o.Id == copy.FolderId) ?? FolderOption.Root);
+                var dlg = new EntryDialogViewModel(copy, false, options, options.FirstOrDefault(o => o.Id == copy.FolderId) ?? FolderOption.Root, BuildLibrary())
+                {
+                    HistoryText = e.HistoryText,
+                };
                 if (!await ShowDialogAsync(dlg)) return;
-                await SaveAndRefresh(async () => await _source.SaveEntryAsync(copy, dlg.PasswordChange), () => _entries[copy.Id] = copy, copy.FolderId, copy.Id);
+                await SaveAndRefresh(async () => await _source.SaveEntryAsync(copy, dlg.PasswordChange, dlg.OtpChange), () => _entries[copy.Id] = copy, copy.FolderId, copy.Id);
                 StatusText = $"Sitzung „{copy.Name}“ gespeichert.";
+                if (dlg.OpenAfterSave && _entries.TryGetValue(copy.Id, out var saved)) await LaunchAsync(saved);
                 break;
             }
             case FolderNodeViewModel f:
             {
                 var copy = f.Folder.Clone();
                 var options = BuildFolderOptions(exclude: copy.Id);
-                var dlg = new FolderDialogViewModel(false, copy.Name, options, options.FirstOrDefault(o => o.Id == copy.ParentId) ?? FolderOption.Root);
+                var dlg = new FolderDialogViewModel(false, copy.Name, options, options.FirstOrDefault(o => o.Id == copy.ParentId) ?? FolderOption.Root, copy.Icon, copy.Color);
                 if (!await ShowDialogAsync(dlg)) return;
                 copy.Name = dlg.Name.Trim();
                 copy.ParentId = dlg.SelectedParent.Id;
+                copy.Icon = dlg.SelectedIcon?.Key;
+                copy.Color = dlg.SelectedColor?.Key;
                 await SaveAndRefresh(async () => await _source.SaveFolderAsync(copy), () => _folders[copy.Id] = copy, copy.ParentId, copy.Id);
                 StatusText = $"Ordner „{copy.Name}“ gespeichert.";
                 break;
@@ -506,6 +1034,11 @@ public partial class MainViewModel : ViewModelBase
             RebuildTree();
             SelectById(select);
         }
+        catch (ConflictException ex)
+        {
+            StatusText = ex.Message;
+            await ReloadFromSourceAsync();
+        }
         catch (Exception ex)
         {
             StatusText = $"Speichern fehlgeschlagen: {ex.Message}";
@@ -529,26 +1062,6 @@ public partial class MainViewModel : ViewModelBase
         if (SelectedEntry is { } node) await LaunchAsync(node.Entry, external: true);
     }
 
-    [RelayCommand]
-    private async Task QuickConnect()
-    {
-        var target = QuickConnectTarget.Trim();
-        if (target.Length == 0) { StatusText = "Bitte Host oder URL eingeben."; return; }
-        var entry = new Entry { Name = target, Type = QuickConnectType };
-        if (QuickConnectType == ConnectionType.Web) entry.Url = target;
-        else if (QuickConnectType == ConnectionType.Ssh)
-        {
-            if (!SshTarget.TryParse(target, out var user, out var host, out var port))
-            {
-                StatusText = "Ungültiges Ziel – Format: [benutzer@]host[:port]";
-                return;
-            }
-            (entry.Username, entry.Host, entry.Port) = (user, host, port);
-        }
-        else entry.Host = target;
-        await LaunchAsync(entry);
-    }
-
     private async Task LaunchAsync(Entry entry, bool external = false)
     {
         try
@@ -556,7 +1069,7 @@ public partial class MainViewModel : ViewModelBase
             var password = entry.HasPassword && _source is not null ? await _source.GetPasswordAsync(entry.Id) : null;
             if (entry.Type == ConnectionType.Ssh && !external)
             {
-                OpenSshTab(entry, password);
+                await OpenSshTabAsync(entry, password);
                 return;
             }
             var result = await _launchers[entry.Type].LaunchAsync(entry, password);
@@ -569,15 +1082,107 @@ public partial class MainViewModel : ViewModelBase
         }
     }
 
-    private void OpenSshTab(Entry entry, string? password)
+    private async Task OpenSshTabAsync(Entry entry, string? password)
     {
-        if (!LaunchGuard.IsSafeHost(entry.Host)) { StatusText = "Ungültiger oder fehlender Host."; return; }
         var entryId = _entries.ContainsKey(entry.Id) ? entry.Id : (Guid?)null;
-        var tab = new SshTabViewModel(this, entryId, entry.Name, entry.Host!, entry.Port, entry.Username, password);
+        if (await BuildFullSshOptionsAsync(entry, password) is not { } options) return;
+
+        var tab = new SshTabViewModel(this, entryId, entry.Name, options)
+        {
+            OtpCode = entry.HasOtp ? async () => (await GetOtpCodeAsync(entry.Id))?.Code : null,
+        };
+        tab.ApplyTerminalSettings(_settings.Terminal, HighlightRulesFor(entry));
         Tabs.Add(tab);
         SelectedTab = tab;
         StatusText = $"SSH-Sitzung „{entry.Name}“ geöffnet.";
         _ = tab.StartAsync();
+    }
+
+    /// <summary>SFTP-Dateibrowser für die gewählte SSH-Sitzung öffnen.</summary>
+    [RelayCommand(CanExecute = nameof(IsSshEntry))]
+    private async Task OpenSftp()
+    {
+        if (SelectedEntry is not { } node) return;
+        var entry = node.Entry;
+        try
+        {
+            var password = entry.HasPassword && _source is not null ? await _source.GetPasswordAsync(entry.Id) : null;
+            if (await BuildFullSshOptionsAsync(entry, password) is not { } options) return;
+            OpenSftpTab(entry.Id, entry.Name, options, entry.HasOtp);
+        }
+        catch (Exception ex)
+        {
+            StatusText = $"Verbindung fehlgeschlagen: {ex.Message}";
+        }
+    }
+
+    /// <summary>SFTP-Tab mit den Anmeldedaten eines (laufenden) SSH-Tabs öffnen.</summary>
+    public void OpenSftpTab(Guid? entryId, string name, SshConnectOptions options, bool hasOtp)
+    {
+        var tab = new SftpTabViewModel(this, entryId is { } id && _entries.ContainsKey(id) ? id : null, name, options)
+        {
+            OtpCode = hasOtp && entryId is { } oid ? async () => (await GetOtpCodeAsync(oid))?.Code : null,
+        };
+        Tabs.Add(tab);
+        SelectedTab = tab;
+        StatusText = $"Dateibrowser für „{name}“ geöffnet.";
+        _ = tab.StartAsync();
+    }
+
+    public bool EntryHasOtp(Guid? entryId) => entryId is { } id && _entries.TryGetValue(id, out var e) && e.HasOtp;
+
+    /// <summary>Optionen inkl. Jump-Host; null, wenn der Jump-Host fehlt.</summary>
+    private async Task<SshConnectOptions?> BuildFullSshOptionsAsync(Entry entry, string? password)
+    {
+        if (!LaunchGuard.IsSafeHost(entry.Host)) { StatusText = "Ungültiger oder fehlender Host."; return null; }
+        var options = await BuildSshOptionsAsync(entry, password);
+        if (entry.JumpHostId is { } jumpId)
+        {
+            if (!_entries.TryGetValue(jumpId, out var jump) || jump.Type != ConnectionType.Ssh || !LaunchGuard.IsSafeHost(jump.Host))
+            {
+                StatusText = "Der Jump-Host der Sitzung existiert nicht mehr oder ist keine SSH-Sitzung.";
+                return null;
+            }
+            var jumpPassword = jump.HasPassword && _source is not null ? await _source.GetPasswordAsync(jump.Id) : null;
+            options = options with { Jump = await BuildSshOptionsAsync(jump, jumpPassword) };
+        }
+        return options;
+    }
+
+    /// <summary>Verbindungsdaten einer SSH-Sitzung inkl. Schlüssel aus der Bibliothek.</summary>
+    private async Task<SshConnectOptions> BuildSshOptionsAsync(Entry entry, string? password)
+    {
+        var keys = new List<SshKeyMaterial>();
+        if (entry.SshKeyId is { } keyId && _source is not null)
+        {
+            if (await _source.GetSshKeySecretAsync(keyId) is { } secret) keys.Add(new SshKeyMaterial(secret.PrivateKey, secret.Passphrase));
+            else StatusText = $"Der SSH-Schlüssel der Sitzung „{entry.Name}“ wurde gelöscht.";
+        }
+        return new SshConnectOptions(entry.Host!, entry.Port ?? 22, entry.Username ?? "", password)
+        {
+            Keys = keys,
+            UseAgent = entry.UseAgent,
+            Forwards = entry.PortForwards,
+        };
+    }
+
+    /// <summary>Hervorhebungsregeln einer Sitzung: eigenes Regelset, Standard-Set oder keine.</summary>
+    private IReadOnlyList<HighlightRule>? HighlightRulesFor(Entry entry) => entry.HighlightMode switch
+    {
+        HighlightMode.Off => null,
+        HighlightMode.Set => _highlightSets.FirstOrDefault(s => s.Id == entry.HighlightSetId)?.Rules,
+        // Standard: persönliches Standard-Set hat Vorrang vor dem gemeinsamen.
+        _ => (_highlightSets.FirstOrDefault(s => s.IsDefault && s.IsPersonal) ?? _highlightSets.FirstOrDefault(s => s.IsDefault))?.Rules,
+    };
+
+    /// <summary>Geänderte Terminal-Einstellungen bzw. Regeln auf alle offenen SSH-Tabs anwenden.</summary>
+    public void ApplyTerminalSettingsToTabs()
+    {
+        foreach (var tab in SessionTabs)
+        {
+            var entry = tab.EntryId is { } id && _entries.TryGetValue(id, out var e) ? e : null;
+            tab.ApplyTerminalSettings(_settings.Terminal, entry is null ? tab.HighlightRules : HighlightRulesFor(entry));
+        }
     }
 
     public void CloseTab(TabViewModel tab)
@@ -632,7 +1237,45 @@ public partial class MainViewModel : ViewModelBase
     }
 
     [RelayCommand(CanExecute = nameof(HasEntry))]
-    private Task CopyHost() => CopyPlain(SelectedEntry?.Entry.Target, "Host");
+    private Task CopyHost() => CopyPlain(SelectedEntry?.Entry.Host ?? SelectedEntry?.Entry.Target, "Host");
+
+    [RelayCommand(CanExecute = nameof(HasEntry))]
+    private Task CopyName() => CopyPlain(SelectedEntry?.Entry.Name, "Name");
+
+    [RelayCommand(CanExecute = nameof(HasEntry))]
+    private Task CopyUrl() => CopyPlain(SelectedEntry?.Entry.Url, "URL");
+
+    /// <summary>0 = als Nächstes Benutzername, 1 = als Nächstes Passwort.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CredentialsButtonText))]
+    public partial int CredentialsStep { get; set; }
+
+    public string CredentialsButtonText => CredentialsStep == 1 ? "Jetzt Passwort kopieren" : "Benutzername und Passwort kopieren";
+
+    private CancellationTokenSource? _credentialsReset;
+
+    /// <summary>
+    /// Zweistufig: erster Klick kopiert den Benutzernamen, zweiter Klick (innerhalb von 60 s) das Passwort –
+    /// so lassen sich Anmeldemasken ohne Zwischenschritte füllen.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(HasEntry))]
+    private async Task CopyCredentials()
+    {
+        if (SelectedEntry is not { } node) return;
+        _credentialsReset?.Cancel();
+        if (CredentialsStep == 0 && !string.IsNullOrEmpty(node.Entry.Username))
+        {
+            await CopyPlain(node.Entry.Username, "Benutzername");
+            CredentialsStep = 1;
+            StatusText = "Benutzername kopiert – nach dem Einfügen erneut klicken für das Passwort.";
+            var cts = _credentialsReset = new CancellationTokenSource();
+            try { await Task.Delay(TimeSpan.FromSeconds(60), cts.Token); CredentialsStep = 0; }
+            catch (OperationCanceledException) { }
+            return;
+        }
+        CredentialsStep = 0;
+        await CopyPassword();
+    }
 
     [RelayCommand(CanExecute = nameof(HasEntry))]
     private Task CopyUsername() => CopyPlain(SelectedEntry?.Entry.Username, "Benutzername");
@@ -648,6 +1291,28 @@ public partial class MainViewModel : ViewModelBase
         if (pw is null) return;
         await CopySensitiveAsync(pw);
         StatusText = $"Passwort kopiert – wird in {ClipboardLifetime.TotalSeconds:0} s aus der Zwischenablage gelöscht.";
+    }
+
+    /// <summary>Aktuellen Einmalcode (TOTP) kopieren; wird wie ein Passwort nach kurzer Zeit wieder gelöscht.</summary>
+    [RelayCommand(CanExecute = nameof(HasEntry))]
+    private async Task CopyOtp()
+    {
+        if (_source is null || SelectedEntry is not { Entry.HasOtp: true } node) { StatusText = "Kein Einmalcode (OTP) hinterlegt."; return; }
+        if (await GetOtpCodeAsync(node.Id) is not { } code) { StatusText = "Das OTP-Geheimnis ist ungültig."; return; }
+        await CopySensitiveAsync(code.Code);
+        StatusText = $"Einmalcode kopiert – gültig noch {code.Seconds} s.";
+    }
+
+    /// <summary>Aktueller Einmalcode einer Sitzung oder null.</summary>
+    public async Task<(string Code, int Seconds)?> GetOtpCodeAsync(Guid entryId)
+    {
+        if (_source is null) return null;
+        var totp = Totp.TryParse(await _source.GetOtpAsync(entryId), out _);
+        if (totp is null) return null;
+        var now = DateTimeOffset.UtcNow;
+        // Kurz vor Ablauf lieber auf den nächsten Code warten, damit er beim Einfügen noch gilt.
+        if (totp.SecondsRemaining(now) < 3) now = now.AddSeconds(totp.SecondsRemaining(now));
+        return (totp.Compute(now), totp.SecondsRemaining(now));
     }
 
     [RelayCommand(CanExecute = nameof(HasEntry))]

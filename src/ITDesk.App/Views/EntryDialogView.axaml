@@ -5,95 +5,350 @@
              xmlns:core="using:ITDesk.Core"
              x:Class="ITDesk.App.Views.EntryDialogView"
              x:DataType="vm:EntryDialogViewModel"
-             Width="620">
-    <DockPanel>
-        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="10" Margin="0,0,0,8">
-            <c:IconPath Data="{Binding Type, Converter={x:Static c:Converters.TypeIcon}}"
-                        Stroke="{Binding Type, Converter={x:Static c:Converters.TypeBrush}}" Width="22" Height="22" />
-            <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
-        </StackPanel>
+             Width="900" Height="580">
+    <!--
+        Sitzungseditor
+        Kopf:   Symbolkachel, Name, Ordnerpfad, Typumschalter, Favorit
+        Links:  Abschnitte + Live-Vorschau
+        Rechts: Felder des gewählten Abschnitts (Beschriftung links, Feld rechts)
+    -->
+    <Grid RowDefinitions="Auto,*,Auto">
 
-        <StackPanel DockPanel.Dock="Bottom">
-            <TextBlock Text="{Binding Error}" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" Margin="0,12,0,0"
-                       IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,18,0,0">
-                <Button Content="Abbrechen" Command="{Binding CancelCommand}" CornerRadius="6" Padding="14,7" />
-                <Button Classes="primary" Content="{Binding ConfirmText}" Command="{Binding ConfirmCommand}" />
-            </StackPanel>
-        </StackPanel>
+        <!-- ============ Kopf ============ -->
+        <Border Padding="20,16" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+                <Border Width="52" Height="52" CornerRadius="13" Background="{Binding PreviewTint}">
+                    <Panel>
+                        <c:IconPath IsVisible="{Binding ShowPreviewGlyph}" Data="{Binding PreviewIcon}" Stroke="{Binding PreviewBrush}" Width="28" Height="28" StrokeThickness="1.6" />
+                        <Image IsVisible="{Binding HasPreviewImage}" Source="{Binding PreviewImage}" Width="30" Height="30" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                    </Panel>
+                </Border>
 
-        <ScrollViewer MaxHeight="560">
-            <StackPanel Margin="0,0,12,0">
-                <Grid ColumnDefinitions="*,12,150">
-                    <StackPanel>
-                        <TextBlock Classes="formLabel" Text="Name *" />
-                        <TextBox x:Name="First" Text="{Binding Name}" PlaceholderText="z. B. DC01 oder Firewall" />
+                <StackPanel Grid.Column="1" Margin="10,0,16,0" VerticalAlignment="Center">
+                    <TextBox x:Name="First" Classes="title" Text="{Binding Name}" PlaceholderText="Name der Sitzung" />
+                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="7,0,0,0">
+                        <c:IconPath Data="{x:Static c:Icons.Folder}" Stroke="{DynamicResource MutedTextBrush}" Width="12" Height="12" />
+                        <TextBlock Classes="muted" Text="{Binding FolderPath}" FontSize="12" TextTrimming="CharacterEllipsis" MaxWidth="360" />
                     </StackPanel>
-                    <StackPanel Grid.Column="2">
-                        <TextBlock Classes="formLabel" Text="Typ" />
-                        <ComboBox ItemsSource="{Binding Types}" SelectedItem="{Binding Type}" HorizontalAlignment="Stretch">
-                            <ComboBox.ItemTemplate>
-                                <DataTemplate x:DataType="core:ConnectionType">
-                                    <TextBlock Text="{Binding Converter={x:Static c:Converters.TypeName}}" />
-                                </DataTemplate>
-                            </ComboBox.ItemTemplate>
-                        </ComboBox>
-                    </StackPanel>
-                </Grid>
-
-                <TextBlock Classes="formLabel" Text="Ordner" />
-                <ComboBox ItemsSource="{Binding Folders}" SelectedItem="{Binding SelectedFolder}" HorizontalAlignment="Stretch" MaxDropDownHeight="360">
-                    <ComboBox.ItemTemplate>
-                        <DataTemplate x:DataType="vm:FolderOption">
-                            <TextBlock Text="{Binding Display}" />
-                        </DataTemplate>
-                    </ComboBox.ItemTemplate>
-                </ComboBox>
-
-                <!-- Verbindung -->
-                <Grid ColumnDefinitions="*,12,150" IsVisible="{Binding IsNotWeb}">
-                    <StackPanel>
-                        <TextBlock Classes="formLabel" Text="Host oder IP-Adresse *" />
-                        <TextBox Text="{Binding Host}" PlaceholderText="z. B. 10.0.0.10 oder server.firma.local" />
-                    </StackPanel>
-                    <StackPanel Grid.Column="2">
-                        <TextBlock Classes="formLabel" Text="Port" />
-                        <TextBox Text="{Binding PortText}" PlaceholderText="{Binding PortPlaceholder}" />
-                    </StackPanel>
-                </Grid>
-                <StackPanel IsVisible="{Binding IsWeb}">
-                    <TextBlock Classes="formLabel" Text="URL *" />
-                    <TextBox Text="{Binding Url}" PlaceholderText="https://…" />
                 </StackPanel>
 
-                <!-- Anmeldung -->
-                <Grid ColumnDefinitions="*,12,*">
-                    <StackPanel>
-                        <TextBlock Classes="formLabel" Text="Benutzername" />
-                        <TextBox Text="{Binding Username}" />
-                    </StackPanel>
-                    <StackPanel Grid.Column="2" IsVisible="{Binding IsRdp}">
-                        <TextBlock Classes="formLabel" Text="Domäne" />
-                        <TextBox Text="{Binding Domain}" />
-                    </StackPanel>
-                </Grid>
-
-                <TextBlock Classes="formLabel" Text="Passwort" />
-                <Grid ColumnDefinitions="*,Auto">
-                    <TextBox Text="{Binding NewPassword}" PasswordChar="●" RevealPassword="{Binding ShowPassword}"
-                             PlaceholderText="{Binding PasswordPlaceholder}" IsEnabled="{Binding !RemovePassword}" />
-                    <ToggleButton Grid.Column="1" IsChecked="{Binding ShowPassword}" Margin="6,0,0,0" Padding="8" ToolTip.Tip="Anzeigen">
-                        <c:IconPath Data="{x:Static c:Icons.Eye}" Width="16" Height="16" />
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <TextBlock Classes="muted" Text="Typ" VerticalAlignment="Center" FontSize="12" />
+                    <ComboBox ItemsSource="{Binding Types}" SelectedItem="{Binding Type}" MinWidth="170">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="core:ConnectionType">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <c:IconPath Data="{Binding Converter={x:Static c:Converters.TypeIcon}}"
+                                                Stroke="{Binding Converter={x:Static c:Converters.TypeBrush}}" Width="15" Height="15" />
+                                    <TextBlock Text="{Binding Converter={x:Static c:Converters.TypeName}}" FontSize="13" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <ToggleButton IsChecked="{Binding IsFavorite}" Padding="8" CornerRadius="8" Background="Transparent" BorderThickness="0"
+                                  ToolTip.Tip="Favorit">
+                        <c:IconPath Data="{x:Static c:Icons.Star}" Width="18" Height="18"
+                                    Stroke="{Binding IsFavorite, Converter={x:Static c:Converters.FavoriteStroke}}"
+                                    Fill="{Binding IsFavorite, Converter={x:Static c:Converters.FavoriteFill}}" />
                     </ToggleButton>
-                </Grid>
-                <CheckBox Content="Gespeichertes Passwort entfernen" IsChecked="{Binding RemovePassword}" IsVisible="{Binding HadPassword}" Margin="0,6,0,0" />
+                </StackPanel>
+            </Grid>
+        </Border>
 
-                <TextBlock Classes="formLabel" Text="Beschreibung" />
-                <TextBox Text="{Binding Description}" />
+        <!-- ============ Abschnitte | Inhalt ============ -->
+        <Grid Grid.Row="1" ColumnDefinitions="210,*">
 
-                <TextBlock Classes="formLabel" Text="Notizen" />
-                <TextBox Text="{Binding Notes}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="80" />
-            </StackPanel>
-        </ScrollViewer>
-    </DockPanel>
+            <!-- Linke Leiste -->
+            <Border Background="{DynamicResource ChromeBrush}" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,1,0">
+                <DockPanel>
+                    <!-- Live-Vorschau unten in der Leiste -->
+                    <StackPanel DockPanel.Dock="Bottom" Margin="14,0,14,14" Spacing="6">
+                        <TextBlock Classes="cardTitle" Text="VORSCHAU" />
+                        <Border Background="{DynamicResource PanelBrush}" CornerRadius="7" Padding="8,6">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Panel Width="18" Height="18">
+                                    <c:IconPath IsVisible="{Binding ShowPreviewGlyph}" Data="{Binding PreviewIcon}" Stroke="{Binding PreviewBrush}" Width="17" Height="17" StrokeThickness="1.6" />
+                                    <Image IsVisible="{Binding HasPreviewImage}" Source="{Binding PreviewImage}" Width="16" Height="16" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                                </Panel>
+                                <TextBlock Text="{Binding Name}" VerticalAlignment="Center" MaxWidth="120" TextTrimming="CharacterEllipsis" FontSize="13" />
+                                <c:IconPath IsVisible="{Binding IsFavorite}" Data="{x:Static c:Icons.Star}" Stroke="{x:Static c:Icons.FavoriteBrush}"
+                                            Fill="{x:Static c:Icons.FavoriteBrush}" Width="10" Height="10" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Border>
+                        <TextBlock Text="{Binding TargetPreview}" FontFamily="Cascadia Mono, Consolas, Menlo, monospace" FontSize="11"
+                                   Foreground="{DynamicResource AccentTextBrush}" TextWrapping="Wrap" />
+                    </StackPanel>
+
+                    <ListBox Classes="rail" ItemsSource="{Binding Sections}" SelectedItem="{Binding SelectedSection}">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:EditorSection">
+                                <StackPanel Orientation="Horizontal" Spacing="10">
+                                    <c:IconPath Data="{Binding Icon}" Width="16" Height="16" Stroke="{DynamicResource AccentTextBrush}" />
+                                    <TextBlock Classes="railText" Text="{Binding Name}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+
+            <!-- Inhalt -->
+            <ScrollViewer Grid.Column="1" Padding="28,20,28,16">
+                <Panel>
+
+                    <!-- Verbindung -->
+                    <StackPanel IsVisible="{Binding ShowGeneral}" Spacing="14">
+                        <StackPanel Spacing="2">
+                            <TextBlock Classes="sectionTitle" Text="Verbindung" />
+                            <TextBlock Classes="muted" FontSize="12" Text="Wohin verbunden wird und wo die Sitzung abgelegt ist." />
+                        </StackPanel>
+                        <Grid ColumnDefinitions="140,*" IsVisible="{Binding IsNotWeb}">
+                            <TextBlock Classes="rowLabel" Text="{Binding HostLabel}" />
+                            <TextBox Grid.Column="1" Text="{Binding Host}" PlaceholderText="{Binding HostPlaceholder}" />
+                        </Grid>
+                        <Grid ColumnDefinitions="140,*" IsVisible="{Binding ShowPort}">
+                            <TextBlock Classes="rowLabel" Text="Port" />
+                            <TextBox Grid.Column="1" Text="{Binding PortText}" PlaceholderText="{Binding PortPlaceholder}" Width="160" HorizontalAlignment="Left" />
+                        </Grid>
+                        <Grid ColumnDefinitions="140,*" IsVisible="{Binding IsWeb}">
+                            <TextBlock Classes="rowLabel" Text="URL *" />
+                            <TextBox Grid.Column="1" Text="{Binding Url}" PlaceholderText="https://…" />
+                        </Grid>
+                        <Grid ColumnDefinitions="140,Auto,*" IsVisible="{Binding IsWeb}" Margin="0,-4,0,0">
+                            <TextBlock Classes="rowLabel" Text="Favicon" />
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                                <Border Width="32" Height="32" CornerRadius="6" Background="{DynamicResource CardHoverBrush}">
+                                    <Panel>
+                                        <Image IsVisible="{Binding HasFavicon}" Source="{Binding FaviconBitmap}" Width="20" Height="20" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                                        <TextBlock IsVisible="{Binding !HasFavicon}" Text="–" Classes="muted" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Panel>
+                                </Border>
+                                <Button Command="{Binding FetchFaviconCommand}" CornerRadius="6" Padding="10,5" ToolTip.Tip="Lädt das Symbol der Webseite (einmalig, nur auf Klick)">
+                                    <TextBlock Text="Favicon abrufen" />
+                                </Button>
+                                <Button Command="{Binding FetchFaviconIgnoringCertificateCommand}" CornerRadius="6" Padding="10,5" IsVisible="{Binding FaviconCertificateProblem}"
+                                        ToolTip.Tip="Nur für eigene Geräte mit selbst signiertem Zertifikat (z. B. Firewall)">
+                                    <TextBlock Text="Trotzdem abrufen" />
+                                </Button>
+                                <Button Command="{Binding RemoveFaviconCommand}" CornerRadius="6" Padding="10,5" IsVisible="{Binding HasFavicon}">
+                                    <TextBlock Text="Entfernen" />
+                                </Button>
+                                <ProgressBar IsIndeterminate="True" Width="60" IsVisible="{Binding IsFetchingFavicon}" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Grid>
+                        <TextBlock IsVisible="{Binding IsWeb}" Text="{Binding FaviconStatus}" Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="140,-8,0,0" />
+                        <Grid ColumnDefinitions="140,*">
+                            <TextBlock Classes="rowLabel" Text="Ordner" />
+                            <ComboBox Grid.Column="1" ItemsSource="{Binding Folders}" SelectedItem="{Binding SelectedFolder}" HorizontalAlignment="Stretch" MaxDropDownHeight="360">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:FolderOption">
+                                        <TextBlock Text="{Binding Display}" />
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </Grid>
+                        <Grid ColumnDefinitions="140,*">
+                            <TextBlock Classes="rowLabel" Text="Kurzbeschreibung" />
+                            <TextBox Grid.Column="1" Text="{Binding Description}" PlaceholderText="z. B. Domänencontroller, Standort Keller" />
+                        </Grid>
+                    </StackPanel>
+
+                    <!-- Anmeldung -->
+                    <StackPanel IsVisible="{Binding ShowLogin}" Spacing="14">
+                        <StackPanel Spacing="2">
+                            <TextBlock Classes="sectionTitle" Text="Anmeldung" />
+                            <TextBlock Classes="muted" FontSize="12" Text="Das Passwort wird verschlüsselt gespeichert und nur beim Verbinden entschlüsselt." TextWrapping="Wrap" />
+                        </StackPanel>
+                        <Grid ColumnDefinitions="140,*" IsVisible="{Binding ShowUsername}">
+                            <TextBlock Classes="rowLabel" Text="Benutzername" />
+                            <TextBox Grid.Column="1" Text="{Binding Username}" />
+                        </Grid>
+                        <Grid ColumnDefinitions="140,*" IsVisible="{Binding IsRdp}">
+                            <TextBlock Classes="rowLabel" Text="Domäne" />
+                            <TextBox Grid.Column="1" Text="{Binding Domain}" />
+                        </Grid>
+                        <Grid ColumnDefinitions="140,*,Auto">
+                            <TextBlock Classes="rowLabel" Text="Passwort" />
+                            <TextBox Grid.Column="1" Text="{Binding NewPassword}" PasswordChar="●" RevealPassword="{Binding ShowPassword}"
+                                     PlaceholderText="{Binding PasswordPlaceholder}" IsEnabled="{Binding !RemovePassword}" />
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" Margin="6,0,0,0">
+                                <ToggleButton IsChecked="{Binding ShowPassword}" Padding="8" ToolTip.Tip="Anzeigen">
+                                    <c:IconPath Data="{Binding ShowPassword, Converter={x:Static c:Converters.RevealIcon}}" Width="16" Height="16" />
+                                </ToggleButton>
+                                <Button Padding="8" ToolTip.Tip="Passwort erzeugen" Command="{Binding RegenerateCommand}" IsEnabled="{Binding !RemovePassword}">
+                                    <c:IconPath Data="{x:Static c:Icons.Refresh}" Width="16" Height="16" />
+                                    <Button.Flyout>
+                                        <Flyout Placement="BottomEdgeAlignedRight">
+                                            <StackPanel Width="340" Spacing="12" Margin="4">
+                                                <TextBlock Text="Passwort erzeugen" FontWeight="SemiBold" />
+                                                <Grid ColumnDefinitions="*,Auto">
+                                                    <TextBox Text="{Binding GeneratedPassword}" IsReadOnly="True" FontFamily="Cascadia Mono, Consolas, Menlo, monospace" />
+                                                    <Button Grid.Column="1" Margin="6,0,0,0" Padding="8" Command="{Binding RegenerateCommand}" ToolTip.Tip="Neu erzeugen">
+                                                        <c:IconPath Data="{x:Static c:Icons.Refresh}" Width="16" Height="16" />
+                                                    </Button>
+                                                </Grid>
+                                                <Grid ColumnDefinitions="Auto,*,40">
+                                                    <TextBlock Text="Länge" VerticalAlignment="Center" Margin="0,0,10,0" />
+                                                    <Slider Grid.Column="1" Minimum="8" Maximum="64" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding GenLength}" />
+                                                    <TextBlock Grid.Column="2" Text="{Binding GenLength, StringFormat={}{0:0}}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                                </Grid>
+                                                <UniformGrid Columns="2">
+                                                    <CheckBox Content="Großbuchstaben" IsChecked="{Binding GenUpper}" />
+                                                    <CheckBox Content="Kleinbuchstaben" IsChecked="{Binding GenLower}" />
+                                                    <CheckBox Content="Ziffern" IsChecked="{Binding GenDigits}" />
+                                                    <CheckBox Content="Sonderzeichen" IsChecked="{Binding GenSymbols}" />
+                                                </UniformGrid>
+                                                <CheckBox Content="Verwechselbare Zeichen vermeiden (I, l, 1, O, 0)" IsChecked="{Binding GenAvoidAmbiguous}" />
+                                                <Grid ColumnDefinitions="*,Auto">
+                                                    <TextBlock Classes="muted" FontSize="12" Text="{Binding GeneratorStrength}" VerticalAlignment="Center" />
+                                                    <Button Grid.Column="1" Classes="primary" Content="Übernehmen" Padding="14,6"
+                                                            Command="{Binding UseGeneratedPasswordCommand}" Click="OnUseGeneratedPassword" />
+                                                </Grid>
+                                            </StackPanel>
+                                        </Flyout>
+                                    </Button.Flyout>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+                        <CheckBox Content="Gespeichertes Passwort entfernen" IsChecked="{Binding RemovePassword}" IsVisible="{Binding HadPassword}" Margin="140,-4,0,0" />
+
+                        <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,4" />
+                        <Grid ColumnDefinitions="140,*">
+                            <StackPanel>
+                                <TextBlock Classes="rowLabel" Text="Einmalcode (OTP)" />
+                            </StackPanel>
+                            <TextBox Grid.Column="1" Text="{Binding OtpInput}" PasswordChar="●" PlaceholderText="{Binding OtpPlaceholder}"
+                                     IsEnabled="{Binding !RemoveOtp}"
+                                     ToolTip.Tip="Geheimnis aus der Zwei-Faktor-Einrichtung: otpauth-Adresse (QR-Code) oder Base32-Text" />
+                        </Grid>
+                        <TextBlock Text="{Binding OtpStatus}" Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="140,-8,0,0"
+                                   FontFamily="Cascadia Mono, Consolas, Menlo, monospace" />
+                        <CheckBox Content="Gespeichertes OTP-Geheimnis entfernen" IsChecked="{Binding RemoveOtp}" IsVisible="{Binding HadOtp}" Margin="140,-4,0,0" />
+                    </StackPanel>
+
+                    <!-- SSH -->
+                    <StackPanel IsVisible="{Binding ShowSsh}" Spacing="14">
+                        <StackPanel Spacing="2">
+                            <TextBlock Classes="sectionTitle" Text="SSH" />
+                            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                                       Text="Schlüssel aus der gemeinsamen Bibliothek, Jump-Host, Weiterleitungen und Hervorhebung im Terminal." />
+                        </StackPanel>
+                        <Grid ColumnDefinitions="140,*">
+                            <TextBlock Classes="rowLabel" Text="SSH-Schlüssel" />
+                            <ComboBox Grid.Column="1" ItemsSource="{Binding SshKeyOptions}" SelectedItem="{Binding SelectedSshKey}" HorizontalAlignment="Stretch" />
+                        </Grid>
+                        <CheckBox Content="Schlüssel aus dem SSH-Agent verwenden (Pageant / OpenSSH-Agent)" IsChecked="{Binding UseAgent}" Margin="140,-6,0,0" />
+                        <Grid ColumnDefinitions="140,*">
+                            <TextBlock Classes="rowLabel" Text="Jump-Host" />
+                            <ComboBox Grid.Column="1" ItemsSource="{Binding JumpHostOptions}" SelectedItem="{Binding SelectedJumpHost}" HorizontalAlignment="Stretch" MaxDropDownHeight="360" />
+                        </Grid>
+                        <Grid ColumnDefinitions="140,*">
+                            <TextBlock Classes="rowLabel" Text="Hervorhebung" />
+                            <ComboBox Grid.Column="1" ItemsSource="{Binding HighlightOptions}" SelectedItem="{Binding SelectedHighlight}" HorizontalAlignment="Stretch" />
+                        </Grid>
+
+                        <Grid ColumnDefinitions="*,Auto" Margin="0,6,0,0">
+                            <TextBlock Classes="cardTitle" Text="PORT-WEITERLEITUNGEN" VerticalAlignment="Center" />
+                            <Button Grid.Column="1" Command="{Binding AddPortForwardCommand}" Padding="10,4" CornerRadius="6">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <c:IconPath Data="{x:Static c:Icons.Plus}" Width="13" Height="13" />
+                                    <TextBlock Text="Hinzufügen" FontSize="12" />
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+                        <TextBlock Classes="muted" FontSize="12" IsVisible="{Binding !PortForwards.Count}" Text="Keine Weiterleitungen." />
+                        <ItemsControl ItemsSource="{Binding PortForwards}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:PortForwardRow">
+                                    <Grid ColumnDefinitions="130,110,70,*,70,Auto" Margin="0,0,0,6">
+                                        <ComboBox ItemsSource="{x:Static vm:PortForwardRow.KindNames}" SelectedIndex="{Binding KindIndex}" HorizontalAlignment="Stretch" />
+                                        <TextBox Grid.Column="1" Margin="6,0,0,0" Text="{Binding BindAddress}" ToolTip.Tip="Lauscht auf Adresse" />
+                                        <TextBox Grid.Column="2" Margin="6,0,0,0" Text="{Binding ListenPort}" PlaceholderText="Port" />
+                                        <TextBox Grid.Column="3" Margin="6,0,0,0" Text="{Binding TargetHost}" PlaceholderText="Ziel-Host" IsEnabled="{Binding NeedsTarget}" />
+                                        <TextBox Grid.Column="4" Margin="6,0,0,0" Text="{Binding TargetPort}" PlaceholderText="Port" IsEnabled="{Binding NeedsTarget}" />
+                                        <Button Grid.Column="5" Margin="6,0,0,0" Padding="7" ToolTip.Tip="Entfernen"
+                                                Command="{Binding $parent[ItemsControl].((vm:EntryDialogViewModel)DataContext).RemovePortForwardCommand}"
+                                                CommandParameter="{Binding}">
+                                            <c:IconPath Data="{x:Static c:Icons.Delete}" Width="14" Height="14" />
+                                        </Button>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+
+                    <!-- Darstellung -->
+                    <StackPanel IsVisible="{Binding ShowLook}" Spacing="14">
+                        <StackPanel Spacing="2">
+                            <TextBlock Classes="sectionTitle" Text="Darstellung" />
+                            <TextBlock Classes="muted" FontSize="12" Text="Symbol und Farbe im Baum. Ohne Auswahl gilt der Standard des Sitzungstyps (Punkt)." TextWrapping="Wrap" />
+                        </StackPanel>
+                        <StackPanel Spacing="6">
+                            <TextBlock Classes="rowLabel" Text="{Binding SelectedIcon.Label, StringFormat='Symbol: {0}', FallbackValue=Symbol}" />
+                            <ListBox Classes="picker" ItemsSource="{Binding IconChoices}" SelectedItem="{Binding SelectedIcon}">
+                                <ListBox.ItemsPanel>
+                                    <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                                </ListBox.ItemsPanel>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate x:DataType="c:IconChoice">
+                                        <Panel Width="36" Height="36" ToolTip.Tip="{Binding Label}">
+                                            <c:IconPath Data="{Binding Geometry}" Width="20" Height="20" StrokeThickness="1.6"
+                                                        Stroke="{Binding $parent[UserControl].((vm:EntryDialogViewModel)DataContext).PreviewBrush}" />
+                                            <Ellipse IsVisible="{Binding IsDefault}" Width="6" Height="6" Fill="{DynamicResource AccentTextBrush}"
+                                                     HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,3,3,0" />
+                                        </Panel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </StackPanel>
+                        <StackPanel Spacing="6">
+                            <TextBlock Classes="rowLabel" Text="{Binding SelectedColor.Label, StringFormat='Farbe: {0}', FallbackValue=Farbe}" />
+                            <ListBox Classes="picker" ItemsSource="{Binding ColorChoices}" SelectedItem="{Binding SelectedColor}">
+                                <ListBox.ItemsPanel>
+                                    <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                                </ListBox.ItemsPanel>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate x:DataType="c:ColorChoice">
+                                        <Panel Width="28" Height="28" ToolTip.Tip="{Binding Label}">
+                                            <Ellipse Width="20" Height="20" Fill="{Binding Brush}" />
+                                            <Ellipse IsVisible="{Binding IsDefault}" Width="6" Height="6" Fill="White" />
+                                        </Panel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <!-- Notizen -->
+                    <DockPanel IsVisible="{Binding ShowNotes}">
+                        <StackPanel DockPanel.Dock="Top" Spacing="2" Margin="0,0,0,14">
+                            <TextBlock Classes="sectionTitle" Text="Notizen" />
+                            <TextBlock Classes="muted" FontSize="12" Text="Freitext, z. B. Ansprechpartner, Wartungsfenster, Besonderheiten." />
+                        </StackPanel>
+                        <TextBlock DockPanel.Dock="Bottom" Classes="muted" FontSize="12" Text="{Binding HistoryText}" IsVisible="{Binding HasHistory}"
+                                   TextWrapping="Wrap" Margin="0,12,0,0" />
+                        <TextBox Text="{Binding Notes}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="240" VerticalContentAlignment="Top" />
+                    </DockPanel>
+                </Panel>
+            </ScrollViewer>
+        </Grid>
+
+        <!-- ============ Fuß ============ -->
+        <Border Grid.Row="2" Padding="20,12" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,0">
+            <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Text="{Binding Error}" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0"
+                           IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                    <Button Content="Abbrechen" Command="{Binding CancelCommand}" CornerRadius="6" Padding="14,7" />
+                    <Button Command="{Binding SaveAndConnectCommand}" CornerRadius="6" Padding="12,7">
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                            <c:IconPath Data="{x:Static c:Icons.Play}" Width="14" Height="14" Stroke="{DynamicResource AccentTextBrush}" />
+                            <TextBlock Text="Speichern &amp; verbinden" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <Button Classes="primary" Content="{Binding ConfirmText}" Command="{Binding ConfirmCommand}" />
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
 </UserControl>

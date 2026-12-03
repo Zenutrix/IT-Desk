@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -22,8 +22,10 @@
     <ProjectReference Include="..\..\src\ITDesk.Core\ITDesk.Core.csproj" />
     <ProjectReference Include="..\..\src\ITDesk.Crypto\ITDesk.Crypto.csproj" />
     <ProjectReference Include="..\..\src\ITDesk.Data.Sqlite\ITDesk.Data.Sqlite.csproj" />
+    <ProjectReference Include="..\..\src\ITDesk.Data.PostgreSql\ITDesk.Data.PostgreSql.csproj" />
     <ProjectReference Include="..\..\src\ITDesk.Terminal\ITDesk.Terminal.csproj" />
     <ProjectReference Include="..\..\src\ITDesk.Protocols.Ssh\ITDesk.Protocols.Ssh.csproj" />
+    <ProjectReference Include="..\..\src\ITDesk.Protocols.Web\ITDesk.Protocols.Web.csproj" />
   </ItemGroup>
 
 </Project>

@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\ITDesk.Core\ITDesk.Core.csproj" />
+    <ProjectReference Include="..\ITDesk.Crypto\ITDesk.Crypto.csproj" />
+  </ItemGroup>
+
+</Project>

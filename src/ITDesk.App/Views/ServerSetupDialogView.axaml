@@ -1,0 +1,128 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ITDesk.App.ViewModels"
+             xmlns:c="using:ITDesk.App.Controls"
+             x:Class="ITDesk.App.Views.ServerSetupDialogView"
+             x:DataType="vm:ServerSetupDialogViewModel"
+             Width="640" MaxHeight="720">
+    <Grid RowDefinitions="Auto,*,Auto">
+        <!-- Kopf -->
+        <Border Padding="20,16" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1">
+            <StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <c:IconPath Data="{x:Static c:Icons.Database}" Stroke="{DynamicResource AccentTextBrush}" Width="22" Height="22" />
+                    <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
+                </StackPanel>
+                <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="32,2,0,0"
+                           Text="Bereitet eine (meist leere) PostgreSQL-Datenbank für IT-Desk vor: Schema, Rollen, Rechte und den ersten Administrator. Ausführliche Anleitung: docs/SERVER-SETUP.md." />
+            </StackPanel>
+        </Border>
+
+        <ScrollViewer Grid.Row="1" Padding="20,4,20,16">
+            <StackPanel>
+                <!-- 1. Server -->
+                <TextBlock Text="1  Server" FontWeight="SemiBold" Margin="0,12,0,0" />
+                <Grid ColumnDefinitions="*,12,96,12,*">
+                    <StackPanel>
+                        <TextBlock Classes="formLabel" Text="Server" />
+                        <TextBox x:Name="First" Text="{Binding Host}" PlaceholderText="z. B. db01.firma.local" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Classes="formLabel" Text="Port" />
+                        <TextBox Text="{Binding Port}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="4">
+                        <TextBlock Classes="formLabel" Text="Datenbank" />
+                        <TextBox Text="{Binding Database}" ToolTip.Tip="Wird angelegt, falls sie noch nicht existiert." />
+                    </StackPanel>
+                </Grid>
+                <TextBlock Classes="formLabel" Text="Verbindung" />
+                <ComboBox ItemsSource="{Binding TlsOptions}" SelectedItem="{Binding Tls}" HorizontalAlignment="Stretch">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:TlsOption"><TextBlock Text="{Binding Name}" /></DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+
+                <!-- 2. Einrichtungskonto -->
+                <TextBlock Text="2  Einrichtungskonto" FontWeight="SemiBold" Margin="0,20,0,0" />
+                <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0"
+                           Text="Superuser (z. B. postgres) oder Eigentümer der Datenbank mit CREATEROLE. Wird nur für die Einrichtung verwendet und nicht gespeichert." />
+                <Grid ColumnDefinitions="*,12,*,12,Auto">
+                    <StackPanel>
+                        <TextBlock Classes="formLabel" Text="Benutzer" />
+                        <TextBox Text="{Binding SetupUser}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Classes="formLabel" Text="Passwort" />
+                        <TextBox Text="{Binding SetupPassword}" PasswordChar="●">
+                            <TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding CheckCommand}" /></TextBox.KeyBindings>
+                        </TextBox>
+                    </StackPanel>
+                    <Button Grid.Column="4" VerticalAlignment="Bottom" Command="{Binding CheckCommand}" CornerRadius="6" Padding="14,7">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <ProgressBar IsIndeterminate="True" Width="16" MinWidth="16" Height="4" IsVisible="{Binding IsChecking}" VerticalAlignment="Center" />
+                            <TextBlock Text="Verbindung prüfen" />
+                        </StackPanel>
+                    </Button>
+                </Grid>
+                <Border IsVisible="{Binding HasProbe}" Margin="0,10,0,0" Padding="12,9" CornerRadius="6" Background="{DynamicResource CardBrush}">
+                    <Grid ColumnDefinitions="Auto,*">
+                        <c:IconPath Data="{x:Static c:Icons.Info}" Width="16" Height="16" Margin="0,1,10,0" VerticalAlignment="Top"
+                                    Stroke="{DynamicResource AccentTextBrush}" IsVisible="{Binding ProbeOk}" />
+                        <c:IconPath Data="{x:Static c:Icons.Info}" Width="16" Height="16" Margin="0,1,10,0" VerticalAlignment="Top"
+                                    Stroke="{DynamicResource DangerBrush}" IsVisible="{Binding !ProbeOk}" />
+                        <SelectableTextBlock Grid.Column="1" Text="{Binding ProbeText}" TextWrapping="Wrap" FontSize="12" />
+                    </Grid>
+                </Border>
+
+                <!-- 3. Administrator -->
+                <TextBlock Text="3  IT-Desk-Administrator" FontWeight="SemiBold" Margin="0,20,0,0" />
+                <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0"
+                           Text="Eigenes Datenbank-Konto für die tägliche Arbeit. Sein Passwort schützt auch seinen persönlichen Schlüssel – bei der ersten Anmeldung entsteht der Team-Schlüssel. Weitere Benutzer legt er unter Extras → Benutzer &amp; Rechte an." />
+                <TextBlock Classes="formLabel" Text="Benutzername" />
+                <TextBox Text="{Binding AdminLogin}" PlaceholderText="z. B. admin.anna" />
+                <Grid ColumnDefinitions="*,12,*,12,Auto">
+                    <StackPanel>
+                        <TextBlock Classes="formLabel" Text="Passwort" />
+                        <TextBox Text="{Binding AdminPassword}" PasswordChar="{Binding AdminMask}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Classes="formLabel" Text="Wiederholen" />
+                        <TextBox Text="{Binding AdminPasswordRepeat}" PasswordChar="{Binding AdminMask}">
+                            <TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding ConfirmCommand}" /></TextBox.KeyBindings>
+                        </TextBox>
+                    </StackPanel>
+                    <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="6" VerticalAlignment="Bottom">
+                        <Button Command="{Binding GenerateAdminPasswordCommand}" CornerRadius="6" Padding="10,7" ToolTip.Tip="Sicheres Passwort erzeugen">
+                            <c:IconPath Data="{x:Static c:Icons.Refresh}" Width="16" Height="16" />
+                        </Button>
+                        <ToggleButton IsChecked="{Binding RevealAdminPassword}" CornerRadius="6" Padding="10,7" ToolTip.Tip="Passwort anzeigen">
+                            <c:IconPath Data="{x:Static c:Icons.Eye}" Width="16" Height="16" />
+                        </ToggleButton>
+                    </StackPanel>
+                </Grid>
+
+                <TextBlock Text="{Binding ProgressText}" Classes="muted" TextWrapping="Wrap" Margin="0,12,0,0" IsVisible="{Binding HasProgress}" />
+                <TextBlock Text="{Binding Error}" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" Margin="0,12,0,0"
+                           IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Fuß -->
+        <Border Grid.Row="2" Padding="20,12" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,0">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+                <Button Content="SQL-Skript für DBA speichern …" Command="{Binding SaveScriptCommand}" CornerRadius="6" Padding="14,7"
+                        ToolTip.Tip="Alternative: Skript erzeugen, das ein Datenbank-Administrator selbst mit psql einspielt" />
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+                    <Button Content="Abbrechen" Command="{Binding CancelCommand}" CornerRadius="6" Padding="14,7" />
+                    <Button Classes="primary" Command="{Binding ConfirmCommand}">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <ProgressBar IsIndeterminate="True" Width="16" MinWidth="16" Height="4" IsVisible="{Binding IsBusy}" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding ConfirmText}" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

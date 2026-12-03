@@ -6,6 +6,9 @@ public enum ConnectionType
     Rdp = 0,
     Ssh = 1,
     Web = 2,
+    Vnc = 3,
+    TeamViewer = 4,
+    AnyDesk = 5,
 }
 
 public static class ConnectionTypeInfo
@@ -15,6 +18,9 @@ public static class ConnectionTypeInfo
         ConnectionType.Rdp => "RDP",
         ConnectionType.Ssh => "SSH",
         ConnectionType.Web => "Web",
+        ConnectionType.Vnc => "VNC",
+        ConnectionType.TeamViewer => "TeamViewer",
+        ConnectionType.AnyDesk => "AnyDesk",
         _ => t.ToString(),
     };
 
@@ -22,8 +28,15 @@ public static class ConnectionTypeInfo
     {
         ConnectionType.Rdp => 3389,
         ConnectionType.Ssh => 22,
+        ConnectionType.Vnc => 5900,
         _ => null,
     };
+
+    /// <summary>Verbindung über eine Fernwartungs-ID statt Host (TeamViewer, AnyDesk).</summary>
+    public static bool UsesRemoteId(ConnectionType t) => t is ConnectionType.TeamViewer or ConnectionType.AnyDesk;
+
+    /// <summary>Typ hat einen Port.</summary>
+    public static bool HasPort(ConnectionType t) => DefaultPort(t) is not null;
 }
 
 /// <summary>Gemeinsame Metadaten für Ordner und Einträge (Versionierung für den späteren Sync).</summary>
@@ -36,6 +49,12 @@ public abstract class ItemBase
     public string? CreatedBy { get; set; }
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
     public string? UpdatedBy { get; set; }
+
+    /// <summary>Gewähltes Symbol (Schlüssel aus dem Symbolkatalog der Oberfläche); null = Standard.</summary>
+    public string? Icon { get; set; }
+
+    /// <summary>Gewählte Farbe (Schlüssel aus der Farbpalette der Oberfläche); null = Standard.</summary>
+    public string? Color { get; set; }
 }
 
 public sealed class Folder : ItemBase
@@ -59,12 +78,41 @@ public sealed class Entry : ItemBase
     public string? Notes { get; set; }
     public bool IsFavorite { get; set; }
 
+    /// <summary>Eigenes Bild als Symbol (z. B. Favicon einer Webseite), PNG, höchstens <see cref="MaxIconImageBytes"/>.</summary>
+    public byte[]? IconImage { get; set; }
+
+    public const int MaxIconImageBytes = 64 * 1024;
+
     /// <summary>True, wenn für den Eintrag ein Passwort hinterlegt ist (der Wert selbst wird nur bei Bedarf entschlüsselt).</summary>
     public bool HasPassword { get; set; }
 
-    public Entry Clone() => (Entry)MemberwiseClone();
+    /// <summary>True, wenn ein OTP-Geheimnis (TOTP) hinterlegt ist; wird wie das Passwort getrennt verschlüsselt.</summary>
+    public bool HasOtp { get; set; }
 
-    /// <summary>Host bzw. URL zur Anzeige.</summary>
+    // ---- SSH ----
+
+    /// <summary>SSH-Schlüssel aus der Schlüsselverwaltung der Datenquelle.</summary>
+    public Guid? SshKeyId { get; set; }
+
+    /// <summary>Andere SSH-Sitzung, über die verbunden wird (Jump-Host / ProxyJump).</summary>
+    public Guid? JumpHostId { get; set; }
+
+    /// <summary>Schlüssel aus dem laufenden SSH-Agent (Pageant / OpenSSH-Agent) verwenden.</summary>
+    public bool UseAgent { get; set; }
+
+    public List<PortForward> PortForwards { get; set; } = [];
+
+    public HighlightMode HighlightMode { get; set; }
+    public Guid? HighlightSetId { get; set; }
+
+    public Entry Clone()
+    {
+        var c = (Entry)MemberwiseClone();
+        c.PortForwards = PortForwards.ConvertAll(p => p.Clone());
+        return c;
+    }
+
+    /// <summary>Host, URL bzw. Fernwartungs-ID zur Anzeige.</summary>
     public string? Target => Type == ConnectionType.Web ? Url : Host;
 }
 

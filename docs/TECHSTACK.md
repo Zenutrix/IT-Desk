@@ -114,12 +114,12 @@ IT-Desk/
    - Jede Datenquelle hat einen zufälligen 256-bit *Vault-Key*.
    - Inhalte werden clientseitig mit **XChaCha20-Poly1305** unter dem Vault-Key verschlüsselt (auf jeder CPU gleich, 192-bit-Zufallsnonce); Zweck + Datensatz-ID sind Associated Data (verhindert Vertauschen von Ciphertexten).
    - `.itdesk` (umgesetzt): Vault-Key mit einem per **Argon2id** (m=64 MiB, t=3, p=1 – libsodium) aus dem Master-Passwort abgeleiteten Schlüssel verpackt.
-   - Server-Datenquellen (geplant): Vault-Key pro Benutzer mit dessen **X25519-Public-Key** verpackt; der Private-Key des Benutzers ist per Argon2id aus seinem Master-Passwort geschützt.
+   - Server-Datenquellen (PostgreSQL umgesetzt): Vault-Key pro Benutzer mit dessen **X25519-Public-Key** verpackt (ephemeres X25519 + HKDF-SHA256 + XChaCha20-Poly1305, gebunden an beide Public Keys und den Login); der Private-Key des Benutzers ist per Argon2id aus seinem Passwort geschützt (dasselbe Passwort wie der DB-Login, der Server bekommt es nur als SCRAM-Hash).
    - Benutzer anlegen = Admin verpackt den Vault-Key für den neuen Public-Key. Benutzer entfernen = **Key-Rotation** (neuer Vault-Key, Re-Encrypt).
 2. **`.itdesk`-Datei** (umgesetzt, Format `itdesk/1`): SQLite mit `application_id` „ITDS“. Im Klartext stehen nur IDs, Ordnerstruktur (Eltern-IDs), Versionen und Zeitstempel. Namen, Hosts, Benutzer, Notizen usw. liegen verschlüsselt in `data`, Passwörter getrennt in `secret` und werden erst bei Bedarf entschlüsselt. Löschen = Tombstone (`deleted`), `secure_delete` an. Geplant: Schlüsseldatei / Windows Hello / Touch ID als zweiter Faktor.
 3. **Datenbankverbindung**: TLS erzwungen (Zertifikatsprüfung, optional Pinning). DB-Zugangsdaten im OS-Schlüsselspeicher, nie im Klartext in Config-Dateien.
-4. **Rechte serverseitig**: PostgreSQL **Row-Level-Security**, SQL Server über Views/Stored Procedures + eigene DB-Rollen. Damit greift die ACL auch, wenn jemand die DB direkt abfragt.
-5. **Benutzerverwaltung wie RDM**: Ein Einrichtungs-Assistent legt Schema, Rollen (`itdesk_admin`, `itdesk_user`, `itdesk_readonly`) und Benutzer an; bei SQL Server optional **Windows-Authentifizierung / AD-Gruppen**.
+4. **Rechte serverseitig** (PostgreSQL umgesetzt: Rollen Nur lesen / Bearbeiten / Administrator; Ordner-ACL folgt): PostgreSQL **Row-Level-Security**, SQL Server über Views/Stored Procedures + eigene DB-Rollen. Damit greift die ACL auch, wenn jemand die DB direkt abfragt.
+5. **Benutzerverwaltung wie RDM**: Ein Einrichtungs-Assistent legt Schema, Rollen (`itd_<db>_admin`, `itd_<db>_user`, `itd_<db>_readonly`) und den ersten Administrator an, weitere Benutzer über geprüfte `SECURITY DEFINER`-Funktionen (Admins brauchen kein `CREATEROLE`) – Anleitung in [SERVER-SETUP.md](SERVER-SETUP.md); bei SQL Server optional **Windows-Authentifizierung / AD-Gruppen**.
 6. **Im Speicher**: Secrets nur kurzlebig in gepinnten Byte-Arrays, nach Gebrauch überschrieben (`CryptographicOperations.ZeroMemory`); Auto-Lock nach Inaktivität; Zwischenablage wird nach 30 s geleert.
 7. **Audit**: append-only, mit Hash-Kette (jede Zeile enthält den Hash der vorherigen) → Manipulation erkennbar.
 8. **Supply Chain**: Paket-Schwachstellenprüfung in CI, Central Package Management mit festen Versionen, signierte Releases, SBOM.
@@ -156,7 +156,7 @@ Erster Start: Assistent „Neue `.itdesk`-Datei anlegen“ oder „Mit PostgreSQ
 |---|---|
 | **0 – Fundament** | Solution-Struktur, Avalonia-Gerüst, CI, `.itdesk`-Datei, Vault/Crypto, Ordnerbaum + Sitzungs-CRUD |
 | **1 – MVP** | SSH (eingebettetes Terminal in Tabs ✅), Web (eingebettet), RDP extern (mstsc / FreeRDP) ✅, Suche ✅ |
-| **2 – Team** | PostgreSQL + SQL Server, Benutzer/Rollen/ACL, Offline-Cache, Sync, Audit-Log |
+| **2 – Team** | PostgreSQL + SQL Server, Benutzer/Rollen/ACL, Offline-Cache, Sync, Audit-Log, Schema-Versionierung mit serverseitiger Sperre alter Clients ([UPDATES.md](UPDATES.md)) |
 | **3 – RDP eingebettet** | IronRDP in Tabs, RD-Gateway, Multi-Monitor, Laufwerk-/Zwischenablage-Umleitung |
 | **4 – Erweiterungen** | VNC, SFTP-Browser, Telnet, PowerShell/WinRM, Passwort-Generator, Plugin-API |
 
@@ -170,4 +170,7 @@ Erster Start: Assistent „Neue `.itdesk`-Datei anlegen“ oder „Mit PostgreSQ
 3. `ITDesk.Crypto` + `.itdesk`-Dateiformat inkl. Tests.
 4. ~~UI-Grundgerüst: Ordnerbaum, Tabs, Sitzungseditor~~ ✅
 5. ~~Eingebettetes SSH-Terminal in Tabs~~ ✅ – eigener Emulator (`ITDesk.Terminal`), Rendering per GlyphRun im festen Raster, Host-Key-Prüfung (TOFU, Warnung bei Änderung), Passwort/keyboard-interactive/Standardschlüssel aus `~/.ssh`.
-   Offen: Schlüsseldateien pro Sitzung, SSH-Agent, Port-Forwarding, Jump-Hosts, SFTP, Terminal-Einstellungen (Schrift, Farbschema).
+   Offen: Schlüsseldateien pro Sitzung, SSH-Agent, Port-Forwarding, Jump-Hosts, SFTP, Terminal-Einstellungen (Schrift, Farbschema),
+   **Syntax-Hervorhebung** im Terminal (optional, eigene Regeln mit Farbe/Fettdruck – z. B. für Switch-Ausgaben wie `up`/`down`, Fehler, IP-Adressen, Interfaces).
+6. ~~Navigation & Sitzungseditor überarbeiten~~ ✅ – wählbare Symbole und Farben für Ordner und Sitzungen (Standard immer zuerst), Online-/Offline-Anzeige der Datenquelle, neuer Editor mit Live-Vorschau.
+7. Update- und Datenbank-Versionierung nach [UPDATES.md](UPDATES.md).

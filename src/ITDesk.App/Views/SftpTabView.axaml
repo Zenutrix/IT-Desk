@@ -1,0 +1,125 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ITDesk.App.ViewModels"
+             xmlns:c="using:ITDesk.App.Controls"
+             x:Class="ITDesk.App.Views.SftpTabView"
+             x:DataType="vm:SftpTabViewModel"
+             DragDrop.AllowDrop="True">
+    <DockPanel>
+        <!-- Werkzeugleiste: Navigation, Pfad, Aktionen -->
+        <Border DockPanel.Dock="Top" Padding="10,8" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+                <StackPanel Orientation="Horizontal" Spacing="2">
+                    <Button Classes="icon" Command="{Binding UpCommand}" ToolTip.Tip="Übergeordneter Ordner">
+                        <c:IconPath Data="{x:Static c:Icons.ArrowUp}" Width="16" Height="16" />
+                    </Button>
+                    <Button Classes="icon" Command="{Binding HomeCommand}" ToolTip.Tip="Home-Verzeichnis">
+                        <c:IconPath Data="{x:Static c:Icons.Home}" Width="16" Height="16" />
+                    </Button>
+                    <Button Classes="icon" Command="{Binding RefreshCommand}" ToolTip.Tip="Aktualisieren">
+                        <c:IconPath Data="{x:Static c:Icons.Refresh}" Width="16" Height="16" />
+                    </Button>
+                </StackPanel>
+                <TextBox Grid.Column="1" Text="{Binding PathInput}" Margin="8,0" FontFamily="{x:Static c:TerminalFonts.Default}" FontSize="12"
+                         IsEnabled="{Binding IsConnected}" VerticalContentAlignment="Center">
+                    <TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding GoToPathCommand}" /></TextBox.KeyBindings>
+                </TextBox>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
+                    <Button Command="{Binding UploadCommand}" CornerRadius="6" Padding="10,6" ToolTip.Tip="Dateien in diesen Ordner hochladen (oder per Drag &amp; Drop)">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <c:IconPath Data="{x:Static c:Icons.Upload}" Width="14" Height="14" />
+                            <TextBlock Text="Hochladen" />
+                        </StackPanel>
+                    </Button>
+                    <Button Command="{Binding DownloadCommand}" CornerRadius="6" Padding="10,6">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <c:IconPath Data="{x:Static c:Icons.Download}" Width="14" Height="14" />
+                            <TextBlock Text="Herunterladen" />
+                        </StackPanel>
+                    </Button>
+                    <Button Command="{Binding NewFolderCommand}" CornerRadius="6" Padding="10,6" ToolTip.Tip="Neuer Ordner">
+                        <c:IconPath Data="{x:Static c:Icons.FolderPlus}" Width="15" Height="15" />
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Inline-Eingabe: neuer Ordner / umbenennen -->
+        <Border DockPanel.Dock="Top" Padding="10,6" IsVisible="{Binding IsNaming}" Background="{DynamicResource CardBrush}"
+                BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+                <TextBlock Text="{Binding NamingLabel}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                <TextBox Grid.Column="1" x:Name="NameBox" Text="{Binding NameInput}">
+                    <TextBox.KeyBindings>
+                        <KeyBinding Gesture="Enter" Command="{Binding ApplyNamingCommand}" />
+                        <KeyBinding Gesture="Escape" Command="{Binding CancelNamingCommand}" />
+                    </TextBox.KeyBindings>
+                </TextBox>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" Margin="8,0,0,0">
+                    <Button Content="Abbrechen" Command="{Binding CancelNamingCommand}" CornerRadius="6" Padding="12,5" />
+                    <Button Classes="primary" Content="Übernehmen" Command="{Binding ApplyNamingCommand}" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Statuszeile / Übertragung -->
+        <Border DockPanel.Dock="Bottom" Padding="10,6" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,0">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+                <Ellipse Width="8" Height="8" Fill="{Binding StateBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                <Panel Grid.Column="1">
+                    <TextBlock Text="{Binding StatusText}" IsVisible="{Binding IsIdle}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    <Grid ColumnDefinitions="*,200" IsVisible="{Binding IsTransferring}">
+                        <TextBlock Text="{Binding TransferText}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        <ProgressBar Grid.Column="1" Value="{Binding TransferProgress}" Maximum="100" VerticalAlignment="Center" Margin="8,0" />
+                    </Grid>
+                </Panel>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
+                    <Button Content="Abbrechen" Command="{Binding CancelTransferCommand}" IsVisible="{Binding IsTransferring}" CornerRadius="6" Padding="10,4" FontSize="12" />
+                    <Button Classes="primary" Command="{Binding ReconnectCommand}" IsVisible="{Binding IsOffline}" Padding="10,4" FontSize="12" Content="Erneut verbinden" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Kopfzeile der Liste -->
+        <Border DockPanel.Dock="Top" Padding="14,5" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1">
+            <Grid ColumnDefinitions="26,*,100,140,110">
+                <TextBlock Grid.Column="1" Classes="muted" Text="Name" FontSize="11" />
+                <TextBlock Grid.Column="2" Classes="muted" Text="Größe" FontSize="11" TextAlignment="Right" />
+                <TextBlock Grid.Column="3" Classes="muted" Text="Geändert" FontSize="11" Margin="16,0,0,0" />
+                <TextBlock Grid.Column="4" Classes="muted" Text="Rechte" FontSize="11" />
+            </Grid>
+        </Border>
+
+        <ListBox x:Name="List" ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}" Background="Transparent">
+            <ListBox.ContextMenu>
+                <ContextMenu>
+                    <MenuItem Header="Herunterladen …" Command="{Binding DownloadCommand}" />
+                    <MenuItem Header="Umbenennen" Command="{Binding RenameCommand}" InputGesture="F2" />
+                    <MenuItem Header="Pfad kopieren" Command="{Binding CopyPathCommand}" />
+                    <Separator />
+                    <MenuItem Header="Neuer Ordner" Command="{Binding NewFolderCommand}" />
+                    <MenuItem Header="Hochladen …" Command="{Binding UploadCommand}" />
+                    <Separator />
+                    <MenuItem Header="{Binding DeleteText}" Command="{Binding DeleteCommand}" InputGesture="Delete" />
+                </ContextMenu>
+            </ListBox.ContextMenu>
+            <ListBox.KeyBindings>
+                <KeyBinding Gesture="F2" Command="{Binding RenameCommand}" />
+                <KeyBinding Gesture="Delete" Command="{Binding DeleteCommand}" />
+                <KeyBinding Gesture="Back" Command="{Binding UpCommand}" />
+                <KeyBinding Gesture="F5" Command="{Binding RefreshCommand}" />
+            </ListBox.KeyBindings>
+            <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:SftpRow">
+                    <Grid ColumnDefinitions="26,*,100,140,110" Background="Transparent">
+                        <c:IconPath Data="{Binding Icon}" Stroke="{Binding IconBrush}" Width="15" Height="15" HorizontalAlignment="Left" />
+                        <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="2" Text="{Binding SizeText}" Classes="muted" FontSize="12" TextAlignment="Right" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="3" Text="{Binding ModifiedText}" Classes="muted" FontSize="12" Margin="16,0,0,0" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="4" Text="{Binding Permissions}" Classes="muted" FontSize="12" FontFamily="{x:Static c:TerminalFonts.Default}" VerticalAlignment="Center" />
+                    </Grid>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+    </DockPanel>
+</UserControl>

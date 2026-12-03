@@ -24,7 +24,7 @@
         <KeyBinding Gesture="Ctrl+F" Command="{Binding FocusSearchCommand}" />
         <KeyBinding Gesture="Ctrl+O" Command="{Binding OpenFileCommand}" />
         <KeyBinding Gesture="Ctrl+L" Command="{Binding LockCommand}" />
-        <KeyBinding Gesture="Ctrl+N" Command="{Binding NewEntryCommand}" CommandParameter="{x:Static core:ConnectionType.Rdp}" />
+        <KeyBinding Gesture="Ctrl+N" Command="{Binding NewItemCommand}" />
         <KeyBinding Gesture="Ctrl+Shift+N" Command="{Binding NewFolderCommand}" />
         <KeyBinding Gesture="F2" Command="{Binding EditCommand}" />
         <KeyBinding Gesture="Ctrl+Tab" Command="{Binding NextTabCommand}" />
@@ -35,12 +35,22 @@
         <DataTemplate DataType="vm:PasswordDialogViewModel"><v:PasswordDialogView /></DataTemplate>
         <DataTemplate DataType="vm:FolderDialogViewModel"><v:FolderDialogView /></DataTemplate>
         <DataTemplate DataType="vm:EntryDialogViewModel"><v:EntryDialogView /></DataTemplate>
+        <DataTemplate DataType="vm:NewItemDialogViewModel"><v:NewItemDialogView /></DataTemplate>
         <DataTemplate DataType="vm:ConfirmDialogViewModel"><v:ConfirmDialogView /></DataTemplate>
         <DataTemplate DataType="vm:HostKeyDialogViewModel"><v:HostKeyDialogView /></DataTemplate>
         <DataTemplate DataType="vm:CredentialsDialogViewModel"><v:CredentialsDialogView /></DataTemplate>
         <DataTemplate DataType="vm:PromptDialogViewModel"><v:PromptDialogView /></DataTemplate>
         <DataTemplate DataType="vm:OverviewTabViewModel"><v:OverviewView DataContext="{Binding MainViewModel}" /></DataTemplate>
         <DataTemplate DataType="vm:SshTabViewModel"><v:SshTabView /></DataTemplate>
+        <DataTemplate DataType="vm:SftpTabViewModel"><v:SftpTabView /></DataTemplate>
+        <DataTemplate DataType="vm:TerminalSettingsDialogViewModel"><v:TerminalSettingsDialogView /></DataTemplate>
+        <DataTemplate DataType="vm:SshKeysDialogViewModel"><v:SshKeysDialogView /></DataTemplate>
+        <DataTemplate DataType="vm:HighlightDialogViewModel"><v:HighlightDialogView /></DataTemplate>
+        <DataTemplate DataType="vm:QuickHighlightDialogViewModel"><v:QuickHighlightDialogView /></DataTemplate>
+        <DataTemplate DataType="vm:ServerConnectDialogViewModel"><v:ServerConnectDialogView /></DataTemplate>
+        <DataTemplate DataType="vm:ServerSetupDialogViewModel"><v:ServerSetupDialogView /></DataTemplate>
+        <DataTemplate DataType="vm:ChangePasswordDialogViewModel"><v:ChangePasswordDialogView /></DataTemplate>
+        <DataTemplate DataType="vm:ServerUsersDialogViewModel"><v:ServerUsersDialogView /></DataTemplate>
     </Window.DataTemplates>
 
     <Panel>
@@ -64,11 +74,19 @@
                             <MenuItem Header="Neue Datei …" Command="{Binding NewFileCommand}" />
                             <MenuItem Header="Öffnen …" Command="{Binding OpenFileCommand}" InputGesture="Ctrl+O" />
                             <Separator />
+                            <MenuItem Header="Mit Server verbinden …" Command="{Binding ConnectServerCommand}" />
+                            <MenuItem Header="Server einrichten …" Command="{Binding SetupServerCommand}" />
+                            <Separator />
+                            <MenuItem Header="Beim Start automatisch öffnen" Command="{Binding ToggleDefaultSourceCommand}"
+                                      ToggleType="CheckBox" IsChecked="{Binding IsDefaultSource, Mode=OneWay}" />
+                            <Separator />
                             <MenuItem Header="Sperren" Command="{Binding LockCommand}" InputGesture="Ctrl+L" />
                             <MenuItem Header="Schließen" Command="{Binding CloseFileCommand}" IsEnabled="{Binding IsOpen}" />
                         </MenuItem>
                         <MenuItem Header="_Bearbeiten" IsEnabled="{Binding IsOpen}">
-                            <MenuItem Header="Neue RDP-Sitzung" Command="{Binding NewEntryCommand}" CommandParameter="{x:Static core:ConnectionType.Rdp}" InputGesture="Ctrl+N" />
+                            <MenuItem Header="Neuer Eintrag …" Command="{Binding NewItemCommand}" InputGesture="Ctrl+N" />
+                            <Separator />
+                            <MenuItem Header="Neue RDP-Sitzung" Command="{Binding NewEntryCommand}" CommandParameter="{x:Static core:ConnectionType.Rdp}" />
                             <MenuItem Header="Neue SSH-Sitzung" Command="{Binding NewEntryCommand}" CommandParameter="{x:Static core:ConnectionType.Ssh}" />
                             <MenuItem Header="Neue Web-Sitzung" Command="{Binding NewEntryCommand}" CommandParameter="{x:Static core:ConnectionType.Web}" />
                             <MenuItem Header="Neuer Ordner" Command="{Binding NewFolderCommand}" InputGesture="Ctrl+Shift+N" />
@@ -77,25 +95,34 @@
                             <MenuItem Header="Löschen" Command="{Binding DeleteCommand}" InputGesture="Delete" />
                         </MenuItem>
                         <MenuItem Header="_Anzeigen">
+                            <MenuItem Header="Befehlsleiste: Standard" Command="{Binding SetToolbarCommand}" CommandParameter="Standard"
+                                      ToggleType="Radio" IsChecked="{Binding IsStandardToolbar, Mode=OneWay}" />
+                            <MenuItem Header="Befehlsleiste: Schmal" Command="{Binding SetToolbarCommand}" CommandParameter="Compact"
+                                      ToggleType="Radio" IsChecked="{Binding IsCompactToolbar, Mode=OneWay}" />
+                            <Separator />
                             <MenuItem Header="Design: System" Command="{Binding SetThemeCommand}" CommandParameter="System" />
                             <MenuItem Header="Design: Hell" Command="{Binding SetThemeCommand}" CommandParameter="Light" />
                             <MenuItem Header="Design: Dunkel" Command="{Binding SetThemeCommand}" CommandParameter="Dark" />
                         </MenuItem>
+                        <MenuItem Header="E_xtras">
+                            <MenuItem Header="Terminal-Einstellungen …" Command="{Binding TerminalSettingsCommand}" />
+                            <MenuItem Header="Syntax-Hervorhebung …" Command="{Binding ManageHighlightingCommand}" />
+                            <MenuItem Header="SSH-Schlüssel …" Command="{Binding ManageSshKeysCommand}" />
+                            <Separator IsVisible="{Binding IsServerSource}" />
+                            <MenuItem Header="Benutzer &amp; Rechte …" Command="{Binding ManageServerUsersCommand}" IsVisible="{Binding IsServerAdmin}" />
+                            <MenuItem Header="Passwort ändern …" Command="{Binding ChangeServerPasswordCommand}" IsVisible="{Binding IsServerSource}" />
+                        </MenuItem>
                         <MenuItem Header="_Hilfe">
                             <MenuItem Header="{Binding AppVersion}" IsEnabled="False" />
+                            <Separator />
+                            <MenuItem Header="Nach Updates suchen" Command="{Binding CheckForUpdatesCommand}" />
+                            <MenuItem Header="Update beim Beenden installieren" Command="{Binding ToggleInstallOnExitCommand}"
+                                      ToggleType="CheckBox" IsChecked="{Binding InstallUpdateOnExit, Mode=OneWay}" IsVisible="{Binding HasStagedUpdate}" />
+                            <MenuItem Header="Vorabversionen (Beta) erhalten" Command="{Binding ToggleBetaChannelCommand}"
+                                      ToggleType="CheckBox" IsChecked="{Binding IsBetaChannel, Mode=OneWay}" IsEnabled="{Binding CanChangeChannel}" />
                         </MenuItem>
                     </Menu>
 
-                    <TextBox x:Name="SearchBox" Grid.Column="2" MaxWidth="520" Margin="24,0" VerticalAlignment="Center"
-                             Text="{Binding FilterText}" PlaceholderText="Alles durchsuchen   (Strg+K)"
-                             IsEnabled="{Binding IsOpen}">
-                        <TextBox.InnerLeftContent>
-                            <c:IconPath Data="{x:Static c:Icons.Search}" Width="16" Height="16" Margin="10,0,2,0" Opacity="0.7" />
-                        </TextBox.InnerLeftContent>
-                        <TextBox.KeyBindings>
-                            <KeyBinding Gesture="Escape" Command="{Binding ClearFilterCommand}" />
-                        </TextBox.KeyBindings>
-                    </TextBox>
 
                     <Button Grid.Column="3" Classes="icon" Command="{Binding LockCommand}" ToolTip.Tip="Sperren (Strg+L)" IsVisible="{Binding IsOpen}">
                         <c:IconPath Data="{x:Static c:Icons.Lock}" />
@@ -103,77 +130,164 @@
                 </Grid>
             </Border>
 
-            <!-- ============ Werkzeugleiste ============ -->
+            <!-- ============ Befehlsleiste ============ -->
             <Border Grid.Row="1" IsVisible="{Binding IsOpen}" Background="{DynamicResource ChromeBrush}"
                     BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1">
-                <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-                    <StackPanel Orientation="Horizontal" Margin="8,6,8,0" Height="92">
-
-                        <!-- Verbinden -->
-                        <Grid RowDefinitions="*,Auto">
-                            <Button Classes="ribbon" Command="{Binding ConnectCommand}" ToolTip.Tip="Ausgewählte Sitzung öffnen (Enter / Doppelklick)">
-                                <StackPanel><c:IconPath Data="{x:Static c:Icons.Play}" Stroke="{DynamicResource AccentTextBrush}" /><TextBlock Text="Sitzung öffnen" /></StackPanel>
-                            </Button>
-                            <TextBlock Grid.Row="1" Classes="groupLabel" Text="Verbinden" />
-                        </Grid>
-                        <Rectangle Width="1" Fill="{DynamicResource DividerBrush}" Margin="8,4,8,8" />
+                <Grid ColumnDefinitions="*,Auto">
+                <!-- Standard: Gruppen mit großen Symbolen und Beschriftung -->
+                <ScrollViewer IsVisible="{Binding IsStandardToolbar}" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                    <StackPanel Orientation="Horizontal" Margin="8,6,8,0" Height="84">
 
                         <!-- Neu -->
                         <Grid RowDefinitions="*,Auto">
-                            <StackPanel Orientation="Horizontal">
-                                <Button Classes="ribbon" Command="{Binding NewEntryCommand}" CommandParameter="{x:Static core:ConnectionType.Rdp}">
-                                    <StackPanel><c:IconPath Data="{x:Static c:Icons.Rdp}" Stroke="{x:Static c:Icons.RdpBrush}" /><TextBlock Text="RDP" /></StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="2">
+                                <Button Classes="rib" Command="{Binding NewItemCommand}" ToolTip.Tip="Neuer Eintrag (Strg+N)">
+                                    <StackPanel><c:IconPath Data="{x:Static c:Icons.Plus}" Stroke="{DynamicResource AccentTextBrush}" /><TextBlock Text="Neuer Eintrag" /></StackPanel>
                                 </Button>
-                                <Button Classes="ribbon" Command="{Binding NewEntryCommand}" CommandParameter="{x:Static core:ConnectionType.Ssh}">
-                                    <StackPanel><c:IconPath Data="{x:Static c:Icons.Ssh}" Stroke="{x:Static c:Icons.SshBrush}" /><TextBlock Text="SSH" /></StackPanel>
-                                </Button>
-                                <Button Classes="ribbon" Command="{Binding NewEntryCommand}" CommandParameter="{x:Static core:ConnectionType.Web}">
-                                    <StackPanel><c:IconPath Data="{x:Static c:Icons.Web}" Stroke="{x:Static c:Icons.WebBrush}" /><TextBlock Text="Web" /></StackPanel>
-                                </Button>
-                                <Button Classes="ribbon" Command="{Binding NewFolderCommand}">
-                                    <StackPanel><c:IconPath Data="{x:Static c:Icons.FolderPlus}" Stroke="{x:Static c:Icons.FolderBrush}" /><TextBlock Text="Ordner" /></StackPanel>
+                                <Button Classes="rib" Command="{Binding NewFolderCommand}" ToolTip.Tip="Neuer Ordner (Strg+Umschalt+N)">
+                                    <StackPanel><c:IconPath Data="{x:Static c:Icons.FolderPlus}" /><TextBlock Text="Ordner" /></StackPanel>
                                 </Button>
                             </StackPanel>
-                            <TextBlock Grid.Row="1" Classes="groupLabel" Text="Neu" />
+                            <TextBlock Grid.Row="1" Classes="ribLabel" Text="Neu" />
                         </Grid>
-                        <Rectangle Width="1" Fill="{DynamicResource DividerBrush}" Margin="8,4,8,8" />
+                        <Rectangle Classes="ribSep" />
 
-                        <!-- Bearbeiten -->
+                        <!-- Sitzung -->
                         <Grid RowDefinitions="*,Auto">
-                            <StackPanel Orientation="Horizontal">
-                                <Button Classes="ribbon" Command="{Binding EditCommand}" ToolTip.Tip="Bearbeiten (F2)">
+                            <StackPanel Orientation="Horizontal" Spacing="2">
+                                <Button Classes="rib" Command="{Binding ConnectCommand}" ToolTip.Tip="Ausgewählte Sitzung öffnen (Enter / Doppelklick)">
+                                    <StackPanel><c:IconPath Data="{x:Static c:Icons.Play}" /><TextBlock Text="Verbinden" /></StackPanel>
+                                </Button>
+                                <Button Classes="rib" Command="{Binding EditCommand}" ToolTip.Tip="Bearbeiten (F2)">
                                     <StackPanel><c:IconPath Data="{x:Static c:Icons.Edit}" /><TextBlock Text="Bearbeiten" /></StackPanel>
                                 </Button>
-                                <Button Classes="ribbon" Command="{Binding DeleteCommand}" ToolTip.Tip="Löschen (Entf)">
+                                <Button Classes="rib" Command="{Binding ToggleFavoriteCommand}" ToolTip.Tip="Favorit an/aus">
+                                    <StackPanel><c:IconPath Data="{x:Static c:Icons.Star}" /><TextBlock Text="Favorit" /></StackPanel>
+                                </Button>
+                                <Button Classes="rib" Command="{Binding DeleteCommand}" ToolTip.Tip="Löschen (Entf)">
                                     <StackPanel><c:IconPath Data="{x:Static c:Icons.Delete}" /><TextBlock Text="Löschen" /></StackPanel>
                                 </Button>
                             </StackPanel>
-                            <TextBlock Grid.Row="1" Classes="groupLabel" Text="Bearbeiten" />
+                            <TextBlock Grid.Row="1" Classes="ribLabel" Text="Sitzung" />
                         </Grid>
-                        <Rectangle Width="1" Fill="{DynamicResource DividerBrush}" Margin="8,4,8,8" />
+                        <Rectangle Classes="ribSep" />
 
                         <!-- Zwischenablage -->
                         <Grid RowDefinitions="*,Auto">
-                            <StackPanel Orientation="Horizontal" Spacing="4">
-                                <Button Classes="ribbon" Command="{Binding CopyPasswordCommand}" ToolTip.Tip="Wird nach 30 s automatisch aus der Zwischenablage gelöscht">
+                            <StackPanel Orientation="Horizontal" Spacing="2">
+                                <Button Classes="rib" Command="{Binding CopyCredentialsCommand}"
+                                        ToolTip.Tip="1. Klick: Benutzername · 2. Klick: Passwort (wird nach 30 s gelöscht)">
+                                    <StackPanel><c:IconPath Data="{x:Static c:Icons.Credentials}" /><TextBlock Text="{Binding CredentialsButtonText}" /></StackPanel>
+                                </Button>
+                                <Button Classes="rib" Command="{Binding CopyUsernameCommand}">
+                                    <StackPanel><c:IconPath Data="{x:Static c:Icons.User}" /><TextBlock Text="Benutzername kopieren" /></StackPanel>
+                                </Button>
+                                <Button Classes="rib" Command="{Binding CopyPasswordCommand}" ToolTip.Tip="Wird nach 30 s automatisch aus der Zwischenablage gelöscht">
                                     <StackPanel><c:IconPath Data="{x:Static c:Icons.Key}" /><TextBlock Text="Passwort kopieren" /></StackPanel>
                                 </Button>
-                                <StackPanel Width="190" VerticalAlignment="Top">
-                                    <Button Classes="small" Command="{Binding CopyHostCommand}">
+                                <StackPanel VerticalAlignment="Top" Width="128">
+                                    <Button Classes="ribSmall" Command="{Binding CopyHostCommand}">
                                         <StackPanel Orientation="Horizontal"><c:IconPath Data="{x:Static c:Icons.Host}" /><TextBlock Text="Host kopieren" /></StackPanel>
                                     </Button>
-                                    <Button Classes="small" Command="{Binding CopyUsernameCommand}">
-                                        <StackPanel Orientation="Horizontal"><c:IconPath Data="{x:Static c:Icons.User}" /><TextBlock Text="Benutzername kopieren" /></StackPanel>
-                                    </Button>
-                                    <Button Classes="small" Command="{Binding CopyDomainCommand}">
+                                    <Button Classes="ribSmall" Command="{Binding CopyDomainCommand}">
                                         <StackPanel Orientation="Horizontal"><c:IconPath Data="{x:Static c:Icons.Domain}" /><TextBlock Text="Domäne kopieren" /></StackPanel>
+                                    </Button>
+                                    <Button Classes="ribSmall" Command="{Binding CopyNameCommand}">
+                                        <StackPanel Orientation="Horizontal"><c:IconPath Data="{x:Static c:Icons.Tag}" /><TextBlock Text="Name kopieren" /></StackPanel>
+                                    </Button>
+                                </StackPanel>
+                                <StackPanel VerticalAlignment="Top" Width="150">
+                                    <Button Classes="ribSmall" Command="{Binding CopyUrlCommand}">
+                                        <StackPanel Orientation="Horizontal"><c:IconPath Data="{x:Static c:Icons.Link}" /><TextBlock Text="URL kopieren" /></StackPanel>
+                                    </Button>
+                                    <Button Classes="ribSmall" Command="{Binding CopyOtpCommand}" ToolTip.Tip="Aktuellen Einmalcode (TOTP) kopieren">
+                                        <StackPanel Orientation="Horizontal"><c:IconPath Data="{x:Static c:Icons.Otp}" /><TextBlock Text="Einmalcode kopieren" /></StackPanel>
                                     </Button>
                                 </StackPanel>
                             </StackPanel>
-                            <TextBlock Grid.Row="1" Classes="groupLabel" Text="Zwischenablage" />
+                            <TextBlock Grid.Row="1" Classes="ribLabel" Text="Zwischenablage" />
                         </Grid>
                     </StackPanel>
                 </ScrollViewer>
+
+                <!-- Schmal: eine Zeile, Symbol + Text -->
+                <ScrollViewer IsVisible="{Binding IsCompactToolbar}" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                    <StackPanel Orientation="Horizontal" Height="44" Margin="10,0" Spacing="2">
+
+                        <!-- Neu (mit Auswahl) -->
+                        <Button Classes="cmd primaryCmd" Command="{Binding NewItemCommand}" ToolTip.Tip="Neuer Eintrag (Strg+N)">
+                            <StackPanel Orientation="Horizontal"><c:IconPath Data="{x:Static c:Icons.Plus}" /><TextBlock Text="Neu" /></StackPanel>
+                        </Button>
+                        <Button Classes="cmd" Command="{Binding NewFolderCommand}" ToolTip.Tip="Neuer Ordner (Strg+Umschalt+N)">
+                            <StackPanel Orientation="Horizontal"><c:IconPath Data="{x:Static c:Icons.FolderPlus}" /><TextBlock Text="Ordner" /></StackPanel>
+                        </Button>
+
+                        <Rectangle Classes="cmdSep" />
+
+                        <!-- Sitzung -->
+                        <Button Classes="cmd" Command="{Binding ConnectCommand}" ToolTip.Tip="Ausgewählte Sitzung öffnen (Enter / Doppelklick)">
+                            <StackPanel Orientation="Horizontal"><c:IconPath Data="{x:Static c:Icons.Play}" /><TextBlock Text="Verbinden" /></StackPanel>
+                        </Button>
+                        <Button Classes="cmd" Command="{Binding EditCommand}" ToolTip.Tip="Bearbeiten (F2)">
+                            <StackPanel Orientation="Horizontal"><c:IconPath Data="{x:Static c:Icons.Edit}" /><TextBlock Text="Bearbeiten" /></StackPanel>
+                        </Button>
+                        <Button Classes="cmd" Command="{Binding ToggleFavoriteCommand}" ToolTip.Tip="Favorit an/aus">
+                            <StackPanel Orientation="Horizontal"><c:IconPath Data="{x:Static c:Icons.Star}" /><TextBlock Text="Favorit" /></StackPanel>
+                        </Button>
+                        <Button Classes="cmd" Command="{Binding DeleteCommand}" ToolTip.Tip="Löschen (Entf)">
+                            <StackPanel Orientation="Horizontal"><c:IconPath Data="{x:Static c:Icons.Delete}" /><TextBlock Text="Löschen" /></StackPanel>
+                        </Button>
+
+                        <Rectangle Classes="cmdSep" />
+
+                        <!-- Zwischenablage -->
+                        <Button Classes="cmd" Command="{Binding CopyPasswordCommand}" ToolTip.Tip="Passwort kopieren – wird nach 30 s automatisch gelöscht">
+                            <StackPanel Orientation="Horizontal"><c:IconPath Data="{x:Static c:Icons.Key}" /><TextBlock Text="Passwort" /></StackPanel>
+                        </Button>
+                        <Button Classes="cmd" ToolTip.Tip="Weitere Angaben kopieren">
+                            <StackPanel Orientation="Horizontal">
+                                <c:IconPath Data="{x:Static c:Icons.Copy}" /><TextBlock Text="Kopieren" />
+                                <c:IconPath Classes="chevron" Data="{x:Static c:Icons.ChevronDown}" Margin="5,0,0,0" />
+                            </StackPanel>
+                            <Button.Flyout>
+                                <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                                    <MenuItem Header="{Binding CredentialsButtonText}" Command="{Binding CopyCredentialsCommand}">
+                                        <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.Credentials}" Width="16" Height="16" /></MenuItem.Icon>
+                                    </MenuItem>
+                                    <Separator />
+                                    <MenuItem Header="Host" Command="{Binding CopyHostCommand}">
+                                        <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.Host}" Width="16" Height="16" /></MenuItem.Icon>
+                                    </MenuItem>
+                                    <MenuItem Header="URL" Command="{Binding CopyUrlCommand}">
+                                        <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.Link}" Width="16" Height="16" /></MenuItem.Icon>
+                                    </MenuItem>
+                                    <MenuItem Header="Name" Command="{Binding CopyNameCommand}">
+                                        <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.Tag}" Width="16" Height="16" /></MenuItem.Icon>
+                                    </MenuItem>
+                                    <MenuItem Header="Benutzername" Command="{Binding CopyUsernameCommand}">
+                                        <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.User}" Width="16" Height="16" /></MenuItem.Icon>
+                                    </MenuItem>
+                                    <MenuItem Header="Domäne" Command="{Binding CopyDomainCommand}">
+                                        <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.Domain}" Width="16" Height="16" /></MenuItem.Icon>
+                                    </MenuItem>
+                                    <MenuItem Header="Passwort" Command="{Binding CopyPasswordCommand}">
+                                        <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.Key}" Width="16" Height="16" /></MenuItem.Icon>
+                                    </MenuItem>
+                                    <MenuItem Header="Einmalcode (OTP)" Command="{Binding CopyOtpCommand}">
+                                        <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.Otp}" Width="16" Height="16" /></MenuItem.Icon>
+                                    </MenuItem>
+                                </MenuFlyout>
+                            </Button.Flyout>
+                        </Button>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- Umschalter Standard / Schmal -->
+                <Button Grid.Column="1" Classes="cmd" Margin="0,0,10,0" VerticalAlignment="Top" Command="{Binding ToggleToolbarCommand}"
+                        ToolTip.Tip="Befehlsleiste umschalten: Standard / Schmal">
+                    <c:IconPath Data="{x:Static c:Icons.Density}" />
+                </Button>
+                </Grid>
             </Border>
 
             <!-- ============ Startseite (keine Datei offen) ============ -->
@@ -205,8 +319,15 @@
                         </Button>
                     </UniformGrid>
 
+                    <Button Command="{Binding ConnectServerCommand}" HorizontalAlignment="Stretch" Padding="16,12" CornerRadius="6" Margin="0,-8,0,0">
+                        <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center">
+                            <c:IconPath Data="{x:Static c:Icons.Database}" Width="20" Height="20" />
+                            <TextBlock Text="Mit Team-Server verbinden (PostgreSQL)" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
                     <StackPanel Spacing="6" IsVisible="{Binding HasRecentFiles}" Margin="0,12,0,0">
-                        <TextBlock Classes="muted" Text="ZULETZT GEÖFFNET" FontSize="11" LetterSpacing="1" />
+                        <TextBlock Classes="muted" Text="ZULETZT VERWENDET" FontSize="11" LetterSpacing="1" />
                         <ItemsControl ItemsSource="{Binding RecentFiles}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate DataType="vm:RecentFileViewModel">
@@ -215,7 +336,7 @@
                                             Command="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).OpenRecentCommand}"
                                             CommandParameter="{Binding Path}">
                                         <Grid ColumnDefinitions="Auto,*">
-                                            <c:IconPath Data="{x:Static c:Icons.File}" Stroke="{DynamicResource AccentTextBrush}" Width="20" Height="20" Margin="0,0,12,0" />
+                                            <c:IconPath Data="{Binding Icon}" Stroke="{DynamicResource AccentTextBrush}" Width="20" Height="20" Margin="0,0,12,0" />
                                             <StackPanel Grid.Column="1">
                                                 <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
                                                 <TextBlock Classes="muted" Text="{Binding Directory}" FontSize="12" TextTrimming="CharacterEllipsis" />
@@ -228,7 +349,7 @@
                     </StackPanel>
 
                     <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,0"
-                               Text="Eine .itdesk-Datei ist vollständig verschlüsselt (Argon2id + XChaCha20-Poly1305). Team-Datenbanken (PostgreSQL, SQL Server) folgen." />
+                               Text="Eine .itdesk-Datei ist vollständig verschlüsselt (Argon2id + XChaCha20-Poly1305). Team-Server (PostgreSQL) verschlüsseln Ende-zu-Ende pro Benutzer; SQL Server folgt." />
                 </StackPanel>
             </ScrollViewer>
 
@@ -240,10 +361,17 @@
                     <DockPanel>
                         <Border DockPanel.Dock="Top" Padding="14,10,10,8" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1">
                             <Grid ColumnDefinitions="Auto,*,Auto">
-                                <c:IconPath Data="{x:Static c:Icons.File}" Stroke="{DynamicResource AccentTextBrush}" Width="18" Height="18" Margin="0,0,8,0" />
-                                <StackPanel Grid.Column="1">
+                                <!-- Datenquelle mit Zustandspunkt -->
+                                <Panel Width="30" Height="30" Margin="0,0,10,0" VerticalAlignment="Center" ToolTip.Tip="{Binding SourceStateToolTip}">
+                                    <Border Background="{DynamicResource CardHoverBrush}" CornerRadius="8">
+                                        <c:IconPath Data="{Binding SourceStateIcon}" Stroke="{DynamicResource AccentTextBrush}" Width="17" Height="17" />
+                                    </Border>
+                                    <Ellipse Width="10" Height="10" Fill="{Binding SourceStateBrush}" Stroke="{DynamicResource PanelBrush}" StrokeThickness="2"
+                                             HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-3,-3" />
+                                </Panel>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                     <TextBlock Text="{Binding DataSourceName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                    <TextBlock Classes="muted" Text="Lokale Datei · verschlüsselt" FontSize="11" />
+                                    <TextBlock Classes="muted" Text="{Binding SourceKindText}" FontSize="11" />
                                 </StackPanel>
                                 <Button Grid.Column="2" Classes="icon" Command="{Binding NewFolderCommand}" ToolTip.Tip="Neuer Ordner (Strg+Umschalt+N)">
                                     <c:IconPath Data="{x:Static c:Icons.FolderPlus}" />
@@ -251,20 +379,57 @@
                             </Grid>
                         </Border>
 
+                        <!-- Suche über dem Baum -->
+                        <TextBox x:Name="SearchBox" DockPanel.Dock="Top" Margin="10,10,10,2" Text="{Binding FilterText}"
+                                 PlaceholderText="Suchen   (Strg+K)" ToolTip.Tip="Name, Host, URL, Benutzer, Domäne oder Beschreibung">
+                            <TextBox.InnerLeftContent>
+                                <c:IconPath Data="{x:Static c:Icons.Search}" Width="15" Height="15" Margin="10,0,2,0" Opacity="0.7" />
+                            </TextBox.InnerLeftContent>
+                            <TextBox.InnerRightContent>
+                                <Button Classes="icon" Padding="4" Margin="0,0,4,0" Command="{Binding ClearFilterCommand}" ToolTip.Tip="Suche leeren (Esc)"
+                                        IsVisible="{Binding FilterText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                    <c:IconPath Data="{x:Static c:Icons.Close}" Width="12" Height="12" />
+                                </Button>
+                            </TextBox.InnerRightContent>
+                            <TextBox.KeyBindings>
+                                <KeyBinding Gesture="Escape" Command="{Binding ClearFilterCommand}" />
+                            </TextBox.KeyBindings>
+                        </TextBox>
+
                         <Panel>
                             <TreeView x:Name="NavTree" ItemsSource="{Binding Nodes}" SelectedItem="{Binding SelectedNode}"
                                       Margin="4,6,4,4" DoubleTapped="OnTreeDoubleTapped" KeyDown="OnTreeKeyDown">
+                                <!-- Kompakte Zeilen: viele Einträge auf einen Blick -->
+                                <TreeView.Resources>
+                                    <x:Double x:Key="TreeViewItemMinHeight">24</x:Double>
+                                    <x:Double x:Key="TreeViewItemIndent">16</x:Double>
+                                    <Thickness x:Key="TreeViewItemExpandCollapseChevronMargin">0</Thickness>
+                                </TreeView.Resources>
                                 <TreeView.Styles>
                                     <Style Selector="TreeViewItem" x:DataType="vm:NodeViewModel">
                                         <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
-                                        <Setter Property="MinHeight" Value="30" />
+                                        <Setter Property="MinHeight" Value="24" />
+                                        <Setter Property="FontSize" Value="13" />
                                     </Style>
                                 </TreeView.Styles>
                                 <TreeView.ItemTemplate>
                                     <TreeDataTemplate DataType="vm:NodeViewModel" ItemsSource="{Binding Children}">
-                                        <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <c:IconPath Data="{Binding Icon}" Stroke="{Binding IconBrush}" Width="17" Height="17" />
-                                            <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <Panel Width="16" Height="16" VerticalAlignment="Center">
+                                                <!-- Sitzung: Symbol auf getönter Kachel -->
+                                                <c:IconPath IsVisible="{Binding ShowEntryGlyph}" Data="{Binding Icon}" Stroke="{Binding IconBrush}" Width="15" Height="15" StrokeThickness="1.6" />
+                                                <Image IsVisible="{Binding HasImage}" Source="{Binding IconImage}" Width="15" Height="15"
+                                                       RenderOptions.BitmapInterpolationMode="HighQuality" />
+                                                <!-- Ordner: gefülltes Ordnersymbol (offen/zu) oder gewähltes Symbol -->
+                                                <c:IconPath IsVisible="{Binding IsFolder}" Data="{Binding Icon}" Stroke="{Binding IconBrush}" Fill="{Binding IconFill}"
+                                                            Width="16" Height="16" StrokeThickness="1.5" />
+                                            </Panel>
+                                            <TextBlock Text="{Binding Name}" VerticalAlignment="Center"
+                                                       FontWeight="{Binding IsFolder, Converter={x:Static c:Converters.FolderWeight}}" />
+                                            <c:IconPath IsVisible="{Binding ShowStar}" Data="{x:Static c:Icons.Star}" Stroke="{x:Static c:Icons.FavoriteBrush}"
+                                                        Fill="{x:Static c:Icons.FavoriteBrush}" Width="11" Height="11" VerticalAlignment="Center" />
+                                            <TextBlock IsVisible="{Binding HasCount}" Text="{Binding CountText}" FontSize="11"
+                                                       Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
                                         </StackPanel>
                                     </TreeDataTemplate>
                                 </TreeView.ItemTemplate>
@@ -272,15 +437,19 @@
                                     <ContextMenu>
                                         <MenuItem Header="Sitzung öffnen" Command="{Binding ConnectCommand}" />
                                         <MenuItem Header="In externem Terminal öffnen" Command="{Binding ConnectExternalCommand}" />
+                                        <MenuItem Header="Dateien (SFTP) öffnen" Command="{Binding OpenSftpCommand}" />
                                         <Separator />
+                                        <MenuItem Header="Neuer Eintrag …" Command="{Binding NewItemCommand}" InputGesture="Ctrl+N" />
                                         <MenuItem Header="Neue RDP-Sitzung" Command="{Binding NewEntryCommand}" CommandParameter="{x:Static core:ConnectionType.Rdp}" />
                                         <MenuItem Header="Neue SSH-Sitzung" Command="{Binding NewEntryCommand}" CommandParameter="{x:Static core:ConnectionType.Ssh}" />
                                         <MenuItem Header="Neue Web-Sitzung" Command="{Binding NewEntryCommand}" CommandParameter="{x:Static core:ConnectionType.Web}" />
+                                        <MenuItem Header="Neue VNC-Sitzung" Command="{Binding NewEntryCommand}" CommandParameter="{x:Static core:ConnectionType.Vnc}" />
                                         <MenuItem Header="Neuer Ordner" Command="{Binding NewFolderCommand}" />
                                         <Separator />
                                         <MenuItem Header="Host kopieren" Command="{Binding CopyHostCommand}" />
                                         <MenuItem Header="Benutzername kopieren" Command="{Binding CopyUsernameCommand}" />
                                         <MenuItem Header="Passwort kopieren" Command="{Binding CopyPasswordCommand}" />
+                                        <MenuItem Header="Einmalcode kopieren" Command="{Binding CopyOtpCommand}" />
                                         <Separator />
                                         <MenuItem Header="Bearbeiten" Command="{Binding EditCommand}" InputGesture="F2" />
                                         <MenuItem Header="Löschen" Command="{Binding DeleteCommand}" InputGesture="Delete" />
@@ -288,12 +457,23 @@
                                 </TreeView.ContextMenu>
                             </TreeView>
 
+                            <!-- Lostippen im Baum: zeigt den Suchtext kurz an -->
+                            <Border x:Name="TypeAheadHint" IsVisible="False" IsHitTestVisible="False"
+                                    HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="10,0,10,10"
+                                    Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1"
+                                    CornerRadius="6" Padding="8,3">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <c:IconPath Data="{x:Static c:Icons.Search}" Stroke="{DynamicResource MutedTextBrush}" Width="12" Height="12" />
+                                    <TextBlock x:Name="TypeAheadText" FontSize="12" />
+                                </StackPanel>
+                            </Border>
+
                             <!-- Leerer Zustand -->
                             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="10" Margin="20"
                                         IsVisible="{Binding IsTreeEmpty}">
                                 <TextBlock Classes="muted" Text="Noch keine Einträge." HorizontalAlignment="Center" />
-                                <Button Classes="primary" Command="{Binding NewEntryCommand}" CommandParameter="{x:Static core:ConnectionType.Rdp}" HorizontalAlignment="Center">
-                                    <TextBlock Text="Erste Sitzung anlegen" />
+                                <Button Classes="primary" Command="{Binding NewItemCommand}" HorizontalAlignment="Center">
+                                    <TextBlock Text="Ersten Eintrag anlegen" />
                                 </Button>
                             </StackPanel>
                         </Panel>
@@ -324,32 +504,26 @@
 
             <!-- ============ Statusleiste ============ -->
             <Border Grid.Row="3" Background="{DynamicResource StatusBarBrush}" Height="32">
-                <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" Margin="10,0">
-                    <TextBlock Text="{Binding EntryCountText}" Foreground="{DynamicResource StatusBarTextBrush}" FontSize="12" VerticalAlignment="Center" Margin="0,0,16,0" IsVisible="{Binding IsOpen}" />
-                    <TextBlock Grid.Column="1" Text="{Binding DataSourceLocation}" Foreground="{DynamicResource StatusBarTextBrush}" FontSize="12" VerticalAlignment="Center"
+                <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto" Margin="10,0">
+                    <!-- Verbindungszustand -->
+                    <Border CornerRadius="10" Padding="8,2,10,2" Margin="0,0,14,0" VerticalAlignment="Center" IsVisible="{Binding IsOpen}"
+                            Background="#22FFFFFF" ToolTip.Tip="{Binding SourceStateToolTip}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <Ellipse Width="8" Height="8" Fill="{Binding SourceStateBrush}" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding SourceStateText}" Foreground="{DynamicResource StatusBarTextBrush}" FontSize="12" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+                    <TextBlock Grid.Column="1" Text="{Binding EntryCountText}" Foreground="{DynamicResource StatusBarTextBrush}" FontSize="12" VerticalAlignment="Center" Margin="0,0,16,0" IsVisible="{Binding IsOpen}" />
+                    <TextBlock Grid.Column="2" Text="{Binding DataSourceLocation}" Foreground="{DynamicResource StatusBarTextBrush}" FontSize="12" VerticalAlignment="Center"
                                MaxWidth="380" TextTrimming="PrefixCharacterEllipsis" Opacity="0.7" Margin="0,0,16,0" />
-                    <TextBlock Grid.Column="2" Text="{Binding StatusText}" Foreground="{DynamicResource StatusBarTextBrush}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Grid.Column="3" Text="{Binding StatusText}" Foreground="{DynamicResource StatusBarTextBrush}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
 
-                    <!-- Schnellverbindung -->
-                    <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="12,0">
-                        <TextBlock Text="Verbinden" Foreground="{DynamicResource StatusBarTextBrush}" FontSize="12" VerticalAlignment="Center" />
-                        <ComboBox ItemsSource="{Binding ConnectionTypes}" SelectedItem="{Binding QuickConnectType}" MinHeight="24" Height="26" FontSize="12" Padding="8,0">
-                            <ComboBox.ItemTemplate>
-                                <DataTemplate x:DataType="core:ConnectionType">
-                                    <TextBlock Text="{Binding Converter={x:Static c:Converters.TypeName}}" />
-                                </DataTemplate>
-                            </ComboBox.ItemTemplate>
-                        </ComboBox>
-                        <TextBox Text="{Binding QuickConnectTarget}" PlaceholderText="Host, IP oder URL" Width="200" MinHeight="24" Height="26" FontSize="12" Padding="8,3">
-                            <TextBox.KeyBindings>
-                                <KeyBinding Gesture="Enter" Command="{Binding QuickConnectCommand}" />
-                            </TextBox.KeyBindings>
-                        </TextBox>
-                        <Button Classes="icon" Command="{Binding QuickConnectCommand}" Padding="4" Foreground="{DynamicResource StatusBarTextBrush}" ToolTip.Tip="Schnell verbinden">
-                            <c:IconPath Data="{x:Static c:Icons.Play}" Width="15" Height="15" />
-                        </Button>
+                    <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="12">
+                        <Border IsVisible="{Binding HasUpdateNotice}" CornerRadius="10" Padding="8,2" Background="#22FFFFFF" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding UpdateNotice}" Foreground="{DynamicResource StatusBarTextBrush}" FontSize="12" />
+                        </Border>
+                        <TextBlock Text="{Binding AppVersion}" Foreground="{DynamicResource StatusBarTextBrush}" FontSize="12" VerticalAlignment="Center" Opacity="0.7" />
                     </StackPanel>
-                    <TextBlock Grid.Column="4" Text="{Binding AppVersion}" Foreground="{DynamicResource StatusBarTextBrush}" FontSize="12" VerticalAlignment="Center" Opacity="0.7" />
                 </Grid>
             </Border>
         </Grid>
@@ -357,7 +531,7 @@
         <!-- ============ Dialog-Overlay ============ -->
         <Border Background="{DynamicResource OverlayBrush}" IsVisible="{Binding HasDialog}">
             <Border Background="{DynamicResource PanelBrush}" CornerRadius="10" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1"
-                    HorizontalAlignment="Center" VerticalAlignment="Center" Padding="24,20" MaxHeight="760" BoxShadow="0 12 40 0 #55000000">
+                    HorizontalAlignment="Center" VerticalAlignment="Center" Padding="{Binding Dialog.ContentPadding, FallbackValue='24,20'}" MaxHeight="760" ClipToBounds="True" BoxShadow="0 12 40 0 #55000000">
                 <ContentControl Content="{Binding Dialog}" />
             </Border>
         </Border>

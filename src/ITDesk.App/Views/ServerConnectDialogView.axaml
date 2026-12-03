@@ -1,0 +1,69 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ITDesk.App.ViewModels"
+             xmlns:c="using:ITDesk.App.Controls"
+             x:Class="ITDesk.App.Views.ServerConnectDialogView"
+             x:DataType="vm:ServerConnectDialogViewModel"
+             Width="500">
+    <StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="10">
+            <c:IconPath Data="{x:Static c:Icons.Database}" Stroke="{DynamicResource AccentTextBrush}" Width="22" Height="22" />
+            <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
+        </StackPanel>
+        <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="32,2,0,0"
+                   Text="Team-Datenquelle auf einem PostgreSQL-Server. Inhalte bleiben Ende-zu-Ende verschlüsselt – der Server sieht keine Passwörter oder Hosts." />
+
+        <Grid ColumnDefinitions="*,12,96" Margin="0,6,0,0">
+            <StackPanel>
+                <TextBlock Classes="formLabel" Text="Server" />
+                <TextBox Text="{Binding Host}" PlaceholderText="z. B. db01.firma.local" />
+            </StackPanel>
+            <StackPanel Grid.Column="2">
+                <TextBlock Classes="formLabel" Text="Port" />
+                <TextBox Text="{Binding Port}" />
+            </StackPanel>
+        </Grid>
+        <TextBlock Classes="formLabel" Text="Datenbank" />
+        <TextBox Text="{Binding Database}" />
+        <TextBlock Classes="formLabel" Text="Verbindung" />
+        <ComboBox ItemsSource="{Binding TlsOptions}" SelectedItem="{Binding Tls}" HorizontalAlignment="Stretch">
+            <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:TlsOption"><TextBlock Text="{Binding Name}" /></DataTemplate>
+            </ComboBox.ItemTemplate>
+        </ComboBox>
+        <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0" IsVisible="{Binding IsUnencrypted}"
+                   Text="Ohne TLS sind Anmeldung und Datenbankverkehr im Netz mitlesbar (Inhalte selbst bleiben verschlüsselt). Nur für Tests verwenden." />
+
+        <Grid ColumnDefinitions="*,12,*">
+            <StackPanel>
+                <TextBlock Classes="formLabel" Text="Benutzer" />
+                <TextBox x:Name="First" Text="{Binding Username}" PlaceholderText="z. B. anna.muster">
+                    <TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding ConfirmCommand}" /></TextBox.KeyBindings>
+                </TextBox>
+            </StackPanel>
+            <StackPanel Grid.Column="2">
+                <TextBlock Classes="formLabel" Text="Passwort" />
+                <TextBox x:Name="PasswordBox" Text="{Binding Password}" PasswordChar="●">
+                    <TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding ConfirmCommand}" /></TextBox.KeyBindings>
+                </TextBox>
+            </StackPanel>
+        </Grid>
+
+        <TextBlock Text="{Binding Error}" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" Margin="0,12,0,0"
+                   IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+        <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,20,0,0">
+            <Button Classes.primary="{Binding NeedsSetup}" Content="Server einrichten …" Command="{Binding RequestSetupCommand}" CornerRadius="6" Padding="14,7"
+                    ToolTip.Tip="Leere Datenbank für IT-Desk vorbereiten (Schema, Rollen, erster Administrator)" />
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+                <Button Content="Abbrechen" Command="{Binding CancelCommand}" CornerRadius="6" Padding="14,7" />
+                <Button Classes="primary" Command="{Binding ConfirmCommand}">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <ProgressBar IsIndeterminate="True" Width="16" MinWidth="16" Height="4" IsVisible="{Binding IsBusy}" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding ConfirmText}" />
+                    </StackPanel>
+                </Button>
+            </StackPanel>
+        </Grid>
+    </StackPanel>
+</UserControl>

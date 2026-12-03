@@ -112,6 +112,46 @@ public sealed class Vault : IDisposable
 
     public void Dispose() => _key.Dispose();
 
+    // ---- Team-Tresore (Server-Datenquellen) ----
+
+    /// <summary>Tresor aus rohem Schlüssel (32 Byte). Für Team-Tresore exportierbar, damit Admins ihn für neue Benutzer verpacken können.</summary>
+    public static Vault FromKey(ReadOnlySpan<byte> rawKey, bool exportable)
+    {
+        if (rawKey.Length != Aead.KeySize) throw new ArgumentException("Ungültige Schlüssellänge.", nameof(rawKey));
+        var parameters = new KeyCreationParameters { ExportPolicy = exportable ? KeyExportPolicies.AllowPlaintextExport : KeyExportPolicies.None };
+        return new Vault(Key.Import(Aead, rawKey, KeyBlobFormat.RawSymmetricKey, parameters));
+    }
+
+    /// <summary>Neuer zufälliger Team-Tresor (exportierbar).</summary>
+    public static Vault CreateTeam()
+    {
+        var raw = RandomNumberGenerator.GetBytes(Aead.KeySize);
+        try { return FromKey(raw, exportable: true); }
+        finally { CryptographicOperations.ZeroMemory(raw); }
+    }
+
+    /// <summary>Rohschlüssel kurz exportieren (nur Team-Tresore); Aufrufer muss das Ergebnis nach Gebrauch löschen.</summary>
+    internal byte[] ExportKey() => _key.Export(KeyBlobFormat.RawSymmetricKey);
+
+    /// <summary>Daten mit einem aus Passwort abgeleiteten Schlüssel verpacken (Argon2id + XChaCha20-Poly1305).</summary>
+    internal static (byte[] Salt, byte[] Sealed) SealWithPassword(string password, ReadOnlySpan<byte> plaintext, ReadOnlySpan<byte> aad, int memoryKiB, int passes)
+    {
+        var salt = RandomNumberGenerator.GetBytes(16);
+        using var kek = DeriveKek(password, salt, memoryKiB, passes);
+        return (salt, Seal(kek, plaintext, aad));
+    }
+
+    internal static byte[]? OpenWithPassword(string password, byte[] salt, ReadOnlySpan<byte> blob, ReadOnlySpan<byte> aad, int memoryKiB, int passes)
+    {
+        if (memoryKiB is < 8 * 1024 or > 4 * 1024 * 1024 || passes is < 1 or > 100)
+            throw new InvalidDataSourceException("Ungültige Schlüsselparameter.");
+        using var kek = DeriveKek(password, salt, memoryKiB, passes);
+        return Open(kek, blob, aad);
+    }
+
+    internal static byte[] SealWith(Key key, ReadOnlySpan<byte> plaintext, ReadOnlySpan<byte> aad) => Seal(key, plaintext, aad);
+    internal static byte[]? OpenWith(Key key, ReadOnlySpan<byte> blob, ReadOnlySpan<byte> aad) => Open(key, blob, aad);
+
     private static Key DeriveKek(string password, byte[] salt, int memoryKiB, int passes)
     {
         var kdf = PasswordBasedKeyDerivationAlgorithm.Argon2id(new Argon2Parameters

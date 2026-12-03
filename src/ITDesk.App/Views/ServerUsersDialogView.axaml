@@ -1,0 +1,121 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ITDesk.App.ViewModels"
+             xmlns:c="using:ITDesk.App.Controls"
+             x:Class="ITDesk.App.Views.ServerUsersDialogView"
+             x:DataType="vm:ServerUsersDialogViewModel"
+             Width="860" Height="600">
+    <Grid RowDefinitions="Auto,Auto,*,Auto">
+        <!-- Kopf -->
+        <Border Padding="20,16" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1">
+            <StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <c:IconPath Data="{x:Static c:Icons.Users}" Stroke="{DynamicResource AccentTextBrush}" Width="22" Height="22" />
+                    <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <ProgressBar IsIndeterminate="True" Width="60" MinWidth="60" Height="4" IsVisible="{Binding IsWorking}" VerticalAlignment="Center" />
+                </StackPanel>
+                <TextBlock Classes="muted" FontSize="12" Text="{Binding SourceText}" Margin="32,2,0,0" />
+            </StackPanel>
+        </Border>
+
+        <!-- Neuer Benutzer -->
+        <Border Grid.Row="1" Padding="20,12,20,14" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1" Background="{DynamicResource PanelBrush}">
+            <StackPanel>
+                <TextBlock Text="Neuer Benutzer" FontWeight="SemiBold" />
+                <Grid ColumnDefinitions="*,10,*,10,150,10,*,10,Auto">
+                    <StackPanel>
+                        <TextBlock Classes="formLabel" Text="Benutzername (Login)" />
+                        <TextBox x:Name="First" Text="{Binding NewLogin}" PlaceholderText="anna.muster" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Classes="formLabel" Text="Anzeigename" />
+                        <TextBox Text="{Binding NewDisplayName}" PlaceholderText="Anna Muster" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="4">
+                        <TextBlock Classes="formLabel" Text="Rolle" />
+                        <ComboBox ItemsSource="{Binding Roles}" SelectedItem="{Binding NewRole}" HorizontalAlignment="Stretch">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:RoleOption"><TextBlock Text="{Binding Name}" ToolTip.Tip="{Binding Hint}" /></DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </StackPanel>
+                    <StackPanel Grid.Column="6">
+                        <TextBlock Classes="formLabel" Text="Startpasswort" />
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBox Text="{Binding NewPassword}" FontFamily="{x:Static c:TerminalFonts.Default}" />
+                            <Button Grid.Column="1" Command="{Binding RegeneratePasswordCommand}" CornerRadius="6" Padding="8,7" Margin="6,0,0,0" ToolTip.Tip="Neu erzeugen">
+                                <c:IconPath Data="{x:Static c:Icons.Refresh}" Width="16" Height="16" />
+                            </Button>
+                        </Grid>
+                    </StackPanel>
+                    <Button Grid.Column="8" Classes="primary" Content="Anlegen" Command="{Binding CreateUserCommand}" VerticalAlignment="Bottom" />
+                </Grid>
+                <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0"
+                           Text="Der Benutzer bekommt ein eigenes Datenbank-Konto und muss das Startpasswort bei der ersten Anmeldung ändern. Das Startpasswort auf sicherem Weg weitergeben." />
+            </StackPanel>
+        </Border>
+
+        <!-- Liste -->
+        <ScrollViewer Grid.Row="2" Padding="20,8,20,12">
+            <StackPanel>
+                <!-- Einmalig angezeigtes Startpasswort -->
+                <Border IsVisible="{Binding HasIssued}" Padding="14,10" Margin="0,6,0,6" CornerRadius="6" Background="{DynamicResource CardBrush}"
+                        BorderBrush="{DynamicResource AccentTextBrush}" BorderThickness="1">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <StackPanel>
+                            <TextBlock Text="{Binding IssuedFor}" FontWeight="SemiBold" />
+                            <SelectableTextBlock Text="{Binding IssuedPassword}" FontFamily="{x:Static c:TerminalFonts.Default}" FontSize="15" Margin="0,4,0,0" />
+                            <TextBlock Classes="muted" FontSize="12" Text="Wird nur jetzt angezeigt. Der Benutzer muss es bei der ersten Anmeldung ändern." />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <Button Content="Kopieren" Command="{Binding CopyIssuedCommand}" CornerRadius="6" Padding="12,7" />
+                            <Button Content="Ausblenden" Command="{Binding DismissIssuedCommand}" CornerRadius="6" Padding="12,7" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <ItemsControl ItemsSource="{Binding Users}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:ServerUserRow">
+                            <Border Padding="12,10" Margin="0,3" CornerRadius="6" Background="{DynamicResource CardBrush}">
+                                <Grid ColumnDefinitions="Auto,*,160,Auto">
+                                    <c:IconPath Data="{x:Static c:Icons.User}" Stroke="{DynamicResource AccentTextBrush}" Width="20" Height="20" Margin="0,0,12,0" VerticalAlignment="Center" />
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                            <TextBlock Classes="muted" Text="{Binding Login}" IsVisible="{Binding HasDisplayName}" />
+                                        </StackPanel>
+                                        <TextBlock Classes="muted" FontSize="12" Text="{Binding Details}" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                    <ComboBox Grid.Column="2" ItemsSource="{Binding Roles}" SelectedItem="{Binding SelectedRole}" HorizontalAlignment="Stretch" VerticalAlignment="Center">
+                                        <ComboBox.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:RoleOption"><TextBlock Text="{Binding Name}" ToolTip.Tip="{Binding Hint}" /></DataTemplate>
+                                        </ComboBox.ItemTemplate>
+                                    </ComboBox>
+                                    <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="8" Margin="12,0,0,0" VerticalAlignment="Center" IsVisible="{Binding IsOther}">
+                                        <Button Content="Passwort zurücksetzen" Command="{Binding ResetPasswordCommand}" CornerRadius="6" Padding="12,7"
+                                                ToolTip.Tip="Neues Startpasswort und neues Schlüsselpaar vergeben (z. B. bei vergessenem Passwort)" />
+                                        <Button Classes.danger="{Binding ConfirmRemove}" Content="{Binding RemoveText}" Command="{Binding RemoveCommand}" CornerRadius="6" Padding="12,7"
+                                                ToolTip.Tip="Konto löschen und Team-Schlüssel erneuern (alle Einträge werden neu verschlüsselt)" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Fuß -->
+        <Border Grid.Row="3" Padding="20,12" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,0">
+            <Grid ColumnDefinitions="*,Auto">
+                <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                    <TextBlock Text="{Binding Error}" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" FontSize="12"
+                               IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                    <TextBlock Classes="muted" Text="{Binding Notice}" TextWrapping="Wrap" FontSize="12" IsVisible="{Binding HasNotice}" />
+                </StackPanel>
+                <Button Grid.Column="1" Classes="primary" Content="{Binding ConfirmText}" Command="{Binding ConfirmCommand}" />
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

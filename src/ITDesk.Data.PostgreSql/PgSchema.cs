@@ -1,0 +1,436 @@
+using System.Security.Cryptography;
+using System.Text;
+using Npgsql;
+
+namespace ITDesk.Data.PostgreSql;
+
+/// <summary>
+/// Schema <c>itdesk</c> in einer PostgreSQL-Datenbank. Änderungen kommen ausschließlich als neue, nummerierte Migration
+/// dazu (nie bestehende ändern – die Prüfsumme wird kontrolliert). Rollen-Namen hängen an der Datenbank, damit mehrere
+/// IT-Desk-Datenbanken auf einem Server getrennt bleiben (Rollen gelten serverweit).
+/// </summary>
+public static class PgSchema
+{
+    /// <summary>Schema-Stand, den dieses Programm erwartet und anlegen kann.</summary>
+    public const int CurrentVersion = 1;
+
+    /// <summary>Schema-Stand, den dieser Client dem Server meldet (Versionssperre per Row-Level-Security).</summary>
+    public const int ClientSchema = 1;
+
+    /// <summary>Mindestversion des Programms für Datenbanken mit diesem Schema (Contract-Phase, docs/UPDATES.md).</summary>
+    public const string MinAppVersion = "0.1.0";
+
+    /// <summary>Mindestversion von PostgreSQL.</summary>
+    public const int MinServerVersionNum = 140000;
+
+    internal const long MigrationLockKey = 0x4954_4453_4D49_4752; // "ITDSMIGR"
+    internal const long VaultLockKey = 0x4954_4453_5641_554C;     // "ITDSVAUL"
+
+    public sealed record RoleNames(string Prefix)
+    {
+        public string Admin => Prefix + "_admin";
+        public string User => Prefix + "_user";
+        public string ReadOnly => Prefix + "_readonly";
+
+        public string For(ServerRole role) => role switch { ServerRole.Admin => Admin, ServerRole.User => User, _ => ReadOnly };
+    }
+
+    /// <summary>Rollen-Präfix für eine Datenbank, z. B. <c>itd_itdesk</c>.</summary>
+    public static RoleNames RolesFor(string database)
+    {
+        var sb = new StringBuilder("itd_");
+        foreach (var c in database.ToLowerInvariant())
+            sb.Append(c is >= 'a' and <= 'z' or >= '0' and <= '9' or '_' ? c : '_');
+        var prefix = sb.ToString();
+        return new RoleNames(prefix.Length > 40 ? prefix[..40] : prefix);
+    }
+
+    internal sealed record Migration(int Version, string Template)
+    {
+        public string Checksum => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Template.ReplaceLineEndings("\n"))))[..16];
+    }
+
+    internal static readonly Migration[] Migrations = [new(1, Migration1)];
+
+    /// <summary>SQL einer Migration mit eingesetzten Rollen- und Datenbanknamen.</summary>
+    internal static string Render(string template, string database, RoleNames roles) => template
+        .Replace("{{DB}}", Ident(database))
+        .Replace("{{ADMIN}}", Ident(roles.Admin))
+        .Replace("{{USER}}", Ident(roles.User))
+        .Replace("{{READONLY}}", Ident(roles.ReadOnly))
+        .Replace("{{ADMIN_LIT}}", Literal(roles.Admin))
+        .Replace("{{USER_LIT}}", Literal(roles.User))
+        .Replace("{{READONLY_LIT}}", Literal(roles.ReadOnly))
+        .Replace("{{PREFIX_LIT}}", Literal(roles.Prefix))
+        .Replace("{{MIN_APP_VERSION}}", Literal(MinAppVersion));
+
+    /// <summary>Spielt fehlende Migrationen ein (mit Sperre, damit zwei Clients nicht gleichzeitig migrieren).</summary>
+    internal static async Task MigrateAsync(NpgsqlConnection conn, string database, IProgress<string>? progress, CancellationToken ct)
+    {
+        await using var tx = await conn.BeginTransactionAsync(ct);
+        await ExecAsync(conn, tx, $"SELECT pg_advisory_xact_lock({MigrationLockKey})", ct);
+
+        var applied = new Dictionary<int, string>();
+        if (await ScalarAsync<bool>(conn, tx, "SELECT to_regclass('itdesk.migrations') IS NOT NULL", ct))
+        {
+            await using var cmd = new NpgsqlCommand("SELECT version, checksum FROM itdesk.migrations", conn, tx);
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct)) applied[r.GetInt32(0)] = r.GetString(1);
+        }
+
+        RoleNames roles;
+        if (applied.Count > 0)
+            roles = new RoleNames(await ScalarAsync<string>(conn, tx, "SELECT role_prefix FROM itdesk.schema_info WHERE id = 1", ct));
+        else
+            roles = RolesFor(database);
+
+        foreach (var m in Migrations)
+        {
+            if (applied.TryGetValue(m.Version, out var sum))
+            {
+                if (sum != m.Checksum)
+                    throw new DataSourceSetupException($"Migration {m.Version} auf dem Server weicht von dieser Programmversion ab (Prüfsumme). Bitte nicht manuell am Schema ändern.");
+                continue;
+            }
+            progress?.Report($"Schema-Stand {m.Version} wird eingerichtet …");
+            await ExecAsync(conn, tx, Render(m.Template, database, roles), ct);
+            await using var ins = new NpgsqlCommand("INSERT INTO itdesk.migrations(version, checksum) VALUES (@v, @c); UPDATE itdesk.schema_info SET schema_version = @v WHERE id = 1", conn, tx);
+            ins.Parameters.AddWithValue("v", m.Version);
+            ins.Parameters.AddWithValue("c", m.Checksum);
+            await ins.ExecuteNonQueryAsync(ct);
+        }
+        await tx.CommitAsync(ct);
+    }
+
+    /// <summary>Gesamtes Schema als SQL-Skript (für Datenbank-Administratoren, die es selbst einspielen wollen).</summary>
+    internal static string RenderAll(string database)
+    {
+        var roles = RolesFor(database);
+        var sb = new StringBuilder();
+        foreach (var m in Migrations)
+        {
+            sb.Append("-- Migration ").Append(m.Version).Append('\n');
+            sb.Append(Render(m.Template, database, roles).Trim()).Append('\n');
+            sb.Append($"INSERT INTO itdesk.migrations(version, checksum) VALUES ({m.Version}, '{m.Checksum}');\n");
+            sb.Append($"UPDATE itdesk.schema_info SET schema_version = {m.Version} WHERE id = 1;\n\n");
+        }
+        return sb.ToString();
+    }
+
+    public static string Ident(string name) => "\"" + name.Replace("\"", "\"\"") + "\"";
+    public static string Literal(string value) => "'" + value.Replace("'", "''") + "'";
+
+    internal static async Task ExecAsync(NpgsqlConnection conn, NpgsqlTransaction? tx, string sql, CancellationToken ct)
+    {
+        await using var cmd = new NpgsqlCommand(sql, conn, tx);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    internal static async Task<T> ScalarAsync<T>(NpgsqlConnection conn, NpgsqlTransaction? tx, string sql, CancellationToken ct)
+    {
+        await using var cmd = new NpgsqlCommand(sql, conn, tx);
+        return (T)(await cmd.ExecuteScalarAsync(ct))!;
+    }
+
+    // ───────────────────────────── Migration 1 ─────────────────────────────
+    // Achtung: nach Veröffentlichung nie mehr ändern (Prüfsumme) – Änderungen als Migration 2, 3 … anhängen.
+
+    private const string Migration1 = """
+        DO $roles$
+        DECLARE r text;
+        BEGIN
+          FOREACH r IN ARRAY ARRAY[{{READONLY_LIT}}, {{USER_LIT}}, {{ADMIN_LIT}}] LOOP
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
+              EXECUTE format('CREATE ROLE %I NOLOGIN', r);
+            END IF;
+          END LOOP;
+        END
+        $roles$;
+        GRANT {{READONLY}} TO {{USER}};
+        GRANT {{USER}} TO {{ADMIN}};
+
+        REVOKE CONNECT, TEMPORARY ON DATABASE {{DB}} FROM PUBLIC;
+        GRANT CONNECT ON DATABASE {{DB}} TO {{READONLY}};
+
+        CREATE SCHEMA itdesk;
+        REVOKE ALL ON SCHEMA itdesk FROM PUBLIC;
+        GRANT USAGE ON SCHEMA itdesk TO {{READONLY}};
+
+        CREATE TABLE itdesk.schema_info(
+          id int PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+          schema_version int NOT NULL,
+          min_client_schema int NOT NULL,
+          min_app_version text NOT NULL,
+          role_prefix text NOT NULL,
+          created_at timestamptz NOT NULL DEFAULT now());
+        INSERT INTO itdesk.schema_info(schema_version, min_client_schema, min_app_version, role_prefix)
+          VALUES (0, 1, {{MIN_APP_VERSION}}, {{PREFIX_LIT}});
+
+        CREATE TABLE itdesk.migrations(
+          version int PRIMARY KEY,
+          checksum text NOT NULL,
+          applied_at timestamptz NOT NULL DEFAULT now(),
+          applied_by text NOT NULL DEFAULT session_user);
+
+        -- Team-Schlüssel: nur Generation und Prüfwert; der Schlüssel selbst liegt pro Benutzer verpackt in users.vault_key.
+        CREATE TABLE itdesk.vault(
+          id int PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+          key_generation int NOT NULL,
+          check_blob bytea NOT NULL,
+          updated_at timestamptz NOT NULL DEFAULT now(),
+          updated_by text NOT NULL DEFAULT session_user);
+
+        CREATE TABLE itdesk.users(
+          login text PRIMARY KEY CHECK (login ~ '^[a-z][a-z0-9._-]{1,62}$'),
+          display_name text,
+          role text NOT NULL CHECK (role IN ('admin', 'user', 'readonly')),
+          public_key bytea NOT NULL CHECK (length(public_key) = 32),
+          private_key bytea NOT NULL,
+          kdf_salt bytea NOT NULL,
+          kdf_mem int NOT NULL,
+          kdf_passes int NOT NULL,
+          vault_key bytea NOT NULL,
+          key_generation int NOT NULL,
+          must_change_password boolean NOT NULL DEFAULT false,
+          created_at timestamptz NOT NULL DEFAULT now(),
+          created_by text NOT NULL DEFAULT session_user,
+          updated_at timestamptz NOT NULL DEFAULT now());
+
+        CREATE TABLE itdesk.folders(
+          id uuid PRIMARY KEY,
+          parent_id uuid,
+          version bigint NOT NULL,
+          updated_at timestamptz NOT NULL,
+          deleted boolean NOT NULL DEFAULT false,
+          data bytea NOT NULL);
+        CREATE INDEX ix_folders_parent ON itdesk.folders(parent_id);
+
+        CREATE TABLE itdesk.entries(
+          id uuid PRIMARY KEY,
+          folder_id uuid,
+          version bigint NOT NULL,
+          updated_at timestamptz NOT NULL,
+          deleted boolean NOT NULL DEFAULT false,
+          data bytea NOT NULL,
+          secret bytea,
+          otp bytea);
+        CREATE INDEX ix_entries_folder ON itdesk.entries(folder_id);
+
+        CREATE TABLE itdesk.objects(
+          id uuid PRIMARY KEY,
+          kind text NOT NULL,
+          version bigint NOT NULL,
+          updated_at timestamptz NOT NULL,
+          deleted boolean NOT NULL DEFAULT false,
+          data bytea NOT NULL,
+          secret bytea);
+        CREATE INDEX ix_objects_kind ON itdesk.objects(kind);
+
+        CREATE TABLE itdesk.audit(
+          id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+          at timestamptz NOT NULL DEFAULT now(),
+          login text NOT NULL DEFAULT session_user,
+          tbl text NOT NULL,
+          item text NOT NULL,
+          op text NOT NULL,
+          version bigint);
+        CREATE INDEX ix_audit_at ON itdesk.audit(at);
+
+        -- Versionssperre: Clients melden beim Verbinden ihren Schema-Stand (Option itdesk.client_schema).
+        -- Zu alte Programmversionen sehen und ändern dadurch nichts und können die Daten nicht beschädigen.
+        CREATE FUNCTION itdesk.client_ok() RETURNS boolean
+          LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $f$
+          SELECT CASE WHEN coalesce(current_setting('itdesk.client_schema', true), '') ~ '^[0-9]{1,6}$'
+            THEN current_setting('itdesk.client_schema', true)::int >= (SELECT min_client_schema FROM itdesk.schema_info WHERE id = 1)
+            ELSE false END
+        $f$;
+
+        CREATE FUNCTION itdesk.is_admin() RETURNS boolean
+          LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $f$
+          SELECT pg_has_role(session_user, {{ADMIN_LIT}}, 'MEMBER')
+        $f$;
+
+        -- Protokoll und Änderungs-Benachrichtigung (LISTEN itdesk_changes) für alle Änderungen.
+        CREATE FUNCTION itdesk.track_item() RETURNS trigger
+          LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $f$
+        BEGIN
+          IF TG_OP = 'DELETE' THEN
+            INSERT INTO itdesk.audit(tbl, item, op, version) VALUES (TG_TABLE_NAME, OLD.id::text, 'PURGE', OLD.version);
+          ELSIF TG_OP = 'INSERT' THEN
+            INSERT INTO itdesk.audit(tbl, item, op, version) VALUES (TG_TABLE_NAME, NEW.id::text, 'INSERT', NEW.version);
+          ELSE
+            INSERT INTO itdesk.audit(tbl, item, op, version) VALUES (TG_TABLE_NAME, NEW.id::text,
+              CASE WHEN NEW.deleted AND NOT OLD.deleted THEN 'DELETE' ELSE 'UPDATE' END, NEW.version);
+          END IF;
+          PERFORM pg_notify('itdesk_changes', coalesce(current_setting('application_name', true), ''));
+          RETURN NULL;
+        END
+        $f$;
+
+        CREATE FUNCTION itdesk.track_user() RETURNS trigger
+          LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $f$
+        BEGIN
+          IF TG_OP = 'DELETE' THEN
+            INSERT INTO itdesk.audit(tbl, item, op) VALUES ('users', OLD.login, 'DELETE');
+          ELSE
+            INSERT INTO itdesk.audit(tbl, item, op) VALUES ('users', NEW.login, TG_OP);
+          END IF;
+          PERFORM pg_notify('itdesk_changes', coalesce(current_setting('application_name', true), ''));
+          RETURN NULL;
+        END
+        $f$;
+
+        CREATE TRIGGER trg_folders_audit AFTER INSERT OR UPDATE OR DELETE ON itdesk.folders FOR EACH ROW EXECUTE FUNCTION itdesk.track_item();
+        CREATE TRIGGER trg_entries_audit AFTER INSERT OR UPDATE OR DELETE ON itdesk.entries FOR EACH ROW EXECUTE FUNCTION itdesk.track_item();
+        CREATE TRIGGER trg_objects_audit AFTER INSERT OR UPDATE OR DELETE ON itdesk.objects FOR EACH ROW EXECUTE FUNCTION itdesk.track_item();
+        CREATE TRIGGER trg_users_audit AFTER INSERT OR UPDATE OR DELETE ON itdesk.users FOR EACH ROW EXECUTE FUNCTION itdesk.track_user();
+
+        -- ---- Benutzerverwaltung -------------------------------------------------------------
+        -- Admins brauchen kein CREATEROLE: Anlegen/Ändern/Löschen von Logins läuft nur über diese geprüften Funktionen.
+        -- Passwörter kommen ausschließlich als SCRAM-Hash an (nie im Klartext).
+
+        CREATE FUNCTION itdesk.group_for(p_role text) RETURNS text
+          LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $f$
+          SELECT CASE p_role WHEN 'admin' THEN {{ADMIN_LIT}} WHEN 'user' THEN {{USER_LIT}} WHEN 'readonly' THEN {{READONLY_LIT}} END
+        $f$;
+
+        CREATE FUNCTION itdesk.check_admin_target(p_login text) RETURNS void
+          LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $f$
+        BEGIN
+          IF NOT itdesk.is_admin() THEN
+            RAISE EXCEPTION 'Nur Administratoren dürfen Benutzer verwalten.' USING ERRCODE = '42501';
+          END IF;
+          IF p_login IS NULL OR p_login !~ '^[a-z][a-z0-9._-]{1,62}$' THEN
+            RAISE EXCEPTION 'Ungültiger Benutzername.' USING ERRCODE = '22023';
+          END IF;
+          IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = p_login AND (rolsuper OR rolreplication OR rolbypassrls OR rolcreaterole OR rolcreatedb)) THEN
+            RAISE EXCEPTION 'Das Konto „%“ wird nicht von IT-Desk verwaltet.', p_login USING ERRCODE = '42501';
+          END IF;
+        END
+        $f$;
+
+        CREATE FUNCTION itdesk.check_verifier(p_verifier text) RETURNS void
+          LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $f$
+        BEGIN
+          IF p_verifier IS NULL OR p_verifier !~ '^SCRAM-SHA-256\$[0-9]{4,7}:[A-Za-z0-9+/=]{16,64}\$[A-Za-z0-9+/=]{40,64}:[A-Za-z0-9+/=]{40,64}$' THEN
+            RAISE EXCEPTION 'Ungültiger Passwort-Hash.' USING ERRCODE = '22023';
+          END IF;
+        END
+        $f$;
+
+        CREATE FUNCTION itdesk.check_admins_left() RETURNS void
+          LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $f$
+        BEGIN
+          IF NOT EXISTS (SELECT 1 FROM itdesk.users WHERE role = 'admin') THEN
+            RAISE EXCEPTION 'Es muss mindestens ein Administrator bleiben.' USING ERRCODE = '42501';
+          END IF;
+        END
+        $f$;
+
+        CREATE FUNCTION itdesk.admin_create_login(p_login text, p_verifier text, p_role text) RETURNS void
+          LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $f$
+        BEGIN
+          PERFORM itdesk.check_admin_target(p_login);
+          PERFORM itdesk.check_verifier(p_verifier);
+          IF itdesk.group_for(p_role) IS NULL THEN
+            RAISE EXCEPTION 'Ungültige Rolle.' USING ERRCODE = '22023';
+          END IF;
+          IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = p_login) THEN
+            RAISE EXCEPTION 'Auf dem Server gibt es bereits ein Konto „%“.', p_login USING ERRCODE = '42710';
+          END IF;
+          IF NOT EXISTS (SELECT 1 FROM itdesk.users WHERE login = p_login AND role = p_role) THEN
+            RAISE EXCEPTION 'Zuerst den Benutzereintrag anlegen.' USING ERRCODE = '22023';
+          END IF;
+          EXECUTE format('CREATE ROLE %I LOGIN PASSWORD %L', p_login, p_verifier);
+          EXECUTE format('GRANT %I TO %I', itdesk.group_for(p_role), p_login);
+        END
+        $f$;
+
+        CREATE FUNCTION itdesk.admin_set_role(p_login text, p_role text) RETURNS void
+          LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $f$
+        DECLARE g text;
+        BEGIN
+          PERFORM itdesk.check_admin_target(p_login);
+          IF itdesk.group_for(p_role) IS NULL THEN
+            RAISE EXCEPTION 'Ungültige Rolle.' USING ERRCODE = '22023';
+          END IF;
+          UPDATE itdesk.users SET role = p_role, updated_at = now() WHERE login = p_login;
+          IF NOT FOUND THEN
+            RAISE EXCEPTION 'Unbekannter Benutzer „%“.', p_login USING ERRCODE = '22023';
+          END IF;
+          PERFORM itdesk.check_admins_left();
+          FOREACH g IN ARRAY ARRAY[{{ADMIN_LIT}}, {{USER_LIT}}, {{READONLY_LIT}}] LOOP
+            IF pg_has_role(p_login, g, 'MEMBER') AND EXISTS (
+                SELECT 1 FROM pg_auth_members m JOIN pg_roles a ON a.oid = m.roleid JOIN pg_roles b ON b.oid = m.member
+                WHERE a.rolname = g AND b.rolname = p_login) THEN
+              EXECUTE format('REVOKE %I FROM %I', g, p_login);
+            END IF;
+          END LOOP;
+          EXECUTE format('GRANT %I TO %I', itdesk.group_for(p_role), p_login);
+        END
+        $f$;
+
+        CREATE FUNCTION itdesk.admin_set_password(p_login text, p_verifier text) RETURNS void
+          LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $f$
+        BEGIN
+          PERFORM itdesk.check_admin_target(p_login);
+          PERFORM itdesk.check_verifier(p_verifier);
+          IF NOT EXISTS (SELECT 1 FROM itdesk.users WHERE login = p_login) THEN
+            RAISE EXCEPTION 'Unbekannter Benutzer „%“.', p_login USING ERRCODE = '22023';
+          END IF;
+          EXECUTE format('ALTER ROLE %I PASSWORD %L', p_login, p_verifier);
+        END
+        $f$;
+
+        CREATE FUNCTION itdesk.admin_drop_login(p_login text) RETURNS void
+          LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $f$
+        BEGIN
+          PERFORM itdesk.check_admin_target(p_login);
+          IF p_login = session_user THEN
+            RAISE EXCEPTION 'Das eigene Konto kann nicht entfernt werden.' USING ERRCODE = '42501';
+          END IF;
+          DELETE FROM itdesk.users WHERE login = p_login;
+          IF NOT FOUND THEN
+            RAISE EXCEPTION 'Unbekannter Benutzer „%“.', p_login USING ERRCODE = '22023';
+          END IF;
+          PERFORM itdesk.check_admins_left();
+          IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = p_login) THEN
+            EXECUTE format('DROP ROLE %I', p_login);
+          END IF;
+        END
+        $f$;
+
+        -- ---- Rechte ------------------------------------------------------------------------
+
+        REVOKE ALL ON ALL TABLES IN SCHEMA itdesk FROM PUBLIC;
+        REVOKE ALL ON ALL FUNCTIONS IN SCHEMA itdesk FROM PUBLIC;
+        GRANT EXECUTE ON FUNCTION itdesk.client_ok(), itdesk.is_admin() TO {{READONLY}};
+        GRANT EXECUTE ON FUNCTION itdesk.admin_create_login(text, text, text), itdesk.admin_set_role(text, text),
+          itdesk.admin_set_password(text, text), itdesk.admin_drop_login(text) TO {{ADMIN}};
+
+        GRANT SELECT ON itdesk.schema_info, itdesk.migrations, itdesk.vault, itdesk.users TO {{READONLY}};
+        GRANT SELECT ON itdesk.folders, itdesk.entries, itdesk.objects TO {{READONLY}};
+        GRANT UPDATE (private_key, kdf_salt, kdf_mem, kdf_passes, must_change_password, updated_at) ON itdesk.users TO {{READONLY}};
+        GRANT INSERT, UPDATE ON itdesk.folders, itdesk.entries, itdesk.objects TO {{USER}};
+        GRANT INSERT, UPDATE, DELETE ON itdesk.users, itdesk.vault TO {{ADMIN}};
+        GRANT DELETE ON itdesk.folders, itdesk.entries, itdesk.objects TO {{ADMIN}};
+        GRANT SELECT ON itdesk.audit TO {{ADMIN}};
+
+        -- ---- Row-Level-Security ----------------------------------------------------------------
+
+        ALTER TABLE itdesk.folders ENABLE ROW LEVEL SECURITY;
+        ALTER TABLE itdesk.entries ENABLE ROW LEVEL SECURITY;
+        ALTER TABLE itdesk.objects ENABLE ROW LEVEL SECURITY;
+        ALTER TABLE itdesk.vault ENABLE ROW LEVEL SECURITY;
+        ALTER TABLE itdesk.users ENABLE ROW LEVEL SECURITY;
+
+        CREATE POLICY p_client ON itdesk.folders USING (itdesk.client_ok()) WITH CHECK (itdesk.client_ok());
+        CREATE POLICY p_client ON itdesk.entries USING (itdesk.client_ok()) WITH CHECK (itdesk.client_ok());
+        CREATE POLICY p_client ON itdesk.objects USING (itdesk.client_ok()) WITH CHECK (itdesk.client_ok());
+        CREATE POLICY p_client ON itdesk.vault USING (itdesk.client_ok()) WITH CHECK (itdesk.client_ok());
+        -- Benutzer sehen nur ihren eigenen Eintrag (verpackte Schlüssel anderer bleiben verborgen), Admins alle.
+        CREATE POLICY p_self ON itdesk.users
+          USING (itdesk.client_ok() AND (login = current_user OR itdesk.is_admin()))
+          WITH CHECK (itdesk.client_ok() AND (login = current_user OR itdesk.is_admin()));
+        """;
+}

@@ -29,10 +29,25 @@ public sealed class TerminalView : Control
         AvaloniaProperty.Register<TerminalView, string>(nameof(TerminalFontFamily),
             "Cascadia Mono, Consolas, Menlo, SF Mono, DejaVu Sans Mono, Liberation Mono, monospace");
 
+    public static readonly StyledProperty<TerminalPalette> PaletteProperty =
+        AvaloniaProperty.Register<TerminalView, TerminalPalette>(nameof(Palette), TerminalPalette.Default);
+
+    /// <summary>Syntax-Hervorhebung (null = aus).</summary>
+    public static readonly StyledProperty<ITDesk.Core.TextHighlighter?> HighlighterProperty =
+        AvaloniaProperty.Register<TerminalView, ITDesk.Core.TextHighlighter?>(nameof(Highlighter));
+
+    /// <summary>Markierten Text sofort kopieren (wie PuTTY).</summary>
+    public static readonly StyledProperty<bool> CopyOnSelectProperty =
+        AvaloniaProperty.Register<TerminalView, bool>(nameof(CopyOnSelect));
+
     private const double Pad = 6;
     private const string WordDelimiters = " \t()[]{}<>'\"|,;`";
 
-    private readonly TerminalPalette _palette = TerminalPalette.Default;
+    private TerminalPalette _palette = TerminalPalette.Default;
+    private ITDesk.Core.TextHighlighter? _highlighter;
+    private int[] _hlIndex = [];
+    private ITDesk.Core.HighlightSpan[] _hlSpans = [];
+    private readonly StringBuilder _lineText = new(256);
     private readonly Dictionary<uint, IImmutableSolidColorBrush> _brushes = [];
     private readonly Dictionary<long, (GlyphTypeface Face, ushort Glyph)> _glyphs = [];
 
@@ -64,10 +79,23 @@ public sealed class TerminalView : Control
         paste.Click += async (_, _) => await PasteAsync();
         var all = new MenuItem { Header = "Alles markieren" };
         all.Click += (_, _) => SelectAll();
-        var menu = new ContextMenu { Items = { copy, paste, new Separator(), all } };
-        menu.Opening += (_, _) => copy.IsEnabled = HasSelection;
+        var highlight = new MenuItem { Header = "Markierten Text hervorheben …" };
+        highlight.Click += (_, _) =>
+        {
+            if (SelectedText() is { } text && text.Trim().Length > 0) HighlightRequested?.Invoke(text.Trim());
+        };
+        var menu = new ContextMenu { Items = { copy, paste, new Separator(), highlight, new Separator(), all } };
+        menu.Opening += (_, _) =>
+        {
+            copy.IsEnabled = HasSelection;
+            highlight.IsVisible = HighlightRequested is not null;
+            highlight.IsEnabled = HasSelection && SelectedText() is { } s && s.Trim().Length is > 0 and <= 200 && !s.Contains('\n');
+        };
         ContextMenu = menu;
     }
+
+    /// <summary>„Markierten Text hervorheben“ gewählt (Text ohne Randleerzeichen).</summary>
+    public event Action<string>? HighlightRequested;
 
     public ITerminalConnection? Connection
     {
@@ -85,6 +113,24 @@ public sealed class TerminalView : Control
     {
         get => GetValue(TerminalFontFamilyProperty);
         set => SetValue(TerminalFontFamilyProperty, value);
+    }
+
+    public TerminalPalette Palette
+    {
+        get => GetValue(PaletteProperty);
+        set => SetValue(PaletteProperty, value);
+    }
+
+    public ITDesk.Core.TextHighlighter? Highlighter
+    {
+        get => GetValue(HighlighterProperty);
+        set => SetValue(HighlighterProperty, value);
+    }
+
+    public bool CopyOnSelect
+    {
+        get => GetValue(CopyOnSelectProperty);
+        set => SetValue(CopyOnSelectProperty, value);
     }
 
     private TerminalEmulator? Term => _connection?.Terminal;
@@ -113,6 +159,18 @@ public sealed class TerminalView : Control
         else if (change.Property == BoundsProperty)
         {
             UpdateTerminalSize();
+        }
+        else if (change.Property == PaletteProperty)
+        {
+            _palette = change.GetNewValue<TerminalPalette>() ?? TerminalPalette.Default;
+            _brushes.Clear();
+            InvalidateVisual();
+        }
+        else if (change.Property == HighlighterProperty)
+        {
+            _highlighter = change.GetNewValue<ITDesk.Core.TextHighlighter?>();
+            if (_highlighter?.IsEmpty == true) _highlighter = null;
+            InvalidateVisual();
         }
     }
 
@@ -199,13 +257,14 @@ public sealed class TerminalView : Control
                 if (lineIndex >= term.TotalLines) break;
                 var line = term.GetLine(lineIndex);
                 var y = Pad + row * _ch;
+                PrepareHighlight(line, cols);
 
                 // Hintergründe
                 var runStart = 0;
                 uint runBg = 0;
                 for (var x = 0; x <= cols; x++)
                 {
-                    var bg = x < cols ? CellColors(line[x], IsSelected(sel, lineIndex, x)).Bg : 0u;
+                    var bg = x < cols ? CellColors(line[x], IsSelected(sel, lineIndex, x), x).Bg : 0u;
                     if (x == cols || bg != runBg)
                     {
                         if (x > runStart && runBg != (0xFF000000 | _palette.Background))
@@ -248,7 +307,9 @@ public sealed class TerminalView : Control
                     var cell = line[x];
                     if ((cell.Flags & CellFlags.WideTail) != 0) continue;
                     var width = (cell.Flags & CellFlags.Wide) != 0 ? 2 : 1;
+                    var hl = HighlightAt(x);
                     var deco = cell.Flags & (CellFlags.Underline | CellFlags.Strike);
+                    if (hl is { Underline: true }) deco |= CellFlags.Underline;
                     var visible = cell.Rune is not (0 or ' ') && (cell.Flags & CellFlags.Hidden) == 0;
 
                     if (!visible && deco == 0)
@@ -257,8 +318,8 @@ public sealed class TerminalView : Control
                         continue;
                     }
 
-                    var fg = CellColors(cell, IsSelected(sel, lineIndex, x)).Fg;
-                    var bold = (cell.Flags & CellFlags.Bold) != 0;
+                    var fg = CellColors(cell, IsSelected(sel, lineIndex, x), x).Fg;
+                    var bold = (cell.Flags & CellFlags.Bold) != 0 || hl is { Bold: true };
                     var (face, glyph) = visible ? Glyph(cell.Rune, bold) : (runFace ?? _regular, (ushort)0);
 
                     if (runGlyphs.Count > 0 || runDeco != 0)
@@ -331,11 +392,37 @@ public sealed class TerminalView : Control
         }
     }
 
-    private (uint Fg, uint Bg) CellColors(in Cell cell, bool selected)
+    /// <summary>Zeilentext (eine Spalte = ein Zeichen) durch die Hervorhebungsregeln schicken.</summary>
+    private void PrepareHighlight(TerminalLine line, int cols)
     {
+        _hlSpans = [];
+        if (_highlighter is null) return;
+        if (_hlIndex.Length < cols) _hlIndex = new int[cols];
+        Array.Fill(_hlIndex, -1, 0, cols);
+        _lineText.Clear();
+        for (var x = 0; x < cols; x++)
+        {
+            var r = line[x].Rune;
+            _lineText.Append(r is 0 ? ' ' : r <= 0xFFFF ? (char)r : '\uFFFD');
+        }
+        _hlSpans = _highlighter.Match(_lineText.ToString());
+        for (var i = 0; i < _hlSpans.Length; i++)
+        {
+            var s = _hlSpans[i];
+            for (var x = s.Start; x < s.Start + s.Length && x < cols; x++) _hlIndex[x] = i;
+        }
+    }
+
+    private ITDesk.Core.HighlightSpan? HighlightAt(int x) =>
+        _hlSpans.Length > 0 && x < _hlIndex.Length && _hlIndex[x] >= 0 ? _hlSpans[_hlIndex[x]] : null;
+
+    private (uint Fg, uint Bg) CellColors(in Cell cell, bool selected, int x = -1)
+    {
+        var hl = x >= 0 ? HighlightAt(x) : null;
         var bold = (cell.Flags & CellFlags.Bold) != 0;
-        var fg = _palette.Resolve(cell.Foreground, true, bold);
-        var bg = _palette.Resolve(cell.Background, false, false);
+        // Hervorhebung färbt nur Text in Standardfarben – was der Server selbst einfärbt, bleibt unverändert.
+        var fg = hl?.Foreground is { } hf && cell.Foreground.IsDefault ? hf : _palette.Resolve(cell.Foreground, true, bold);
+        var bg = hl?.Background is { } hb && cell.Background.IsDefault ? hb : _palette.Resolve(cell.Background, false, false);
         if ((cell.Flags & CellFlags.Inverse) != 0) (fg, bg) = (bg, fg);
         if (selected) bg = _palette.Selection;
         var alpha = (cell.Flags & CellFlags.Faint) != 0 ? 0x99000000u : 0xFF000000u;
@@ -598,6 +685,7 @@ public sealed class TerminalView : Control
         {
             _selecting = false;
             e.Pointer.Capture(null);
+            if (CopyOnSelect && HasSelection) _ = CopyAsync();
         }
     }
 

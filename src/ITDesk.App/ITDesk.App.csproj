@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <AssemblyName>ITDesk</AssemblyName>
@@ -33,6 +33,7 @@
     <ProjectReference Include="..\ITDesk.Data.PostgreSql\ITDesk.Data.PostgreSql.csproj" />
     <ProjectReference Include="..\ITDesk.Data.SqlServer\ITDesk.Data.SqlServer.csproj" />
     <ProjectReference Include="..\ITDesk.Protocols.Rdp\ITDesk.Protocols.Rdp.csproj" />
+    <ProjectReference Include="..\ITDesk.Protocols.Remote\ITDesk.Protocols.Remote.csproj" />
     <ProjectReference Include="..\ITDesk.Protocols.Ssh\ITDesk.Protocols.Ssh.csproj" />
     <ProjectReference Include="..\ITDesk.Protocols.Web\ITDesk.Protocols.Web.csproj" />
     <ProjectReference Include="..\ITDesk.Terminal\ITDesk.Terminal.csproj" />

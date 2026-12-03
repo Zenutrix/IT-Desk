@@ -1,0 +1,205 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace ITDesk.Core.Updates;
+
+/// <summary>
+/// Beschreibung eines Releases (Datei <c>itdesk-manifest.json</c>). Die Datei wird byteweise mit Ed25519 signiert
+/// (<c>itdesk-manifest.json.sig</c>); die App installiert nur, wenn Signatur, Version und SHA-256 passen.
+/// </summary>
+public sealed class ReleaseManifest
+{
+    public const string FileName = "itdesk-manifest.json";
+    public const string SignatureFileName = FileName + ".sig";
+    public const string ProductName = "IT-Desk";
+
+    public string Product { get; set; } = ProductName;
+    public string Version { get; set; } = "";
+    public string Channel { get; set; } = "stable";
+    public DateTimeOffset Published { get; set; }
+
+    /// <summary>Kurze Änderungsliste (Klartext, eine Zeile pro Punkt).</summary>
+    public List<string> Notes { get; set; } = [];
+
+    /// <summary>Ältere Versionen müssen mindestens auf diese aktualisieren (z. B. wegen Sicherheitsproblemen).</summary>
+    public string? Critical { get; set; }
+
+    public List<ReleaseAsset> Assets { get; set; } = [];
+
+    public static ReleaseManifest Parse(ReadOnlySpan<byte> json) =>
+        JsonSerializer.Deserialize(json, ReleaseJsonContext.Default.ReleaseManifest)
+        ?? throw new UpdateException("Das Release-Manifest ist leer.");
+
+    public byte[] ToJson() => JsonSerializer.SerializeToUtf8Bytes(this, ReleaseJsonContext.Default.ReleaseManifest);
+
+    /// <summary>Paket für die laufende Plattform (z. B. „win-x64“).</summary>
+    public ReleaseAsset? AssetFor(string platform) =>
+        Assets.Where(a => string.Equals(a.Platform, platform, StringComparison.OrdinalIgnoreCase))
+              .OrderBy(a => a.Kind switch { AssetKind.Msi => 0, AssetKind.Installer => 1, _ => 2 })
+              .FirstOrDefault();
+
+    /// <summary>Plattformkennung der laufenden App im Format der Release-Assets.</summary>
+    public static string CurrentPlatform()
+    {
+        var os = OperatingSystem.IsWindows() ? "win" : OperatingSystem.IsMacOS() ? "osx" : "linux";
+        var arch = System.Runtime.InteropServices.RuntimeInformation.OSArchitecture switch
+        {
+            System.Runtime.InteropServices.Architecture.Arm64 => "arm64",
+            _ => "x64",
+        };
+        return $"{os}-{arch}";
+    }
+}
+
+public enum AssetKind { Zip, Msi, Installer, AppImage, TarGz, Dmg }
+
+public sealed class ReleaseAsset
+{
+    public string Platform { get; set; } = "";
+    public AssetKind Kind { get; set; }
+    public string FileName { get; set; } = "";
+    public string Url { get; set; } = "";
+    public long Size { get; set; }
+
+    /// <summary>SHA-256 als Kleinbuchstaben-Hex.</summary>
+    public string Sha256 { get; set; } = "";
+
+    /// <summary>Datei gegen Größe und SHA-256 des Manifests prüfen.</summary>
+    public bool Matches(Stream content)
+    {
+        var hash = SHA256.HashData(content);
+        return content.Length == Size && CryptographicOperations.FixedTimeEquals(hash, Convert.FromHexString(Sha256));
+    }
+
+    public static string HashFile(string path)
+    {
+        using var fs = File.OpenRead(path);
+        return Convert.ToHexStringLower(SHA256.HashData(fs));
+    }
+}
+
+public sealed class UpdateException(string message, Exception? inner = null) : Exception(message, inner);
+
+/// <summary>Versionsnummern im Format <c>1.2.3</c> oder <c>1.2.3-beta.4</c> (SemVer-Reihenfolge, Build-Metadaten werden ignoriert).</summary>
+public readonly record struct AppVersion(int Major, int Minor, int Patch, string? Pre) : IComparable<AppVersion>
+{
+    public static bool TryParse(string? text, out AppVersion version)
+    {
+        version = default;
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        var s = text.Trim().TrimStart('v', 'V');
+        var plus = s.IndexOf('+');
+        if (plus >= 0) s = s[..plus];
+        string? pre = null;
+        var dash = s.IndexOf('-');
+        if (dash >= 0)
+        {
+            pre = s[(dash + 1)..];
+            s = s[..dash];
+            if (pre.Length == 0) return false;
+        }
+        var parts = s.Split('.');
+        if (parts.Length is < 2 or > 3) return false;
+        if (!int.TryParse(parts[0], out var major) || !int.TryParse(parts[1], out var minor)) return false;
+        var patch = 0;
+        if (parts.Length == 3 && !int.TryParse(parts[2], out patch)) return false;
+        if (major < 0 || minor < 0 || patch < 0) return false;
+        version = new AppVersion(major, minor, patch, pre);
+        return true;
+    }
+
+    public static AppVersion Parse(string text) =>
+        TryParse(text, out var v) ? v : throw new FormatException($"Ungültige Versionsnummer: {text}");
+
+    public bool IsPrerelease => Pre is not null;
+
+    public int CompareTo(AppVersion other)
+    {
+        var c = Major.CompareTo(other.Major);
+        if (c == 0) c = Minor.CompareTo(other.Minor);
+        if (c == 0) c = Patch.CompareTo(other.Patch);
+        if (c != 0) return c;
+        if (Pre is null) return other.Pre is null ? 0 : 1;
+        if (other.Pre is null) return -1;
+        var a = Pre.Split('.');
+        var b = other.Pre.Split('.');
+        for (var i = 0; i < Math.Min(a.Length, b.Length); i++)
+        {
+            var an = int.TryParse(a[i], out var ai);
+            var bn = int.TryParse(b[i], out var bi);
+            c = an && bn ? ai.CompareTo(bi) : an ? -1 : bn ? 1 : string.CompareOrdinal(a[i], b[i]);
+            if (c != 0) return c;
+        }
+        return a.Length.CompareTo(b.Length);
+    }
+
+    public static bool operator <(AppVersion a, AppVersion b) => a.CompareTo(b) < 0;
+    public static bool operator >(AppVersion a, AppVersion b) => a.CompareTo(b) > 0;
+    public static bool operator <=(AppVersion a, AppVersion b) => a.CompareTo(b) <= 0;
+    public static bool operator >=(AppVersion a, AppVersion b) => a.CompareTo(b) >= 0;
+
+    public override string ToString() => Pre is null ? $"{Major}.{Minor}.{Patch}" : $"{Major}.{Minor}.{Patch}-{Pre}";
+}
+
+/// <summary>
+/// Prüft ein heruntergeladenes Manifest gegen die Regeln aus docs/UPDATES.md:
+/// gültige Signatur, richtiges Produkt/Kanal, neuer als installiert (kein Downgrade), nur HTTPS-Downloads von erlaubten Hosts.
+/// </summary>
+public static class ReleaseValidator
+{
+    /// <summary>Hosts, von denen Pakete geladen werden dürfen (GitHub-Releases).</summary>
+    public static readonly IReadOnlyList<string> AllowedHosts = ["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"];
+
+    public const int MaxManifestBytes = 256 * 1024;
+
+    public sealed record Result(ReleaseManifest Manifest, AppVersion Version, ReleaseAsset? Asset, bool IsCritical);
+
+    /// <param name="verifySignature">Signaturprüfung (Ed25519, öffentlicher Schlüssel fest in der App).</param>
+    /// <returns>null, wenn kein neueres Release vorliegt.</returns>
+    public static Result? Validate(byte[] manifestJson, byte[] signature, Func<byte[], byte[], bool> verifySignature,
+        AppVersion installed, string channel, string platform, AppVersion? pinned = null)
+    {
+        if (manifestJson.Length > MaxManifestBytes) throw new UpdateException("Das Release-Manifest ist zu groß.");
+        if (!verifySignature(manifestJson, signature))
+            throw new UpdateException("Die Signatur des Release-Manifests ist ungültig – Update wird nicht angeboten.");
+
+        var manifest = ReleaseManifest.Parse(manifestJson);
+        if (manifest.Product != ReleaseManifest.ProductName) throw new UpdateException("Das Manifest gehört nicht zu IT-Desk.");
+        if (!AppVersion.TryParse(manifest.Version, out var version)) throw new UpdateException($"Ungültige Version im Manifest: {manifest.Version}");
+        if (!string.Equals(manifest.Channel, channel, StringComparison.OrdinalIgnoreCase) && !(channel == "beta" && manifest.Channel == "stable"))
+            throw new UpdateException($"Das Manifest gehört zum Kanal „{manifest.Channel}“, erwartet war „{channel}“.");
+        if (version.IsPrerelease && channel != "beta") return null;
+
+        // Kein Downgrade, keine gleiche Version.
+        if (version <= installed) return null;
+        // Vom Administrator festgelegte Version nicht überschreiten.
+        if (pinned is { } pin && version > pin) return null;
+
+        var asset = manifest.AssetFor(platform);
+        if (asset is not null) CheckAsset(asset);
+
+        var critical = manifest.Critical is { } c && AppVersion.TryParse(c, out var cv) && installed < cv;
+        return new Result(manifest, version, asset, critical);
+    }
+
+    public static void CheckAsset(ReleaseAsset asset)
+    {
+        if (!Uri.TryCreate(asset.Url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+            throw new UpdateException("Paket-URL ist kein HTTPS-Link.");
+        if (!AllowedHosts.Contains(uri.Host, StringComparer.OrdinalIgnoreCase))
+            throw new UpdateException($"Paket-Host „{uri.Host}“ ist nicht erlaubt.");
+        if (asset.Sha256.Length != 64 || !asset.Sha256.All(Uri.IsHexDigit))
+            throw new UpdateException("Paket-Prüfsumme fehlt oder ist ungültig.");
+        if (asset.Size <= 0 || asset.Size > 2L * 1024 * 1024 * 1024)
+            throw new UpdateException("Paketgröße ist ungültig.");
+        var name = asset.FileName;
+        if (string.IsNullOrWhiteSpace(name) || name != Path.GetFileName(name) || name.Contains("..") || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            throw new UpdateException("Paket-Dateiname ist ungültig.");
+    }
+}
+
+[JsonSourceGenerationOptions(WriteIndented = true, PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+    UseStringEnumConverter = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+[JsonSerializable(typeof(ReleaseManifest))]
+internal sealed partial class ReleaseJsonContext : JsonSerializerContext;

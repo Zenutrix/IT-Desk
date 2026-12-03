@@ -1,0 +1,265 @@
+using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
+using ITDesk.Core;
+using ITDesk.Crypto;
+
+namespace ITDesk.Data.Common;
+
+/// <summary>
+/// Wandelt Ordner, Sitzungen und Bibliotheksobjekte in verschlüsselte Datensätze um und zurück.
+/// Gemeinsam für die <c>.itdesk</c>-Datei und Server-Datenquellen, damit beide exakt dasselbe Format nutzen.
+/// Jeder Datensatz ist über den „Zweck“ (Associated Data) an Art und ID gebunden.
+/// </summary>
+public sealed class RecordCodec(Vault vault, string user)
+{
+    public const string KindSshKey = "sshkey";
+    public const string KindHighlight = "highlight";
+    public const int MaxRules = 200;
+    public const int MaxPatternLength = 500;
+
+    public Vault Vault { get; } = vault;
+    public string User { get; } = user;
+
+    // ---- Zwecke (Associated Data) ----
+    public static string FolderPurpose(Guid id) => $"folder:{id}";
+    public static string EntryPurpose(Guid id) => $"entry:{id}";
+    public static string SecretPurpose(Guid id) => $"secret:{id}";
+    public static string OtpPurpose(Guid id) => $"otp:{id}";
+    public static string ObjectPurpose(string kind, Guid id) => $"{kind}:{id}";
+    public static string ObjectSecretPurpose(string kind, Guid id) => $"{kind}-secret:{id}";
+
+    /// <summary>Version erhöhen, Zeitstempel und Bearbeiter setzen (vor dem Speichern).</summary>
+    public void Touch(ItemBase item)
+    {
+        var now = DateTimeOffset.UtcNow;
+        if (item.Version == 0)
+        {
+            item.CreatedAt = now;
+            item.CreatedBy ??= User;
+        }
+        item.Version++;
+        item.UpdatedAt = now;
+        item.UpdatedBy = User;
+    }
+
+    // ───────────── Ordner ─────────────
+
+    public byte[] EncodeFolder(Folder folder)
+    {
+        if (string.IsNullOrWhiteSpace(folder.Name)) throw new ArgumentException("Der Ordner braucht einen Namen.");
+        if (folder.ParentId == folder.Id) throw new ArgumentException("Ein Ordner kann nicht in sich selbst liegen.");
+        return Serialize(new FolderPayload
+        {
+            Name = folder.Name.Trim(),
+            CreatedAt = folder.CreatedAt,
+            CreatedBy = folder.CreatedBy,
+            UpdatedBy = folder.UpdatedBy,
+            Icon = Key(folder.Icon),
+            Color = Key(folder.Color),
+        }, PayloadJsonContext.Default.FolderPayload, FolderPurpose(folder.Id));
+    }
+
+    public Folder DecodeFolder(Guid id, Guid? parentId, long version, DateTimeOffset updatedAt, byte[] data)
+    {
+        var p = Deserialize(Vault.Decrypt(data, FolderPurpose(id)), PayloadJsonContext.Default.FolderPayload);
+        return new Folder
+        {
+            Id = id, ParentId = parentId, Version = version, UpdatedAt = updatedAt,
+            Name = p.Name, CreatedAt = p.CreatedAt, CreatedBy = p.CreatedBy, UpdatedBy = p.UpdatedBy,
+            Icon = p.Icon, Color = p.Color,
+        };
+    }
+
+    // ───────────── Sitzungen ─────────────
+
+    public byte[] EncodeEntry(Entry entry)
+    {
+        if (string.IsNullOrWhiteSpace(entry.Name)) throw new ArgumentException("Die Sitzung braucht einen Namen.");
+        if (entry.JumpHostId == entry.Id) throw new ArgumentException("Eine Sitzung kann nicht ihr eigener Jump-Host sein.");
+        return Serialize(new EntryPayload
+        {
+            Name = entry.Name.Trim(),
+            Type = entry.Type,
+            Host = Clean(entry.Host),
+            Port = entry.Port,
+            Username = Clean(entry.Username),
+            Domain = Clean(entry.Domain),
+            Url = Clean(entry.Url),
+            Description = Clean(entry.Description),
+            Notes = string.IsNullOrWhiteSpace(entry.Notes) ? null : entry.Notes,
+            IsFavorite = entry.IsFavorite,
+            IconImage = entry.IconImage is { Length: > 0 and <= Entry.MaxIconImageBytes } img ? Convert.ToBase64String(img) : null,
+            CreatedAt = entry.CreatedAt,
+            CreatedBy = entry.CreatedBy,
+            UpdatedBy = entry.UpdatedBy,
+            Icon = Key(entry.Icon),
+            Color = Key(entry.Color),
+            SshKeyId = entry.SshKeyId,
+            JumpHostId = entry.JumpHostId,
+            UseAgent = entry.UseAgent,
+            PortForwards = entry.PortForwards is { Count: > 0 } pf ? pf.Where(IsValid).Take(50).ToList() : null,
+            HighlightMode = entry.HighlightMode,
+            HighlightSetId = entry.HighlightMode == HighlightMode.Set ? entry.HighlightSetId : null,
+        }, PayloadJsonContext.Default.EntryPayload, EntryPurpose(entry.Id));
+    }
+
+    public Entry DecodeEntry(Guid id, Guid? folderId, long version, DateTimeOffset updatedAt, byte[] data, bool hasPassword, bool hasOtp)
+    {
+        var p = Deserialize(Vault.Decrypt(data, EntryPurpose(id)), PayloadJsonContext.Default.EntryPayload);
+        return new Entry
+        {
+            Id = id, FolderId = folderId, Version = version, UpdatedAt = updatedAt,
+            HasPassword = hasPassword, HasOtp = hasOtp,
+            Name = p.Name, Type = p.Type, Host = p.Host, Port = p.Port, Username = p.Username, Domain = p.Domain,
+            Url = p.Url, Description = p.Description, Notes = p.Notes, IsFavorite = p.IsFavorite,
+            IconImage = DecodeImage(p.IconImage),
+            CreatedAt = p.CreatedAt, CreatedBy = p.CreatedBy, UpdatedBy = p.UpdatedBy,
+            Icon = p.Icon, Color = p.Color,
+            SshKeyId = p.SshKeyId,
+            JumpHostId = p.JumpHostId == id ? null : p.JumpHostId,
+            UseAgent = p.UseAgent,
+            PortForwards = p.PortForwards ?? [],
+            HighlightMode = p.HighlightMode,
+            HighlightSetId = p.HighlightSetId,
+        };
+    }
+
+    /// <summary>Passwort bzw. OTP verschlüsseln; null bei „entfernen“/leer.</summary>
+    public byte[]? EncodeSecret(Guid entryId, string? value) =>
+        string.IsNullOrEmpty(value) ? null : Vault.EncryptString(value, SecretPurpose(entryId));
+
+    public string DecodeSecret(Guid entryId, byte[] blob) => Vault.DecryptString(blob, SecretPurpose(entryId));
+
+    public byte[]? EncodeOtp(Guid entryId, string? value) =>
+        string.IsNullOrEmpty(value) ? null : Vault.EncryptString(value, OtpPurpose(entryId));
+
+    public string DecodeOtp(Guid entryId, byte[] blob) => Vault.DecryptString(blob, OtpPurpose(entryId));
+
+    /// <summary>Nach dem Speichern: HasPassword/HasOtp am Objekt nachführen.</summary>
+    public static void ApplySecretFlags(Entry entry, PasswordChange password, PasswordChange otp)
+    {
+        if (password.Kind == PasswordChangeKind.Set) entry.HasPassword = !string.IsNullOrEmpty(password.Value);
+        else if (password.Kind == PasswordChangeKind.Clear) entry.HasPassword = false;
+        if (otp.Kind == PasswordChangeKind.Set) entry.HasOtp = !string.IsNullOrEmpty(otp.Value);
+        else if (otp.Kind == PasswordChangeKind.Clear) entry.HasOtp = false;
+    }
+
+    // ───────────── SSH-Schlüssel ─────────────
+
+    public byte[] EncodeSshKey(SshKey key)
+    {
+        if (string.IsNullOrWhiteSpace(key.Name)) throw new ArgumentException("Der Schlüssel braucht einen Namen.");
+        return Serialize(new SshKeyPayload
+        {
+            Name = key.Name.Trim(), KeyType = key.KeyType, Fingerprint = key.Fingerprint, PublicKey = key.PublicKey,
+            Comment = Clean(key.Comment), HasPassphrase = key.HasPassphrase,
+            CreatedAt = key.CreatedAt, CreatedBy = key.CreatedBy, UpdatedBy = key.UpdatedBy,
+        }, PayloadJsonContext.Default.SshKeyPayload, ObjectPurpose(KindSshKey, key.Id));
+    }
+
+    public SshKey DecodeSshKey(Guid id, long version, DateTimeOffset updatedAt, byte[] data, bool hasSecret)
+    {
+        var p = Deserialize(Vault.Decrypt(data, ObjectPurpose(KindSshKey, id)), PayloadJsonContext.Default.SshKeyPayload);
+        return new SshKey
+        {
+            Id = id, Version = version, UpdatedAt = updatedAt,
+            Name = p.Name, KeyType = p.KeyType, Fingerprint = p.Fingerprint, PublicKey = p.PublicKey, Comment = p.Comment,
+            HasPassphrase = p.HasPassphrase && hasSecret,
+            CreatedAt = p.CreatedAt, CreatedBy = p.CreatedBy, UpdatedBy = p.UpdatedBy,
+        };
+    }
+
+    public byte[] EncodeSshKeySecret(Guid keyId, SshKeySecret secret) =>
+        Serialize(new SshKeySecretPayload { PrivateKey = secret.PrivateKey, Passphrase = secret.Passphrase },
+            PayloadJsonContext.Default.SshKeySecretPayload, ObjectSecretPurpose(KindSshKey, keyId));
+
+    public SshKeySecret DecodeSshKeySecret(Guid keyId, byte[] blob)
+    {
+        var p = Deserialize(Vault.Decrypt(blob, ObjectSecretPurpose(KindSshKey, keyId)), PayloadJsonContext.Default.SshKeySecretPayload);
+        return new SshKeySecret(p.PrivateKey, p.Passphrase);
+    }
+
+    // ───────────── Hervorhebungsregeln ─────────────
+
+    public byte[] EncodeHighlightSet(HighlightSet set)
+    {
+        if (string.IsNullOrWhiteSpace(set.Name)) throw new ArgumentException("Das Regelset braucht einen Namen.");
+        set.Rules = SanitizeRules(set.Rules);
+        return Serialize(new HighlightSetPayload
+        {
+            Name = set.Name.Trim(), IsDefault = set.IsDefault, Rules = set.Rules,
+            CreatedAt = set.CreatedAt, CreatedBy = set.CreatedBy, UpdatedBy = set.UpdatedBy,
+        }, PayloadJsonContext.Default.HighlightSetPayload, ObjectPurpose(KindHighlight, set.Id));
+    }
+
+    public HighlightSet DecodeHighlightSet(Guid id, long version, DateTimeOffset updatedAt, byte[] data)
+    {
+        var p = Deserialize(Vault.Decrypt(data, ObjectPurpose(KindHighlight, id)), PayloadJsonContext.Default.HighlightSetPayload);
+        return new HighlightSet
+        {
+            Id = id, Version = version, UpdatedAt = updatedAt,
+            Name = p.Name, IsDefault = p.IsDefault, Rules = SanitizeRules(p.Rules),
+            CreatedAt = p.CreatedAt, CreatedBy = p.CreatedBy, UpdatedBy = p.UpdatedBy,
+        };
+    }
+
+    // ───────────── Schlüsselwechsel ─────────────
+
+    /// <summary>
+    /// Verschlüsselten Datensatz unter einen neuen Tresor umschlüsseln (Schlüsselwechsel, z. B. nach Entfernen eines Benutzers).
+    /// Der Inhalt wird nicht interpretiert, nur entschlüsselt und neu verschlüsselt.
+    /// </summary>
+    public static byte[] Reencrypt(Vault from, Vault to, byte[] blob, string purpose)
+    {
+        var plain = from.Decrypt(blob, purpose);
+        try { return to.Encrypt(plain, purpose); }
+        finally { Array.Clear(plain); }
+    }
+
+    // ───────────── Hilfsfunktionen ─────────────
+
+    public static List<HighlightRule> SanitizeRules(List<HighlightRule>? rules) =>
+        (rules ?? []).Where(r => !string.IsNullOrWhiteSpace(r.Pattern) && r.Pattern.Length <= MaxPatternLength)
+            .Take(MaxRules)
+            .Select(r =>
+            {
+                r.Foreground = HexColor(r.Foreground);
+                r.Background = HexColor(r.Background);
+                return r;
+            })
+            .ToList();
+
+    /// <summary>Nur „#RRGGBB“ zulassen.</summary>
+    private static string? HexColor(string? s) =>
+        s is { Length: 7 } && s[0] == '#' && s.Skip(1).All(char.IsAsciiHexDigit) ? s.ToUpperInvariant() : null;
+
+    private static bool IsValid(PortForward p) =>
+        p.ListenPort is > 0 and <= 65535
+        && (p.Kind == PortForwardKind.Dynamic || (!string.IsNullOrWhiteSpace(p.TargetHost) && p.TargetPort is > 0 and <= 65535));
+
+    private byte[] Serialize<T>(T value, JsonTypeInfo<T> info, string purpose)
+    {
+        var json = JsonSerializer.SerializeToUtf8Bytes(value, info);
+        try { return Vault.Encrypt(json, purpose); }
+        finally { Array.Clear(json); }
+    }
+
+    private static T Deserialize<T>(byte[] json, JsonTypeInfo<T> info)
+    {
+        try { return JsonSerializer.Deserialize(json, info) ?? throw new InvalidDataSourceException("Leerer Datensatz."); }
+        finally { Array.Clear(json); }
+    }
+
+    private static byte[]? DecodeImage(string? base64)
+    {
+        if (string.IsNullOrEmpty(base64) || base64.Length > Entry.MaxIconImageBytes * 4 / 3 + 4) return null;
+        try { return Convert.FromBase64String(base64); }
+        catch (FormatException) { return null; }
+    }
+
+    /// <summary>Symbol-/Farbschlüssel: kurz und nur aus einfachen Zeichen, sonst Standard.</summary>
+    private static string? Key(string? s) =>
+        string.IsNullOrWhiteSpace(s) || s.Length > 32 || !s.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_') ? null : s;
+
+    private static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+}

@@ -1,6 +1,8 @@
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Avalonia.Media;
+using ITDesk.App.Controls;
 using ITDesk.Core;
 using ITDesk.Crypto;
 using ITDesk.Protocols.Ssh;
@@ -16,6 +18,9 @@ public abstract partial class DialogViewModel : ViewModelBase
     public abstract string Title { get; }
     public virtual string ConfirmText => "Speichern";
     public virtual bool IsDanger => false;
+
+    /// <summary>Innenabstand des Dialograhmens; große Dialoge mit eigener Kopf-/Fußzeile setzen 0.</summary>
+    public virtual Avalonia.Thickness ContentPadding => new(24, 20);
 
     [ObservableProperty]
     public partial string? Error { get; set; }
@@ -119,13 +124,37 @@ public sealed partial class PasswordDialogViewModel : DialogViewModel
 
 public sealed partial class FolderDialogViewModel : DialogViewModel
 {
-    public FolderDialogViewModel(bool isNew, string name, IReadOnlyList<FolderOption> parents, FolderOption selected)
+    public FolderDialogViewModel(bool isNew, string name, IReadOnlyList<FolderOption> parents, FolderOption selected, string? icon = null, string? color = null)
     {
         IsNew = isNew;
         Name = name;
         Parents = parents;
         SelectedParent = selected;
+        IconChoices = IconCatalog.ChoicesWithDefault(Icons.FolderClosed, "Ordner (Standard)");
+        ColorChoices = IconCatalog.ColorsWithDefault(IconCatalog.FolderDefault);
+        SelectedIcon = IconChoices.FirstOrDefault(c => c.Key == icon) ?? IconChoices[0];
+        SelectedColor = ColorChoices.FirstOrDefault(c => c.Key == color) ?? ColorChoices[0];
     }
+
+    public IReadOnlyList<IconChoice> IconChoices { get; }
+    public IReadOnlyList<ColorChoice> ColorChoices { get; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PreviewIcon), nameof(PreviewFill))]
+    public partial IconChoice? SelectedIcon { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PreviewBrush), nameof(PreviewFill), nameof(PreviewTint))]
+    public partial ColorChoice? SelectedColor { get; set; }
+
+    // Es bleibt immer etwas gewählt (Strg+Klick könnte die Auswahl sonst aufheben).
+    partial void OnSelectedIconChanged(IconChoice? value) { if (value is null && IconChoices is not null) SelectedIcon = IconChoices[0]; }
+    partial void OnSelectedColorChanged(ColorChoice? value) { if (value is null && ColorChoices is not null) SelectedColor = ColorChoices[0]; }
+
+    public Geometry PreviewIcon => SelectedIcon?.Geometry ?? Icons.FolderClosed;
+    public IBrush PreviewBrush => (SelectedColor ?? IconCatalog.FolderDefault).Brush;
+    public IBrush PreviewTint => (SelectedColor ?? IconCatalog.FolderDefault).Tint;
+    public IBrush? PreviewFill => SelectedIcon?.IsDefault != false ? PreviewTint : null;
 
     public bool IsNew { get; }
     public override string Title => IsNew ? "Neuer Ordner" : "Ordner bearbeiten";
@@ -146,9 +175,27 @@ public sealed partial class FolderDialogViewModel : DialogViewModel
 
 public sealed partial class EntryDialogViewModel : DialogViewModel
 {
-    public EntryDialogViewModel(Entry entry, bool isNew, IReadOnlyList<FolderOption> folders, FolderOption selectedFolder)
+    public EntryDialogViewModel(Entry entry, bool isNew, IReadOnlyList<FolderOption> folders, FolderOption selectedFolder, EditorLibrary? library = null)
     {
+        library ??= EditorLibrary.Empty;
         Entry = entry;
+        SshKeyOptions = [new ChoiceOption(null, "Kein Schlüssel aus der Bibliothek"), .. library.SshKeys.OrderBy(k => k.Name, StringComparer.CurrentCultureIgnoreCase)
+            .Select(k => new ChoiceOption(k.Id, $"{k.Name}  ·  {k.KeyType}"))];
+        JumpHostOptions = [new ChoiceOption(null, "Direkt verbinden"), .. library.SshEntries.Where(e => e.Id != entry.Id).OrderBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase)
+            .Select(e => new ChoiceOption(e.Id, $"{e.Name}  ·  {e.Host}"))];
+        var defaultSet = library.HighlightSets.FirstOrDefault(s => s.IsDefault);
+        HighlightOptions = [new HighlightOption(HighlightMode.Default, null, defaultSet is null ? "Standard (keins festgelegt)" : $"Standard ({defaultSet.Name})"),
+            new HighlightOption(HighlightMode.Off, null, "Keine Hervorhebung"),
+            .. library.HighlightSets.OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase)
+                .Select(s => new HighlightOption(HighlightMode.Set, s.Id, s.IsPersonal ? $"{s.Name} (persönlich)" : s.Name))];
+        SelectedSshKey = SshKeyOptions.FirstOrDefault(o => o.Id == entry.SshKeyId) ?? SshKeyOptions[0];
+        SelectedJumpHost = JumpHostOptions.FirstOrDefault(o => o.Id == entry.JumpHostId) ?? JumpHostOptions[0];
+        SelectedHighlight = HighlightOptions.FirstOrDefault(o => o.Mode == entry.HighlightMode && o.Id == entry.HighlightSetId) ?? HighlightOptions[0];
+        UseAgent = entry.UseAgent;
+        foreach (var pf in entry.PortForwards) PortForwards.Add(PortForwardRow.From(pf));
+        HadOtp = entry.HasOtp;
+        _otpTimer.Tick += (_, _) => OnPropertyChanged(nameof(OtpStatus));
+        _ = Result.ContinueWith(_ => Avalonia.Threading.Dispatcher.UIThread.Post(_otpTimer.Stop), TaskScheduler.Default);
         IsNew = isNew;
         Folders = folders;
         SelectedFolder = selectedFolder;
@@ -161,32 +208,342 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
         Url = entry.Url ?? "";
         Description = entry.Description ?? "";
         Notes = entry.Notes ?? "";
+        UpdateSections();
+        SelectedSection = Sections[0];
+        IsFavorite = entry.IsFavorite;
         HadPassword = entry.HasPassword;
+        _iconKey = entry.Icon;
+        _colorKey = entry.Color;
+        FaviconData = entry.IconImage;
+        RebuildChoices();
+    }
+
+    // ---- Favicon (nur Web) ----
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FaviconBitmap), nameof(HasFavicon), nameof(PreviewImage), nameof(HasPreviewImage), nameof(ShowPreviewGlyph))]
+    [NotifyCanExecuteChangedFor(nameof(RemoveFaviconCommand))]
+    public partial byte[]? FaviconData { get; set; }
+
+    public Avalonia.Media.Imaging.Bitmap? FaviconBitmap => FaviconImage.Get(FaviconData);
+    public bool HasFavicon => FaviconBitmap is not null;
+
+    /// <summary>Bild in Kopf und Vorschau: Favicon bei Web-Sitzungen, sonst Symbol.</summary>
+    public Avalonia.Media.Imaging.Bitmap? PreviewImage => IsWeb ? FaviconBitmap : null;
+    public bool HasPreviewImage => PreviewImage is not null;
+    public bool ShowPreviewGlyph => !HasPreviewImage;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(FetchFaviconCommand), nameof(FetchFaviconIgnoringCertificateCommand))]
+    public partial bool IsFetchingFavicon { get; set; }
+
+    [ObservableProperty]
+    public partial string? FaviconStatus { get; set; }
+
+    /// <summary>Letzter Versuch scheiterte am Zertifikat → Knopf „Trotzdem abrufen“ anbieten.</summary>
+    [ObservableProperty]
+    public partial bool FaviconCertificateProblem { get; set; }
+
+    private bool CanFetchFavicon() => !IsFetchingFavicon;
+
+    [RelayCommand(CanExecute = nameof(CanFetchFavicon))]
+    private Task FetchFavicon() => FetchFaviconCore(ignoreCertificate: false);
+
+    /// <summary>Für interne Geräte mit selbst signiertem Zertifikat – nur nach ausdrücklichem Klick.</summary>
+    [RelayCommand(CanExecute = nameof(CanFetchFavicon))]
+    private Task FetchFaviconIgnoringCertificate() => FetchFaviconCore(ignoreCertificate: true);
+
+    private async Task FetchFaviconCore(bool ignoreCertificate)
+    {
+        var uri = ITDesk.Protocols.Web.BrowserLauncher.Normalize(Url);
+        if (uri is null) { FaviconStatus = "Bitte zuerst eine gültige URL (http/https) eingeben."; return; }
+
+        IsFetchingFavicon = true;
+        FaviconCertificateProblem = false;
+        FaviconStatus = $"Lade Favicon von {uri.Host} …";
+        try
+        {
+            var raw = await ITDesk.Protocols.Web.FaviconFetcher.FetchAsync(uri, ignoreCertificate);
+            var png = await Task.Run(() => FaviconImage.Normalize(raw));
+            if (png.Length > Entry.MaxIconImageBytes) throw new InvalidDataException("Das Bild ist zu groß.");
+            FaviconData = png;
+            FaviconStatus = "Favicon übernommen – wird als Symbol verwendet.";
+        }
+        catch (ITDesk.Protocols.Web.FaviconException ex)
+        {
+            FaviconCertificateProblem = ex.IsCertificateError;
+            FaviconStatus = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            FaviconStatus = $"Abrufen fehlgeschlagen: {ex.Message}";
+        }
+        finally
+        {
+            IsFetchingFavicon = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(HasFavicon))]
+    private void RemoveFavicon()
+    {
+        FaviconData = null;
+        FaviconStatus = "Favicon entfernt – es gilt wieder das gewählte Symbol.";
+    }
+
+    private string? _iconKey;
+    private string? _colorKey;
+    private bool _rebuilding;
+
+    /// <summary>Nach dem Speichern direkt verbinden.</summary>
+    public bool OpenAfterSave { get; private set; }
+
+    [RelayCommand]
+    private async Task SaveAndConnect()
+    {
+        OpenAfterSave = true;
+        await ConfirmCommand.ExecuteAsync(null);
+        if (!Result.IsCompleted) OpenAfterSave = false;
+    }
+
+    // ---- Darstellung ----
+
+    [ObservableProperty]
+    public partial IReadOnlyList<IconChoice> IconChoices { get; set; } = [];
+
+    [ObservableProperty]
+    public partial IReadOnlyList<ColorChoice> ColorChoices { get; set; } = [];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PreviewIcon))]
+    public partial IconChoice? SelectedIcon { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PreviewBrush), nameof(PreviewTint))]
+    public partial ColorChoice? SelectedColor { get; set; }
+
+    partial void OnSelectedIconChanged(IconChoice? value)
+    {
+        if (_rebuilding) return;
+        if (value is null) { SelectedIcon = IconChoices.FirstOrDefault(); return; }
+        _iconKey = value.Key;
+    }
+
+    partial void OnSelectedColorChanged(ColorChoice? value)
+    {
+        if (_rebuilding) return;
+        if (value is null) { SelectedColor = ColorChoices.FirstOrDefault(); return; }
+        _colorKey = value.Key;
+    }
+
+    /// <summary>Standardsymbol und -farbe hängen vom Typ ab – die eigene Auswahl bleibt beim Typwechsel erhalten.</summary>
+    private void RebuildChoices()
+    {
+        _rebuilding = true;
+        try
+        {
+            IconChoices = IconCatalog.ChoicesWithDefault(Icons.ForType(Type), $"{ConnectionTypeInfo.DisplayName(Type)} (Standard)");
+            ColorChoices = IconCatalog.ColorsWithDefault(IconCatalog.DefaultFor(Type));
+            SelectedIcon = IconChoices.FirstOrDefault(c => c.Key == _iconKey) ?? IconChoices[0];
+            SelectedColor = ColorChoices.FirstOrDefault(c => c.Key == _colorKey) ?? ColorChoices[0];
+        }
+        finally { _rebuilding = false; }
+    }
+
+    public Geometry PreviewIcon => SelectedIcon?.Geometry ?? Icons.ForType(Type);
+    public IBrush PreviewBrush => (SelectedColor ?? IconCatalog.DefaultFor(Type)).Brush;
+    public IBrush PreviewTint => (SelectedColor ?? IconCatalog.DefaultFor(Type)).Tint;
+
+    [ObservableProperty]
+    public partial bool IsFavorite { get; set; }
+
+    public string? HistoryText { get; init; }
+    public bool HasHistory => !string.IsNullOrEmpty(HistoryText);
+
+    /// <summary>Ordnerpfad als Brotkrume unter dem Namen.</summary>
+    public string FolderPath => SelectedFolder?.Id is null ? "Oberste Ebene" : SelectedFolder.Path.Replace("\\", "  ›  ");
+
+    /// <summary>So wird verbunden – live aus den Eingaben.</summary>
+    public string TargetPreview
+    {
+        get
+        {
+            var host = Host.Trim();
+            var user = Username.Trim();
+            var port = PortText.Trim();
+            switch (Type)
+            {
+                case ConnectionType.Web:
+                    return Url.Trim().Length > 0 ? Url.Trim() : "https://…";
+                case ConnectionType.Ssh:
+                    var t = (user.Length > 0 ? user + "@" : "") + (host.Length > 0 ? host : "host");
+                    var jump = SelectedJumpHost?.Id is null ? "" : $" -J {SelectedJumpHost.Display.Split("  ·  ")[0]}";
+                    return (port.Length > 0 && port != "22" ? $"ssh {t} -p {port}" : $"ssh {t}") + jump;
+                case ConnectionType.Vnc:
+                    return $"vnc://{(host.Length > 0 ? host : "host")}{(port.Length > 0 && port != "5900" ? "::" + port : "")}";
+                case ConnectionType.TeamViewer:
+                case ConnectionType.AnyDesk:
+                    var id = RemoteId.Normalize(Type, host);
+                    return $"{TypeName}: {(id is null ? (host.Length > 0 ? host : "ID") : RemoteId.Display(id))}";
+                default:
+                    var h = (host.Length > 0 ? host : "host") + (port.Length > 0 && port != "3389" ? ":" + port : "");
+                    var u = user.Length == 0 ? "" : Domain.Trim().Length > 0 ? $"  ·  {Domain.Trim()}\\{user}" : $"  ·  {user}";
+                    return $"rdp://{h}{u}";
+            }
+        }
+    }
+
+    partial void OnTypeChanged(ConnectionType value)
+    {
+        if (IconChoices.Count > 0) RebuildChoices();
+        if (Sections.Count > 0) UpdateSections();
     }
 
     public Entry Entry { get; }
     public bool IsNew { get; }
+    public override Avalonia.Thickness ContentPadding => new(0);
+
+    // ---- Abschnitte (linke Leiste) ----
+
+    private static readonly EditorSection SectionGeneral = new("general", "Verbindung", Icons.Link);
+    private static readonly EditorSection SectionLogin = new("login", "Anmeldung", Icons.User);
+    private static readonly EditorSection SectionSsh = new("ssh", "SSH", Icons.Ssh);
+    private static readonly EditorSection SectionLook = new("look", "Darstellung", Icons.Star);
+    private static readonly EditorSection SectionNotes = new("notes", "Notizen", Icons.Notes);
+
+    public System.Collections.ObjectModel.ObservableCollection<EditorSection> Sections { get; } = [];
+
+    /// <summary>Der SSH-Abschnitt erscheint nur bei SSH-Sitzungen.</summary>
+    private void UpdateSections()
+    {
+        EditorSection[] wanted = Type == ConnectionType.Ssh
+            ? [SectionGeneral, SectionLogin, SectionSsh, SectionLook, SectionNotes]
+            : [SectionGeneral, SectionLogin, SectionLook, SectionNotes];
+        if (Sections.SequenceEqual(wanted)) return;
+        var selected = SelectedSection;
+        Sections.Clear();
+        foreach (var s in wanted) Sections.Add(s);
+        SelectedSection = selected is not null && wanted.Contains(selected) ? selected : SectionGeneral;
+    }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowGeneral), nameof(ShowLogin), nameof(ShowSsh), nameof(ShowLook), nameof(ShowNotes))]
+    public partial EditorSection? SelectedSection { get; set; }
+
+    public bool ShowGeneral => SelectedSection?.Key is null or "general";
+    public bool ShowLogin => SelectedSection?.Key == "login";
+    public bool ShowSsh => SelectedSection?.Key == "ssh";
+    public bool ShowLook => SelectedSection?.Key == "look";
+    public bool ShowNotes => SelectedSection?.Key == "notes";
+
+    /// <summary>Bei Fehlern direkt zum betroffenen Abschnitt springen.</summary>
+    private void GoTo(string key) => SelectedSection = Sections.First(s => s.Key == key);
     public override string Title => IsNew ? $"Neue {ConnectionTypeInfo.DisplayName(Type)}-Sitzung" : $"{ConnectionTypeInfo.DisplayName(Type)}-Sitzung bearbeiten";
     public IReadOnlyList<FolderOption> Folders { get; }
     public IReadOnlyList<ConnectionType> Types { get; } = Enum.GetValues<ConnectionType>();
     public bool HadPassword { get; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Title), nameof(IsWeb), nameof(IsNotWeb), nameof(IsRdp), nameof(PortPlaceholder))]
+    [NotifyPropertyChangedFor(nameof(Title), nameof(IsWeb), nameof(IsNotWeb), nameof(IsRdp), nameof(IsSsh), nameof(PortPlaceholder), nameof(TargetPreview), nameof(TypeName),
+        nameof(PreviewImage), nameof(HasPreviewImage), nameof(ShowPreviewGlyph), nameof(HostLabel), nameof(HostPlaceholder), nameof(ShowPort), nameof(ShowUsername))]
     public partial ConnectionType Type { get; set; }
+
+    public bool IsSsh => Type == ConnectionType.Ssh;
+    public bool UsesRemoteId => ConnectionTypeInfo.UsesRemoteId(Type);
+    public bool ShowPort => ConnectionTypeInfo.HasPort(Type);
+    /// <summary>TeamViewer/AnyDesk kennen keinen Benutzernamen, nur ein Passwort.</summary>
+    public bool ShowUsername => !UsesRemoteId;
+    public string HostLabel => Type switch
+    {
+        ConnectionType.TeamViewer => "TeamViewer-ID *",
+        ConnectionType.AnyDesk => "AnyDesk-ID *",
+        _ => "Host *",
+    };
+    public string HostPlaceholder => Type switch
+    {
+        ConnectionType.TeamViewer => "z. B. 123 456 789",
+        ConnectionType.AnyDesk => "z. B. 123 456 789 oder name@ad",
+        _ => "z. B. 10.0.0.10 oder server.firma.local",
+    };
+
+    // ---- SSH ----
+
+    public IReadOnlyList<ChoiceOption> SshKeyOptions { get; }
+    public IReadOnlyList<ChoiceOption> JumpHostOptions { get; }
+    public IReadOnlyList<HighlightOption> HighlightOptions { get; }
+    [ObservableProperty] public partial ChoiceOption SelectedSshKey { get; set; }
+    [ObservableProperty] public partial ChoiceOption SelectedJumpHost { get; set; }
+    [ObservableProperty] public partial HighlightOption SelectedHighlight { get; set; }
+    [ObservableProperty] public partial bool UseAgent { get; set; }
+    public System.Collections.ObjectModel.ObservableCollection<PortForwardRow> PortForwards { get; } = [];
+    public IReadOnlyList<string> PortForwardKinds { get; } = PortForwardRow.KindNames;
+
+    [RelayCommand]
+    private void AddPortForward() => PortForwards.Add(new PortForwardRow());
+
+    [RelayCommand]
+    private void RemovePortForward(PortForwardRow? row)
+    {
+        if (row is not null) PortForwards.Remove(row);
+    }
+
+    // ---- Einmalcode (TOTP) ----
+
+    private readonly Avalonia.Threading.DispatcherTimer _otpTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+
+    public bool HadOtp { get; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OtpStatus), nameof(OtpPlaceholder))]
+    public partial string OtpInput { get; set; } = "";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OtpStatus))]
+    public partial bool RemoveOtp { get; set; }
+
+    public string OtpPlaceholder => HadOtp ? "Hinterlegt – leer lassen = unverändert" : "otpauth://totp/… oder Base32-Geheimnis";
+
+    partial void OnOtpInputChanged(string value)
+    {
+        if (value.Trim().Length > 0) _otpTimer.Start(); else _otpTimer.Stop();
+    }
+
+    /// <summary>Live-Vorschau: aktueller Code oder Fehler.</summary>
+    public string OtpStatus
+    {
+        get
+        {
+            if (RemoveOtp) return "Das OTP-Geheimnis wird beim Speichern entfernt.";
+            if (OtpInput.Trim().Length == 0)
+                return HadOtp ? "Einmalcodes werden erzeugt – kopieren über „Einmalcode kopieren“; SSH-Abfragen werden automatisch beantwortet." : "";
+            var totp = Totp.TryParse(OtpInput, out var error);
+            if (totp is null) return error ?? "Ungültig.";
+            var now = DateTimeOffset.UtcNow;
+            var label = totp.Issuer ?? totp.Account;
+            return $"Aktueller Code: {totp.Compute(now)}  (noch {totp.SecondsRemaining(now)} s){(label is null ? "" : $"  ·  {label}")}";
+        }
+    }
+
+    public PasswordChange OtpChange =>
+        RemoveOtp ? PasswordChange.Clear
+        : Totp.TryParse(OtpInput, out _) is { } t ? PasswordChange.Set(t.ToUri())
+        : PasswordChange.Keep;
+
+
+    public string TypeName => ConnectionTypeInfo.DisplayName(Type);
 
     public bool IsWeb => Type == ConnectionType.Web;
     public bool IsNotWeb => !IsWeb;
     public bool IsRdp => Type == ConnectionType.Rdp;
     public string PortPlaceholder => ConnectionTypeInfo.DefaultPort(Type) is { } p ? $"Standard ({p})" : "";
 
-    [ObservableProperty] public partial FolderOption SelectedFolder { get; set; }
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(FolderPath))] public partial FolderOption SelectedFolder { get; set; }
     [ObservableProperty] public partial string Name { get; set; }
-    [ObservableProperty] public partial string Host { get; set; }
-    [ObservableProperty] public partial string PortText { get; set; }
-    [ObservableProperty] public partial string Username { get; set; }
-    [ObservableProperty] public partial string Domain { get; set; }
-    [ObservableProperty] public partial string Url { get; set; }
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(TargetPreview))] public partial string Host { get; set; }
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(TargetPreview))] public partial string PortText { get; set; }
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(TargetPreview))] public partial string Username { get; set; }
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(TargetPreview))] public partial string Domain { get; set; }
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(TargetPreview))] public partial string Url { get; set; }
     [ObservableProperty] public partial string Description { get; set; }
     [ObservableProperty] public partial string Notes { get; set; }
 
@@ -201,6 +558,51 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
 
     public string PasswordPlaceholder => HadPassword ? "Unverändert lassen" : "Kein Passwort";
 
+    // ---- Passwort-Generator ----
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(GeneratorStrength))] public partial double GenLength { get; set; } = 20;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(GeneratorStrength))] public partial bool GenUpper { get; set; } = true;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(GeneratorStrength))] public partial bool GenLower { get; set; } = true;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(GeneratorStrength))] public partial bool GenDigits { get; set; } = true;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(GeneratorStrength))] public partial bool GenSymbols { get; set; } = true;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(GeneratorStrength))] public partial bool GenAvoidAmbiguous { get; set; } = true;
+    [ObservableProperty] public partial string GeneratedPassword { get; set; } = "";
+
+    private PasswordOptions GenOptions => new((int)GenLength, GenUpper, GenLower, GenDigits, GenSymbols, GenAvoidAmbiguous);
+
+    public string GeneratorStrength
+    {
+        get
+        {
+            var bits = PasswordGenerator.EntropyBits(GenOptions);
+            var label = bits >= 100 ? "sehr stark" : bits >= 75 ? "stark" : bits >= 55 ? "mittel" : "schwach";
+            return bits == 0 ? "Keine Zeichengruppe gewählt" : $"{(int)GenLength} Zeichen · ca. {bits} Bit · {label}";
+        }
+    }
+
+    partial void OnGenLengthChanged(double value) => Regenerate();
+    partial void OnGenUpperChanged(bool value) => Regenerate();
+    partial void OnGenLowerChanged(bool value) => Regenerate();
+    partial void OnGenDigitsChanged(bool value) => Regenerate();
+    partial void OnGenSymbolsChanged(bool value) => Regenerate();
+    partial void OnGenAvoidAmbiguousChanged(bool value) => Regenerate();
+
+    [RelayCommand]
+    private void Regenerate()
+    {
+        var o = GenOptions;
+        GeneratedPassword = o.Upper || o.Lower || o.Digits || o.Symbols ? PasswordGenerator.Generate(o) : "";
+    }
+
+    [RelayCommand]
+    private void UseGeneratedPassword()
+    {
+        if (GeneratedPassword.Length == 0) return;
+        NewPassword = GeneratedPassword;
+        RemovePassword = false;
+        ShowPassword = true;
+    }
+
     public PasswordChange PasswordChange =>
         RemovePassword ? PasswordChange.Clear
         : NewPassword.Length > 0 ? PasswordChange.Set(NewPassword)
@@ -212,8 +614,11 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
         int? port = null;
         if (string.IsNullOrWhiteSpace(Name)) err = "Bitte einen Namen eingeben.";
         else if (IsWeb && string.IsNullOrWhiteSpace(Url)) err = "Bitte eine URL eingeben.";
-        else if (!IsWeb && string.IsNullOrWhiteSpace(Host)) err = "Bitte Host oder IP-Adresse eingeben.";
-        else if (!IsWeb && !LaunchGuard.IsSafeHost(Host.Trim())) err = "Der Host enthält ungültige Zeichen.";
+        else if (UsesRemoteId && RemoteId.Normalize(Type, Host) is null)
+            err = Type == ConnectionType.AnyDesk ? "Bitte eine gültige AnyDesk-ID eingeben (Ziffern oder Alias wie name@ad)." : "Bitte eine gültige TeamViewer-ID eingeben (9–10 Ziffern).";
+        else if (!IsWeb && !UsesRemoteId && string.IsNullOrWhiteSpace(Host)) err = "Bitte Host oder IP-Adresse eingeben.";
+        else if (!IsWeb && !UsesRemoteId && !LaunchGuard.IsSafeHost(Host.Trim())) err = "Der Host enthält ungültige Zeichen.";
+        else if (!RemoveOtp && OtpInput.Trim().Length > 0 && Totp.TryParse(OtpInput, out var otpError) is null) err = $"Einmalcode (OTP): {otpError}";
         else if (!LaunchGuard.IsSafeUser(NullIfEmpty(Username))) err = "Der Benutzername enthält ungültige Zeichen.";
         else if (IsRdp && !LaunchGuard.IsSafeUser(NullIfEmpty(Domain))) err = "Die Domäne enthält ungültige Zeichen.";
         else if (PortText.Trim().Length > 0)
@@ -222,22 +627,112 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
             else err = "Der Port muss eine Zahl zwischen 1 und 65535 sein.";
         }
 
-        if (err is not null) { Error = err; return Task.FromResult(false); }
+        List<PortForward> forwards = [];
+        if (err is null && IsSsh)
+        {
+            foreach (var row in PortForwards)
+            {
+                if (row.ToModel(out var pf, out var pfError)) forwards.Add(pf!);
+                else { err = $"Port-Weiterleitung: {pfError}"; break; }
+            }
+        }
+
+        if (err is not null)
+        {
+            Error = err;
+            GoTo(err.StartsWith("Port-Weiterleitung") ? "ssh" : err.Contains("Benutzername") || err.Contains("Domäne") || err.Contains("OTP") ? "login" : "general");
+            return Task.FromResult(false);
+        }
 
         Entry.Type = Type;
         Entry.Name = Name.Trim();
         Entry.FolderId = SelectedFolder.Id;
-        Entry.Host = IsWeb ? null : Host.Trim();
-        Entry.Port = IsWeb ? null : port;
+        Entry.Host = IsWeb ? null : UsesRemoteId ? RemoteId.Normalize(Type, Host) : Host.Trim();
+        Entry.Port = ShowPort ? port : null;
         Entry.Url = IsWeb ? Url.Trim() : null;
-        Entry.Username = NullIfEmpty(Username);
+        Entry.Username = ShowUsername ? NullIfEmpty(Username) : null;
+        Entry.SshKeyId = IsSsh ? SelectedSshKey?.Id : null;
+        Entry.JumpHostId = IsSsh ? SelectedJumpHost?.Id : null;
+        Entry.UseAgent = IsSsh && UseAgent;
+        Entry.PortForwards = IsSsh ? forwards : [];
+        Entry.HighlightMode = IsSsh ? SelectedHighlight?.Mode ?? HighlightMode.Default : HighlightMode.Default;
+        Entry.HighlightSetId = IsSsh && SelectedHighlight?.Mode == HighlightMode.Set ? SelectedHighlight.Id : null;
         Entry.Domain = IsRdp ? NullIfEmpty(Domain) : null;
         Entry.Description = NullIfEmpty(Description);
         Entry.Notes = string.IsNullOrWhiteSpace(Notes) ? null : Notes;
+        Entry.IsFavorite = IsFavorite;
+        Entry.Icon = SelectedIcon?.Key;
+        Entry.IconImage = IsWeb ? FaviconData : null;
+        Entry.Color = SelectedColor?.Key;
         return Task.FromResult(true);
     }
 
     private static string? NullIfEmpty(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+}
+
+public sealed record EditorSection(string Key, string Name, Geometry Icon);
+
+/// <summary>Was der Sitzungseditor aus der Datenquelle zur Auswahl braucht.</summary>
+public sealed record EditorLibrary(IReadOnlyList<SshKey> SshKeys, IReadOnlyList<Entry> SshEntries, IReadOnlyList<HighlightSet> HighlightSets)
+{
+    public static readonly EditorLibrary Empty = new([], [], []);
+}
+
+public sealed record ChoiceOption(Guid? Id, string Display)
+{
+    public override string ToString() => Display;
+}
+
+public sealed record HighlightOption(HighlightMode Mode, Guid? Id, string Display)
+{
+    public override string ToString() => Display;
+}
+
+/// <summary>Bearbeitbare Zeile einer Port-Weiterleitung.</summary>
+public sealed partial class PortForwardRow : ObservableObject
+{
+    public static readonly IReadOnlyList<string> KindNames = ["Lokal (-L)", "Remote (-R)", "SOCKS (-D)"];
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(NeedsTarget))] public partial int KindIndex { get; set; }
+    [ObservableProperty] public partial string BindAddress { get; set; } = "127.0.0.1";
+    [ObservableProperty] public partial string ListenPort { get; set; } = "";
+    [ObservableProperty] public partial string TargetHost { get; set; } = "";
+    [ObservableProperty] public partial string TargetPort { get; set; } = "";
+
+    public bool NeedsTarget => KindIndex != (int)PortForwardKind.Dynamic;
+
+    public static PortForwardRow From(PortForward p) => new()
+    {
+        KindIndex = (int)p.Kind,
+        BindAddress = p.BindAddress,
+        ListenPort = p.ListenPort.ToString(CultureInfo.InvariantCulture),
+        TargetHost = p.TargetHost ?? "",
+        TargetPort = p.TargetPort?.ToString(CultureInfo.InvariantCulture) ?? "",
+    };
+
+    public bool ToModel(out PortForward? model, out string? error)
+    {
+        model = null;
+        error = null;
+        var kind = (PortForwardKind)Math.Clamp(KindIndex, 0, 2);
+        if (!TryPort(ListenPort, out var listen)) { error = $"Ungültiger Port „{ListenPort}“."; return false; }
+        var bind = string.IsNullOrWhiteSpace(BindAddress) ? "127.0.0.1" : BindAddress.Trim();
+        if (!LaunchGuard.IsSafeHost(bind)) { error = $"Ungültige Adresse „{bind}“."; return false; }
+        int? targetPort = null;
+        string? targetHost = null;
+        if (kind != PortForwardKind.Dynamic)
+        {
+            targetHost = TargetHost.Trim();
+            if (!LaunchGuard.IsSafeHost(targetHost)) { error = "Bitte ein gültiges Ziel angeben."; return false; }
+            if (!TryPort(TargetPort, out var tp)) { error = $"Ungültiger Zielport „{TargetPort}“."; return false; }
+            targetPort = tp;
+        }
+        model = new PortForward { Kind = kind, BindAddress = bind, ListenPort = listen, TargetHost = targetHost, TargetPort = targetPort };
+        return true;
+    }
+
+    private static bool TryPort(string text, out int port) =>
+        int.TryParse(text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out port) && port is > 0 and <= 65535;
 }
 
 public sealed class ConfirmDialogViewModel(string title, string message, string confirmText, bool danger, Avalonia.Media.Geometry? icon = null) : DialogViewModel

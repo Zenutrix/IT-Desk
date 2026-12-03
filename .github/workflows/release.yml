@@ -1,0 +1,107 @@
+# Release-Pipeline
+#
+# Auslöser: Git-Tag „v1.2.3“ (stabil) bzw. „v1.2.3-beta.1“ (Beta).
+# Ergebnis: ENTWURF eines GitHub-Releases mit Paketen pro Plattform und unsigniertem itdesk-manifest.json.
+#
+# Signiert wird bewusst NICHT hier: der geheime Update-Schlüssel bleibt beim Release-Verantwortlichen.
+# Danach lokal: Manifest laden → itdesk-release sign → Signatur hochladen → Release veröffentlichen.
+# Ablauf Schritt für Schritt: docs/RELEASES.md
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.rid }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { os: windows-latest, rid: win-x64 }
+          - { os: ubuntu-latest,  rid: linux-x64 }
+          - { os: macos-latest,   rid: osx-arm64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Version aus Tag
+        id: ver
+        shell: bash
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Tests
+        run: dotnet test tests/ITDesk.Core.Tests -c Release
+
+      - name: Native AOT veröffentlichen
+        run: dotnet publish src/ITDesk.App -c Release -r ${{ matrix.rid }} -p:Version=${{ steps.ver.outputs.version }} -o publish
+
+      - name: Paket packen (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Get-ChildItem publish -Filter *.pdb | Remove-Item
+          Compress-Archive -Path publish/* -DestinationPath "dist/ITDesk-${{ steps.ver.outputs.version }}-${{ matrix.rid }}.zip"
+
+      - name: Paket packen (Linux/macOS)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          mkdir -p dist
+          find publish -name '*.dbg' -delete; find publish -name '*.dSYM' -prune -exec rm -rf {} +
+          tar -C publish -czf "dist/ITDesk-${{ steps.ver.outputs.version }}-${{ matrix.rid }}.tar.gz" .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pkg-${{ matrix.rid }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: Release-Entwurf
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pkg-*
+          path: dist
+          merge-multiple: true
+
+      - name: Manifest erzeugen (unsigniert)
+        shell: bash
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          NOTES=docs/release-notes/$VERSION.md
+          ARGS=(manifest --version "$VERSION" --dir dist --base-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}")
+          if [ -f "$NOTES" ]; then ARGS+=(--notes "$NOTES"); fi
+          dotnet run --project tools/ReleaseTool -c Release -- "${ARGS[@]}"
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+
+      - name: Entwurf anlegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          PRE=""; if [[ "$GITHUB_REF_NAME" == *-* ]]; then PRE="--prerelease"; fi
+          NOTES=docs/release-notes/${GITHUB_REF_NAME#v}.md
+          if [ -f "$NOTES" ]; then NF=(--notes-file "$NOTES"); else NF=(--notes "IT-Desk ${GITHUB_REF_NAME}"); fi
+          gh release create "$GITHUB_REF_NAME" dist/* --draft $PRE --title "IT-Desk ${GITHUB_REF_NAME#v}" "${NF[@]}"

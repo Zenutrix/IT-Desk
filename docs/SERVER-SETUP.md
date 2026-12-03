@@ -1,0 +1,357 @@
+# Team-Server einrichten (PostgreSQL)
+
+IT-Desk kann seine Daten statt in einer `.itdesk`-Datei auf einem **PostgreSQL-Server** ablegen, den sich ein Team teilt.
+Diese Anleitung führt von einem leeren Server bis zur ersten Anmeldung.
+
+**Kurzfassung:**
+
+1. PostgreSQL ab Version 14 installieren (Linux, Windows oder Docker).
+2. Netzwerkzugriff und TLS einrichten.
+3. In IT-Desk **Datei → Server einrichten …** wählen. Der Assistent legt Datenbank, Schema, Rollen und den ersten Administrator an.
+4. Als Administrator weitere Benutzer anlegen: **Extras → Benutzer & Rechte …**.
+
+---
+
+## Inhalt
+
+1. [Wie IT-Desk den Server nutzt](#1-wie-it-desk-den-server-nutzt)
+2. [PostgreSQL installieren](#2-postgresql-installieren)
+3. [Netzwerk, Anmeldung (pg_hba.conf) und Firewall](#3-netzwerk-anmeldung-pg_hbaconf-und-firewall)
+4. [TLS (Verschlüsselung der Verbindung)](#4-tls-verschlüsselung-der-verbindung)
+5. [Einrichten mit dem Assistenten](#5-einrichten-mit-dem-assistenten)
+6. [Alternative: SQL-Skript für den DBA](#6-alternative-sql-skript-für-den-dba)
+7. [Benutzer, Rollen und Passwörter](#7-benutzer-rollen-und-passwörter)
+8. [Sicherung und Wiederherstellung](#8-sicherung-und-wiederherstellung)
+9. [Updates und Versionssperre](#9-updates-und-versionssperre)
+10. [Testserver mit Docker (Entwicklung)](#10-testserver-mit-docker-entwicklung)
+11. [Fehlerbehebung](#11-fehlerbehebung)
+
+---
+
+## 1. Wie IT-Desk den Server nutzt
+
+### Ende-zu-Ende-Verschlüsselung
+
+- Alle Inhalte (Namen, Hosts, Benutzer, Passwörter, Notizen, SSH-Schlüssel) werden **im Client verschlüsselt**.
+- Der Server und ein DBA sehen nur IDs, Ordnerstruktur, Versionsnummern und Zeitstempel.
+- Ein Datenbank-Backup ist ohne die Passwörter der Benutzer wertlos.
+
+### Benutzer und Schlüssel
+
+- Jeder Benutzer hat ein **eigenes Datenbank-Konto** (Login).
+- Dasselbe Passwort schützt seinen persönlichen Schlüssel (X25519, Argon2id).
+- Der gemeinsame **Team-Schlüssel** liegt pro Benutzer verpackt in der Datenbank.
+- Wird ein Benutzer entfernt, erzeugt IT-Desk einen neuen Team-Schlüssel und verschlüsselt alles neu.
+
+### Rechte
+
+Es gibt drei Rollen:
+
+| Rolle | Darf |
+|-------|------|
+| Nur lesen | Sitzungen sehen und verbinden |
+| Bearbeiten | zusätzlich Sitzungen, Ordner und Bibliothek ändern |
+| Administrator | zusätzlich Benutzer und Rechte verwalten |
+
+Die Rechte werden **auf dem Server** durchgesetzt (PostgreSQL-Rollen und Row-Level-Security). Sie gelten auch bei direktem Datenbankzugriff.
+
+### Gleichzeitiges Arbeiten
+
+- Änderungen anderer Benutzer erscheinen sofort (LISTEN/NOTIFY).
+- Ändern zwei Benutzer gleichzeitig denselben Eintrag, gewinnt der erste. Der zweite bekommt einen Hinweis, und die Ansicht wird neu geladen.
+
+### Was auf dem Server angelegt wird
+
+| Objekt | Zweck |
+|--------|-------|
+| Schema `itdesk` | Tabellen `folders`, `entries`, `objects`, `users`, `vault`, `audit`, `schema_info`, `migrations` |
+| Gruppenrollen | `itd_<datenbank>_readonly`, `itd_<datenbank>_user`, `itd_<datenbank>_admin` (ohne Login) |
+| Funktionen | `itdesk.admin_*` zur Benutzerverwaltung. Admins brauchen dadurch kein `CREATEROLE`. |
+| Login-Rollen | eine pro IT-Desk-Benutzer, z. B. `anna.muster` |
+
+> Rollen gelten in PostgreSQL **serverweit**. Ein Login-Name kann deshalb nur in **einer** IT-Desk-Datenbank pro Server verwendet werden.
+
+---
+
+## 2. PostgreSQL installieren
+
+Unterstützt wird **PostgreSQL 14 oder neuer**, empfohlen ist die aktuelle Version (17).
+
+### Linux (Debian/Ubuntu)
+
+Das offizielle PGDG-Repository liefert aktuelle Versionen:
+
+```bash
+sudo apt install -y postgresql-common
+sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh
+sudo apt install -y postgresql-17
+sudo -u postgres psql -c "\password postgres"     # Passwort für das Einrichtungskonto setzen
+```
+
+### Linux (RHEL/Rocky/Alma)
+
+Repository laut <https://www.postgresql.org/download/linux/redhat/> einbinden, dann:
+
+```bash
+sudo dnf install -y postgresql17-server
+sudo /usr/pgsql-17/bin/postgresql-17-setup initdb
+sudo systemctl enable --now postgresql-17
+sudo -u postgres psql -c "\password postgres"
+```
+
+### Windows
+
+1. Installer von <https://www.postgresql.org/download/windows/> ausführen.
+2. Dabei ein Passwort für den Benutzer `postgres` vergeben.
+3. Der Dienst heißt danach `postgresql-x64-17`.
+4. Die Konfiguration liegt unter `C:\Program Files\PostgreSQL\17\data\`.
+
+### Docker (Produktion)
+
+```yaml
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_password
+    secrets: [pg_password]
+    ports: ["5432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./certs:/certs:ro            # für TLS, siehe Abschnitt 4
+    command: >
+      -c ssl=on -c ssl_cert_file=/certs/server.crt -c ssl_key_file=/certs/server.key
+      -c password_encryption=scram-sha-256
+secrets:
+  pg_password:
+    file: ./pg_password.txt
+volumes:
+  pgdata:
+```
+
+`server.key` muss im Container dem Benutzer `postgres` (UID 999) gehören und die Rechte `0600` haben, sonst startet PostgreSQL nicht:
+
+```bash
+sudo chown 999:999 certs/server.key && sudo chmod 600 certs/server.key
+```
+
+---
+
+## 3. Netzwerk, Anmeldung (pg_hba.conf) und Firewall
+
+### Auf Verbindungen lauschen
+
+In `postgresql.conf`:
+
+```ini
+listen_addresses = '*'                 # oder gezielt die Server-IP
+password_encryption = scram-sha-256    # Standard ab PostgreSQL 14
+```
+
+### Wer sich anmelden darf
+
+In `pg_hba.conf` nur das Firmennetz zulassen, nur mit TLS (`hostssl`) und SCRAM:
+
+```
+# TYPE    DATABASE  USER  ADDRESS          METHOD
+hostssl   itdesk    all   10.0.0.0/8       scram-sha-256
+hostssl   itdesk    all   192.168.0.0/16   scram-sha-256
+```
+
+- Nach Änderungen neu laden: `SELECT pg_reload_conf();` oder den Dienst neu starten.
+- Der Assistent hebt das allgemeine Verbindungsrecht auf (`REVOKE CONNECT … FROM PUBLIC`). Danach kommen nur IT-Desk-Benutzer und das Einrichtungskonto an die Datenbank.
+
+### Firewall
+
+TCP-Port **5432** nur aus den Netzen freigeben, in denen IT-Desk läuft.
+
+- Linux: `sudo ufw allow from 10.0.0.0/8 to any port 5432 proto tcp`
+- Windows:
+  ```powershell
+  New-NetFirewallRule -DisplayName "PostgreSQL" -Direction Inbound -Protocol TCP -LocalPort 5432 -RemoteAddress 10.0.0.0/8 -Action Allow
+  ```
+
+> Den Server **nicht direkt ins Internet** stellen. Für Außendienst VPN verwenden.
+
+---
+
+## 4. TLS (Verschlüsselung der Verbindung)
+
+Die Inhalte sind ohnehin Ende-zu-Ende verschlüsselt. TLS schützt zusätzlich:
+
+- die Anmeldung,
+- die Metadaten,
+- den Server vor untergeschobenen Gegenstellen.
+
+IT-Desk kennt drei Modi:
+
+| Modus in IT-Desk | Bedeutung |
+|------------------|-----------|
+| **Verschlüsselt, Zertifikat prüfen** (Standard) | Zertifikat muss gültig sein und zum Servernamen passen. |
+| Verschlüsselt, Zertifikat nicht prüfen | Für selbstsignierte Zertifikate im internen Netz. Schützt nicht vor Man-in-the-Middle. |
+| Unverschlüsselt | Nur für Tests auf `localhost`. |
+
+**Empfohlen:** ein Zertifikat der internen Firmen-CA für den DNS-Namen des Servers, z. B. `db01.firma.local`.
+
+- Die CA ist auf den Clients in der Regel schon vertrauenswürdig (Gruppenrichtlinie). Dann funktioniert der Standardmodus ohne Weiteres.
+- In `postgresql.conf`:
+  ```ini
+  ssl = on
+  ssl_cert_file = 'server.crt'   # inkl. Zwischenzertifikate
+  ssl_key_file  = 'server.key'   # Rechte 0600, Eigentümer postgres
+  ssl_min_protocol_version = 'TLSv1.2'
+  ```
+
+Selbstsigniertes Zertifikat für einen schnellen Test:
+
+```bash
+openssl req -new -x509 -days 825 -nodes -subj "/CN=db01.firma.local" \
+  -addext "subjectAltName=DNS:db01.firma.local" -keyout server.key -out server.crt
+chmod 600 server.key
+```
+
+Damit der Standardmodus („Zertifikat prüfen“) funktioniert, `server.crt` auf den Clients als vertrauenswürdige Stammzertifizierungsstelle importieren. Andernfalls den Modus „nicht prüfen“ wählen.
+
+---
+
+## 5. Einrichten mit dem Assistenten
+
+Die meisten neuen Server sind leer. Der Assistent richtet alles in einem Schritt ein.
+
+1. IT-Desk starten und **Datei → Server einrichten …** wählen. Alternativ im Verbinden-Dialog auf **Server einrichten …** klicken.
+2. **Server:** Name oder IP, Port (5432) und Datenbank (z. B. `itdesk`) eintragen. Existiert die Datenbank noch nicht, wird sie angelegt.
+3. **Einrichtungskonto:** `postgres` oder ein anderer Superuser.
+   - Alternativ geht der Eigentümer der Datenbank, wenn er `CREATEROLE` hat. Um die Datenbank neu anzulegen, braucht er zusätzlich `CREATEDB`.
+   - Das Passwort wird nur für die Einrichtung verwendet und **nicht gespeichert**.
+   - Mit **Verbindung prüfen** siehst du vorab Version, Rechte und Zustand der Datenbank.
+4. **IT-Desk-Administrator:** ein eigenes Konto, z. B. `admin.anna`, mit sicherem Passwort. Der Würfel-Knopf erzeugt eines.
+   - Erlaubte Zeichen: Kleinbuchstaben, Ziffern, `.`, `-` und `_`. Der Name beginnt mit einem Buchstaben.
+5. **Einrichten** klicken. IT-Desk meldet sich danach direkt als Administrator an und erzeugt dabei den Team-Schlüssel.
+
+Der Assistent darf erneut ausgeführt werden: Er spielt nur fehlende Schema-Stände ein, z. B. nach einem IT-Desk-Update. Bestehende Daten bleiben erhalten.
+
+---
+
+## 6. Alternative: SQL-Skript für den DBA
+
+Wenn ein Datenbank-Administrator das Schema selbst einspielen soll:
+
+1. Im Assistenten Server, Datenbank und Administrator ausfüllen.
+2. **SQL-Skript für DBA speichern …** wählen.
+   - Das Skript enthält nur den **SCRAM-Hash** des Administrator-Passworts, nicht das Passwort selbst.
+3. Der DBA spielt es ein:
+   ```bash
+   createdb -h db01 -U postgres -E UTF8 -T template0 itdesk     # falls die Datenbank noch fehlt
+   psql -h db01 -U postgres -f itdesk-setup-itdesk.sql
+   ```
+4. Danach in IT-Desk mit **Datei → Mit Server verbinden …** als Administrator anmelden. Dabei entsteht der Team-Schlüssel.
+
+---
+
+## 7. Benutzer, Rollen und Passwörter
+
+Benutzer werden unter **Extras → Benutzer & Rechte …** verwaltet. Das Menü sehen nur Administratoren.
+
+- **Anlegen:** Login, Anzeigename, Rolle und Startpasswort (wird vorgeschlagen).
+  - Das Startpasswort wird **einmal angezeigt**. Gib es auf sicherem Weg weiter.
+  - Bei der ersten Anmeldung muss der Benutzer ein eigenes Passwort festlegen.
+- **Rolle ändern:** wirkt sofort, auch in bereits offenen Sitzungen.
+  - Es bleibt immer mindestens ein Administrator.
+- **Passwort zurücksetzen** (z. B. vergessen):
+  - Der Benutzer bekommt ein neues Startpasswort und ein neues Schlüsselpaar.
+  - Sein altes Passwort ist danach wertlos.
+- **Entfernen:**
+  - Löscht das Datenbank-Konto.
+  - Erzeugt einen neuen Team-Schlüssel und verschlüsselt alle Einträge neu.
+  - Ein früher abgegriffener Schlüssel nützt damit für den aktuellen Datenbestand nichts mehr.
+- **Eigenes Passwort ändern:** **Extras → Passwort ändern …**.
+  - Ändert Datenbank-Login und Schutz des persönlichen Schlüssels gemeinsam.
+  - Passwörter gehen dabei nur als SCRAM-Hash an den Server, nie im Klartext.
+
+> **Kein Generalschlüssel:** Vergessen **alle** Administratoren ihr Passwort und gibt es keinen anderen Benutzer mehr, sind die Daten nicht wiederherstellbar. Lege deshalb mindestens **zwei Administratoren** an.
+
+---
+
+## 8. Sicherung und Wiederherstellung
+
+Regelmäßig sichern, z. B. täglich per Cron oder Aufgabenplanung:
+
+```bash
+pg_dump -h db01 -U postgres -Fc -f itdesk-$(date +%F).dump itdesk
+```
+
+Wiederherstellen in eine leere Datenbank:
+
+```bash
+createdb -h db01 -U postgres -E UTF8 -T template0 itdesk
+pg_restore -h db01 -U postgres -d itdesk itdesk-2026-12-01.dump
+```
+
+- Rollen sind serverweit und **nicht** im `pg_dump` einer einzelnen Datenbank enthalten.
+- Beim Umzug auf einen neuen Server deshalb zusätzlich `pg_dumpall --roles-only` sichern und zuerst einspielen.
+- Die Sicherungen enthalten nur verschlüsselte Inhalte. Trotzdem sicher aufbewahren: Ein Angreifer könnte offline Passwörter durchprobieren. Argon2id mit 64 MiB macht das teuer, aber nicht unmöglich.
+
+---
+
+## 9. Updates und Versionssperre
+
+- Neue IT-Desk-Versionen bringen bei Bedarf neue **Schema-Stände** mit (Tabelle `itdesk.migrations`).
+- Eingespielt werden sie mit **Datei → Server einrichten …** und dem Einrichtungskonto.
+- Verbinden sich normale Benutzer mit einer älteren Datenbank, weist IT-Desk darauf hin.
+
+Ältere Programmversionen werden ausgesperrt, sobald die Datenbank eine neuere verlangt:
+
+- Jeder Client meldet beim Verbinden seinen Schema-Stand.
+- Ist er zu alt, sieht er dank Row-Level-Security **keine** Daten und kann nichts beschädigen.
+- Die Meldung lautet dann „Bitte IT-Desk aktualisieren“.
+
+Mehr dazu in [UPDATES.md](UPDATES.md).
+
+---
+
+## 10. Testserver mit Docker (Entwicklung)
+
+Für Entwicklung und Tests liegt unter `tools/dev-postgres/` eine fertige Konfiguration. Sie ist **nicht für den Produktivbetrieb**: kein TLS, nur auf `127.0.0.1` erreichbar.
+
+1. Datei `tools/dev-postgres/.env` mit einer Zeile `POSTGRES_PASSWORD=<zufälliges Passwort>` anlegen. Die Datei ist in `.gitignore`.
+2. Container starten:
+   ```powershell
+   docker compose -f tools/dev-postgres/docker-compose.yml up -d
+   ```
+3. In IT-Desk **Datei → Server einrichten …** wählen:
+   - Server `localhost`, Port `55432`, Datenbank `itdesk`
+   - Verbindung „Unverschlüsselt“
+   - Einrichtungskonto `postgres` mit dem Passwort aus `.env`
+
+Integrationstests gegen diesen Server:
+
+```powershell
+$env:ITDESK_TEST_PG = "1"; dotnet test tests/ITDesk.Core.Tests --filter PgDataSourceTests
+```
+
+Jeder Test legt eine eigene Datenbank mit eigenen Rollen an und räumt sie danach wieder ab.
+
+Zurücksetzen (**alle Daten weg**):
+
+```powershell
+docker compose -f tools/dev-postgres/docker-compose.yml down -v
+```
+
+---
+
+## 11. Fehlerbehebung
+
+| Meldung | Ursache / Lösung |
+|---------|------------------|
+| „Der Datenbankserver … ist nicht erreichbar.“ | Name/Port falsch, Dienst aus, Firewall, `listen_addresses`. Test mit `Test-NetConnection db01 -Port 5432`. |
+| „Der Server lässt diese Anmeldung nicht zu (pg_hba.conf)“ | Kein passender `hostssl`-/`host`-Eintrag für Netz, Datenbank oder Benutzer, siehe Abschnitt 3. |
+| „Die verschlüsselte Verbindung … Zertifikat ist nicht vertrauenswürdig“ | CA auf dem Client importieren oder Modus „Zertifikat nicht prüfen“ wählen, siehe Abschnitt 4. |
+| „… unterstützt keine verschlüsselte Verbindung (TLS)“ | `ssl = on` fehlt. Nur für Tests: Modus „Unverschlüsselt“. |
+| „IT-Desk ist in der Datenbank … noch nicht eingerichtet“ | Assistent ausführen (Abschnitt 5). |
+| „Für das Konto … ist in IT-Desk noch kein Zugang eingerichtet“ | Das Datenbank-Konto existiert, wurde aber nicht über IT-Desk angelegt. Ein Administrator legt den Benutzer unter Benutzer & Rechte an. |
+| „Bitte nicht mit einem Superuser anmelden …“ | Für die tägliche Arbeit den IT-Desk-Administrator verwenden, nicht `postgres`. |
+| „Diese Datenbank erfordert eine neuere IT-Desk-Version“ | IT-Desk aktualisieren (Hilfe → Nach Updates suchen). |
+| „Die Datenbank hat einen älteren Schema-Stand“ | Assistent mit dem Einrichtungskonto erneut ausführen. |
+| „… wurde inzwischen von jemand anderem geändert“ | Normal bei gleichzeitigem Bearbeiten. Die Ansicht wird neu geladen; Änderung erneut vornehmen. |
+| „Auf dem Server gibt es bereits ein Konto …“ | Login-Namen sind serverweit. Anderen Namen wählen. |

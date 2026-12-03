@@ -1,0 +1,68 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ITDesk.App.ViewModels"
+             xmlns:c="using:ITDesk.App.Controls"
+             xmlns:t="using:ITDesk.Terminal"
+             x:Class="ITDesk.App.Views.TerminalSettingsDialogView"
+             x:DataType="vm:TerminalSettingsDialogViewModel"
+             Width="720">
+    <StackPanel>
+        <StackPanel Margin="0,0,0,14">
+            <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" />
+            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                       Text="Gilt für alle SSH-Terminals auf diesem Rechner. Die Einstellungen werden lokal gespeichert, nicht in der Datenquelle." />
+        </StackPanel>
+
+        <Border Classes="card">
+            <Grid ColumnDefinitions="130,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto">
+                <TextBlock Classes="rowLabel" Text="Schriftart" VerticalAlignment="Center" />
+                <ComboBox Grid.Column="1" ItemsSource="{Binding Fonts}" SelectedItem="{Binding SelectedFont}" HorizontalAlignment="Stretch" MaxDropDownHeight="320" Margin="0,0,0,8">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="x:String">
+                            <TextBlock Text="{Binding}" FontFamily="{Binding}" />
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+
+                <TextBlock Grid.Row="1" Classes="rowLabel" Text="Schriftgröße" VerticalAlignment="Center" />
+                <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto" Margin="0,0,0,8">
+                    <Slider Minimum="8" Maximum="32" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding FontSize}" />
+                    <TextBlock Grid.Column="1" Text="{Binding FontSize, StringFormat='{}{0:0} pt'}" Width="50" TextAlignment="Right" VerticalAlignment="Center" />
+                </Grid>
+
+                <TextBlock Grid.Row="2" Classes="rowLabel" Text="Farbschema" VerticalAlignment="Center" />
+                <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding Themes}" SelectedItem="{Binding SelectedTheme}" HorizontalAlignment="Stretch" Margin="0,0,0,8">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="t:TerminalThemes+Theme">
+                            <TextBlock Text="{Binding Name}" />
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+
+                <TextBlock Grid.Row="3" Classes="rowLabel" Text="Verlauf" VerticalAlignment="Center" />
+                <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" Spacing="8" Margin="0,0,0,8">
+                    <NumericUpDown Value="{Binding Scrollback}" Minimum="500" Maximum="100000" Increment="1000" FormatString="0" Width="150" />
+                    <TextBlock Classes="muted" Text="Zeilen" VerticalAlignment="Center" />
+                </StackPanel>
+
+                <TextBlock Grid.Row="4" Classes="rowLabel" Text="Hervorhebung" VerticalAlignment="Center" />
+                <CheckBox Grid.Row="4" Grid.Column="1" IsChecked="{Binding HighlightEnabled}"
+                          Content="Syntax-Hervorhebung anzeigen (Regelsets unter Extras → Syntax-Hervorhebung)" />
+
+                <TextBlock Grid.Row="5" Classes="rowLabel" Text="Auswahl" VerticalAlignment="Center" />
+                <CheckBox Grid.Row="5" Grid.Column="1" IsChecked="{Binding CopyOnSelect}" Content="Markierten Text automatisch kopieren" />
+            </Grid>
+        </Border>
+
+        <TextBlock Classes="formLabel" Text="Vorschau" />
+        <Border CornerRadius="6" ClipToBounds="True" Height="190" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1">
+            <c:TerminalView Connection="{Binding Preview}" Palette="{Binding PreviewPalette}" Highlighter="{Binding PreviewHighlighter}"
+                            TerminalFontFamily="{Binding PreviewFont}" TerminalFontSize="{Binding FontSize}" Focusable="False" />
+        </Border>
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,18,0,0">
+            <Button Content="Abbrechen" Command="{Binding CancelCommand}" CornerRadius="6" Padding="14,7" />
+            <Button Classes="primary" Content="{Binding ConfirmText}" Command="{Binding ConfirmCommand}" />
+        </StackPanel>
+    </StackPanel>
+</UserControl>

@@ -22,6 +22,10 @@ public static class Converters
     public static readonly IValueConverter FavoriteStroke =
         new FuncValueConverter<bool, IBrush?>(b => b ? Icons.FavoriteBrush : null);
 
+    /// <summary>Ordner im Baum halbfett.</summary>
+    public static readonly IValueConverter FolderWeight =
+        new FuncValueConverter<bool, FontWeight>(isFolder => isFolder ? FontWeight.SemiBold : FontWeight.Normal);
+
     public static readonly IValueConverter RevealIcon =
         new FuncValueConverter<bool, Geometry>(revealed => revealed ? Icons.EyeOff : Icons.Eye);
 }

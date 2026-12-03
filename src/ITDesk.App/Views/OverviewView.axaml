@@ -16,7 +16,8 @@
         <StackPanel IsVisible="{Binding SelectedFolder, Converter={x:Static ObjectConverters.IsNotNull}}" Margin="28,24" Spacing="18">
             <Grid ColumnDefinitions="Auto,*">
                 <Border Width="52" Height="52" CornerRadius="12" Background="{DynamicResource CardBrush}" Margin="0,0,16,0">
-                    <c:IconPath Data="{x:Static c:Icons.Folder}" Stroke="{x:Static c:Icons.FolderBrush}" Width="28" Height="28" />
+                    <c:IconPath Data="{Binding SelectedFolder.Icon}" Stroke="{Binding SelectedFolder.IconBrush}" Fill="{Binding SelectedFolder.IconFill}"
+                                Width="30" Height="30" StrokeThickness="1.6" />
                 </Border>
                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
                     <TextBlock Text="{Binding SelectedFolder.Name}" FontSize="22" FontWeight="SemiBold" />
@@ -24,8 +25,8 @@
                 </StackPanel>
             </Grid>
             <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Classes="primary" Command="{Binding NewEntryCommand}" CommandParameter="{x:Static core:ConnectionType.Rdp}">
-                    <StackPanel Orientation="Horizontal" Spacing="8"><c:IconPath Data="{x:Static c:Icons.Plus}" Width="16" Height="16" /><TextBlock Text="Sitzung hinzufügen" /></StackPanel>
+                <Button Classes="primary" Command="{Binding NewItemCommand}">
+                    <StackPanel Orientation="Horizontal" Spacing="8"><c:IconPath Data="{x:Static c:Icons.Plus}" Width="16" Height="16" /><TextBlock Text="Neuer Eintrag" /></StackPanel>
                 </Button>
                 <Button Command="{Binding NewFolderCommand}" CornerRadius="6" Padding="14,7">
                     <StackPanel Orientation="Horizontal" Spacing="8"><c:IconPath Data="{x:Static c:Icons.FolderPlus}" Width="16" Height="16" /><TextBlock Text="Unterordner" /></StackPanel>
@@ -41,8 +42,12 @@
             <!-- Kopf -->
             <Border DockPanel.Dock="Top" Padding="24,18" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1">
                 <Grid ColumnDefinitions="Auto,*,Auto">
-                    <Border Width="52" Height="52" CornerRadius="12" Background="{DynamicResource CardBrush}" Margin="0,0,16,0">
-                        <c:IconPath Data="{Binding SelectedEntry.Icon}" Stroke="{Binding SelectedEntry.IconBrush}" Width="28" Height="28" />
+                    <Border Width="52" Height="52" CornerRadius="12" Background="{Binding SelectedEntry.IconFill}" Margin="0,0,16,0">
+                        <Panel>
+                            <c:IconPath IsVisible="{Binding !SelectedEntry.HasImage}" Data="{Binding SelectedEntry.Icon}" Stroke="{Binding SelectedEntry.IconBrush}" Width="28" Height="28" StrokeThickness="1.6" />
+                            <Image IsVisible="{Binding SelectedEntry.HasImage}" Source="{Binding SelectedEntry.IconImage}" Width="28" Height="28"
+                                   RenderOptions.BitmapInterpolationMode="HighQuality" />
+                        </Panel>
                     </Border>
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
                         <StackPanel Orientation="Horizontal" Spacing="6">
@@ -52,7 +57,7 @@
                                             Fill="{Binding SelectedEntry.IsFavorite, Converter={x:Static c:Converters.FavoriteFill}}"
                                             Stroke="{Binding SelectedEntry.IsFavorite, Converter={x:Static c:Converters.FavoriteStroke}}" />
                             </Button>
-                            <Border CornerRadius="4" Padding="7,1" VerticalAlignment="Center" Background="{Binding SelectedEntry.IconBrush}">
+                            <Border CornerRadius="4" Padding="7,1" VerticalAlignment="Center" Background="{Binding SelectedEntry.TypeBrush}">
                                 <TextBlock Text="{Binding SelectedEntry.TypeName}" FontSize="11" FontWeight="SemiBold" Foreground="White" />
                             </Border>
                         </StackPanel>

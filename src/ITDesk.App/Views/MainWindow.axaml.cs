@@ -15,9 +15,15 @@ public partial class MainWindow : Window, IUiHost
 {
     private static readonly FilePickerFileType ItDeskFileType = new("IT-Desk-Datei") { Patterns = ["*.itdesk"] };
 
+    private string _typeAhead = "";
+    private DateTime _typeAheadAt;
+    private readonly DispatcherTimer _typeAheadTimer = new() { Interval = TimeSpan.FromMilliseconds(1400) };
+
     public MainWindow()
     {
         InitializeComponent();
+        NavTree.AddHandler(TextInputEvent, OnTreeTextInput, RoutingStrategies.Tunnel);
+        _typeAheadTimer.Tick += (_, _) => { _typeAheadTimer.Stop(); TypeAheadHint.IsVisible = false; };
     }
 
     private MainViewModel? Vm => DataContext as MainViewModel;
@@ -65,9 +71,64 @@ public partial class MainWindow : Window, IUiHost
             Vm.ConnectCommand.Execute(null);
     }
 
+    /// <summary>Lostippen im Baum: springt zum nächsten Ordner bzw. zur nächsten Sitzung, deren Name so beginnt.</summary>
+    private void OnTreeTextInput(object? sender, TextInputEventArgs e)
+    {
+        if (Vm is not { } vm || string.IsNullOrEmpty(e.Text) || char.IsControl(e.Text[0])) return;
+        if (_typeAhead.Length == 0 && e.Text == " ") return;
+
+        var now = DateTime.UtcNow;
+        var isNew = now - _typeAheadAt > ITDesk.Core.TypeAhead.ResetAfter;
+        _typeAhead = ITDesk.Core.TypeAhead.Append(_typeAhead, e.Text, _typeAheadAt, now);
+        _typeAheadAt = now;
+        e.Handled = true;
+
+        var all = new List<NodeViewModel>();
+        Flatten(vm.Nodes, all);
+        var current = vm.SelectedNode is { } sel ? all.IndexOf(sel) : -1;
+        var hit = ITDesk.Core.TypeAhead.FindNext(all.ConvertAll(n => n.Name), current, _typeAhead, advance: isNew);
+
+        TypeAheadText.Text = _typeAhead;
+        TypeAheadText.Foreground = hit < 0 ? Palette.Error : null;
+        TypeAheadHint.IsVisible = true;
+        _typeAheadTimer.Stop();
+        _typeAheadTimer.Start();
+        if (hit >= 0) RevealNode(all[hit]);
+    }
+
+    private static void Flatten(IEnumerable<NodeViewModel> nodes, List<NodeViewModel> into)
+    {
+        foreach (var n in nodes)
+        {
+            into.Add(n);
+            Flatten(n.Children, into);
+        }
+    }
+
+    /// <summary>Wählt einen Knoten aus, klappt seine Elternordner auf und scrollt ihn ins Bild.</summary>
+    private void RevealNode(NodeViewModel node)
+    {
+        for (var p = node.Parent; p is not null; p = p.Parent) p.IsExpanded = true;
+        Vm!.SelectedNode = node;
+        Dispatcher.UIThread.Post(() =>
+        {
+            var item = NavTree.GetVisualDescendants().OfType<TreeViewItem>().FirstOrDefault(t => ReferenceEquals(t.DataContext, node));
+            item?.BringIntoView();
+            item?.Focus();
+        }, DispatcherPriority.Background);
+    }
+
     private void OnTreeKeyDown(object? sender, KeyEventArgs e)
     {
         if (Vm is null) return;
+        if (e.Key == Key.Escape && TypeAheadHint.IsVisible)
+        {
+            _typeAhead = "";
+            TypeAheadHint.IsVisible = false;
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.Space && _typeAhead.Length > 0 && DateTime.UtcNow - _typeAheadAt <= ITDesk.Core.TypeAhead.ResetAfter) return;
         switch (e.Key)
         {
             case Key.Enter when Vm.SelectedEntry is not null:
@@ -105,6 +166,44 @@ public partial class MainWindow : Window, IUiHost
             ShowOverwritePrompt = true,
         });
         return file?.TryGetLocalPath();
+    }
+
+    public async Task<string?> PickDownloadTargetAsync(string suggestedName)
+    {
+        var start = await StorageProvider.TryGetWellKnownFolderAsync(WellKnownFolder.Downloads);
+        var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Datei speichern unter",
+            SuggestedFileName = suggestedName,
+            SuggestedStartLocation = start,
+            ShowOverwritePrompt = true,
+        });
+        return file?.TryGetLocalPath();
+    }
+
+    public async Task<IReadOnlyList<string>> PickFilesAsync(string title)
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = title,
+            AllowMultiple = true,
+            FileTypeFilter = [FilePickerFileTypes.All],
+        });
+        return [.. files.Select(f => f.TryGetLocalPath()).OfType<string>()];
+    }
+
+    public async Task<string?> PickAnyFileAsync(string title)
+    {
+        var start = await StorageProvider.TryGetFolderFromPathAsync(
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ssh"));
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = title,
+            AllowMultiple = false,
+            SuggestedStartLocation = start,
+            FileTypeFilter = [FilePickerFileTypes.All],
+        });
+        return files.Count > 0 ? files[0].TryGetLocalPath() : null;
     }
 
     public async Task SetClipboardTextAsync(string? text)

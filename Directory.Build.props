@@ -12,5 +12,8 @@
     <InterceptorsNamespaces>$(InterceptorsNamespaces);Dapper.AOT</InterceptorsNamespaces>
     <Company>IT-Desk</Company>
     <Product>IT-Desk</Product>
+    <!-- Programmversion (SemVer). Die Release-Pipeline setzt sie aus dem Git-Tag: -p:Version=1.2.3 -->
+    <Version>0.1.0</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
 </Project>

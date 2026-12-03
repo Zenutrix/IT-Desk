@@ -12,6 +12,18 @@ public interface IDataSource : IAsyncDisposable
     /// <summary>Pfad oder Verbindungsziel.</summary>
     string Location { get; }
 
+    /// <summary>Verbindungszustand (lokale Datei, mit Datenbank verbunden, offline …).</summary>
+    DataSourceState State { get; }
+
+    /// <summary>Lokale Änderungen, die noch nicht mit der Datenbank abgeglichen sind.</summary>
+    int PendingChanges { get; }
+
+    /// <summary>Wird ausgelöst, wenn sich <see cref="State"/> oder <see cref="PendingChanges"/> ändert (beliebiger Thread).</summary>
+    event Action? StateChanged;
+
+    /// <summary>Andere Benutzer haben Daten geändert; die Oberfläche sollte neu laden (beliebiger Thread). Lokale Dateien lösen es nie aus.</summary>
+    event Action? RemoteChanged;
+
     Task<IReadOnlyList<Folder>> GetFoldersAsync(CancellationToken ct = default);
     Task<IReadOnlyList<Entry>> GetEntriesAsync(CancellationToken ct = default);
 
@@ -21,15 +33,50 @@ public interface IDataSource : IAsyncDisposable
     /// <summary>Löscht einen Ordner samt Unterordnern und Einträgen (als Tombstone für den Sync).</summary>
     Task DeleteFolderAsync(Guid folderId, CancellationToken ct = default);
 
-    Task SaveEntryAsync(Entry entry, PasswordChange password, CancellationToken ct = default);
+    /// <param name="otp">Änderung am OTP-Geheimnis (otpauth-URI); Standard = unverändert.</param>
+    Task SaveEntryAsync(Entry entry, PasswordChange password, PasswordChange otp = default, CancellationToken ct = default);
     Task DeleteEntryAsync(Guid entryId, CancellationToken ct = default);
 
     /// <summary>Entschlüsselt das Passwort eines Eintrags erst bei Bedarf.</summary>
     Task<string?> GetPasswordAsync(Guid entryId, CancellationToken ct = default);
+
+    /// <summary>Entschlüsselt das OTP-Geheimnis (otpauth-URI) eines Eintrags erst bei Bedarf.</summary>
+    Task<string?> GetOtpAsync(Guid entryId, CancellationToken ct = default);
+
+    // ---- Gemeinsame Bibliothek (für alle Benutzer der Datenquelle) ----
+
+    Task<IReadOnlyList<SshKey>> GetSshKeysAsync(CancellationToken ct = default);
+
+    /// <param name="secret">Privater Schlüssel + Passphrase; null = unverändert (nur Name/Kommentar ändern).</param>
+    Task SaveSshKeyAsync(SshKey key, SshKeySecret? secret, CancellationToken ct = default);
+    Task DeleteSshKeyAsync(Guid keyId, CancellationToken ct = default);
+    Task<SshKeySecret?> GetSshKeySecretAsync(Guid keyId, CancellationToken ct = default);
+
+    Task<IReadOnlyList<HighlightSet>> GetHighlightSetsAsync(CancellationToken ct = default);
+    Task SaveHighlightSetAsync(HighlightSet set, CancellationToken ct = default);
+    Task DeleteHighlightSetAsync(Guid setId, CancellationToken ct = default);
+}
+
+public enum DataSourceState
+{
+    /// <summary>Lokale Datei – keine Datenbankverbindung nötig.</summary>
+    Local,
+    /// <summary>Mit der Datenbank verbunden.</summary>
+    Online,
+    /// <summary>Datenbank nicht erreichbar; es wird mit dem lokalen Cache gearbeitet.</summary>
+    Offline,
+    /// <summary>Verbindung wird aufgebaut.</summary>
+    Connecting,
 }
 
 /// <summary>Falsches Master-Passwort oder manipulierte Datei.</summary>
-public sealed class WrongPasswordException() : Exception("Das Master-Passwort ist falsch oder die Datei wurde verändert.");
+public sealed class WrongPasswordException(string message = "Das Master-Passwort ist falsch oder die Datei wurde verändert.") : Exception(message);
+
+/// <summary>Der Datensatz wurde inzwischen von jemand anderem geändert oder gelöscht (optimistische Sperre).</summary>
+public sealed class ConflictException(string message) : Exception(message);
+
+/// <summary>Server-Datenquelle: Verbindung, Anmeldung oder Berechtigung fehlgeschlagen (Meldung ist für Benutzer formuliert).</summary>
+public class DataSourceException(string message, Exception? inner = null) : Exception(message, inner);
 
 /// <summary>Datei ist keine gültige IT-Desk-Datei.</summary>
 public sealed class InvalidDataSourceException(string message) : Exception(message);

@@ -46,6 +46,52 @@ public sealed class ItDeskFileTests : IDisposable
     }
 
     [Fact]
+    public async Task Icon_and_color_roundtrip_and_invalid_keys_fall_back_to_default()
+    {
+        var folder = new Folder { Name = "Kunden", Icon = "building", Color = "amber" };
+        var entry = new Entry { Name = "FW", Type = ConnectionType.Web, Url = "https://192.0.2.1", Icon = "firewall", Color = "red" };
+        var odd = new Entry { Name = "X", Type = ConnectionType.Ssh, Host = "h", Icon = "../böse", Color = new string('a', 40) };
+
+        await using (var file = await ItDeskFile.CreateAsync(_path, Pw))
+        {
+            await file.SaveFolderAsync(folder);
+            await file.SaveEntryAsync(entry, PasswordChange.Keep);
+            await file.SaveEntryAsync(odd, PasswordChange.Keep);
+            Assert.Equal(DataSourceState.Local, file.State);
+            Assert.Equal(0, file.PendingChanges);
+        }
+
+        await using (var file = await ItDeskFile.OpenAsync(_path, Pw))
+        {
+            var f = Assert.Single(await file.GetFoldersAsync());
+            Assert.Equal(("building", "amber"), (f.Icon, f.Color));
+            var entries = (await file.GetEntriesAsync()).ToDictionary(e => e.Name);
+            Assert.Equal(("firewall", "red"), (entries["FW"].Icon, entries["FW"].Color));
+            Assert.Null(entries["X"].Icon);
+            Assert.Null(entries["X"].Color);
+        }
+    }
+
+    [Fact]
+    public async Task Icon_image_roundtrips_and_oversized_images_are_dropped()
+    {
+        var png = new byte[] { 0x89, 0x50, 0x4E, 0x47, 1, 2, 3 };
+        var ok = new Entry { Name = "Web", Type = ConnectionType.Web, Url = "https://192.0.2.1", IconImage = png };
+        var big = new Entry { Name = "Big", Type = ConnectionType.Web, Url = "https://192.0.2.2", IconImage = new byte[Entry.MaxIconImageBytes + 1] };
+        await using (var file = await ItDeskFile.CreateAsync(_path, Pw))
+        {
+            await file.SaveEntryAsync(ok, PasswordChange.Keep);
+            await file.SaveEntryAsync(big, PasswordChange.Keep);
+        }
+        await using (var file = await ItDeskFile.OpenAsync(_path, Pw))
+        {
+            var e = (await file.GetEntriesAsync()).ToDictionary(x => x.Name);
+            Assert.Equal(png, e["Web"].IconImage);
+            Assert.Null(e["Big"].IconImage);
+        }
+    }
+
+    [Fact]
     public async Task Wrong_password_is_rejected()
     {
         await (await ItDeskFile.CreateAsync(_path, Pw)).DisposeAsync();

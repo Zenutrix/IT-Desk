@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using ITDesk.Core;
 using ITDesk.Crypto;
+using ITDesk.Data.Common;
 using Microsoft.Data.Sqlite;
 
 namespace ITDesk.Data.Sqlite;
@@ -15,21 +16,44 @@ public sealed class ItDeskFile : IDataSource
 {
     public const string Extension = ".itdesk";
     private const int ApplicationId = 0x49544453; // "ITDS"
-    private const int SchemaVersion = 1;
+    /// <summary>
+    /// Version des Dateiformats. 1 = Ordner/Sitzungen; 2 = OTP-Spalte und gemeinsame Bibliothek (<c>objects</c>:
+    /// SSH-Schlüssel, Hervorhebungsregeln). Ältere Programmversionen lehnen neuere Dateien ab.
+    /// </summary>
+    public const int SchemaVersion = 2;
+
+    /// <summary>
+    /// Älteste Programmversion, die Dateien dieses Formats schreiben darf (Meta-Eintrag <c>min_app_version</c>).
+    /// Anheben, wenn eine Änderung von älteren Versionen nicht verstanden würde (Contract-Phase, docs/UPDATES.md).
+    /// </summary>
+    public const string MinAppVersion = "0.1.0";
+
+    /// <summary>Version des laufenden Programms; wird von der App beim Start gesetzt (null = keine Prüfung, z. B. Werkzeuge).</summary>
+    public static string? ClientVersion { get; set; }
+
+    private const string KindSshKey = RecordCodec.KindSshKey;
+    private const string KindHighlight = RecordCodec.KindHighlight;
 
     private readonly SqliteConnection _db;
     private readonly Vault _vault;
-    private readonly string _user = Environment.UserName;
+    private readonly RecordCodec _codec;
 
     private ItDeskFile(string path, SqliteConnection db, Vault vault)
     {
         Location = path;
         _db = db;
         _vault = vault;
+        _codec = new RecordCodec(vault, Environment.UserName);
     }
 
     public string DisplayName => Path.GetFileNameWithoutExtension(Location);
     public string Location { get; }
+    public DataSourceState State => DataSourceState.Local;
+    public int PendingChanges => 0;
+
+    // Eine lokale Datei ändert ihren Zustand nie.
+    public event Action? StateChanged { add { } remove { } }
+    public event Action? RemoteChanged { add { } remove { } }
 
     /// <summary>Legt eine neue, leere Datei an.</summary>
     public static Task<ItDeskFile> CreateAsync(string path, string masterPassword, CancellationToken ct = default) =>
@@ -57,10 +81,11 @@ public sealed class ItDeskFile : IDataSource
                     updated_at TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, data BLOB NOT NULL);
                 CREATE TABLE entries(
                     id TEXT PRIMARY KEY, folder_id TEXT, version INTEGER NOT NULL,
-                    updated_at TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, data BLOB NOT NULL, secret BLOB);
+                    updated_at TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, data BLOB NOT NULL, secret BLOB, otp BLOB);
                 CREATE INDEX ix_folders_parent ON folders(parent_id);
                 CREATE INDEX ix_entries_folder ON entries(folder_id);
                 """);
+            Exec(db, ObjectsTableSql);
             SetMeta(db, "format", "itdesk/1"u8.ToArray());
             SetMeta(db, "file_id", Guid.CreateVersion7().ToByteArray());
             SetMeta(db, "kdf", System.Text.Encoding.UTF8.GetBytes(header.Kdf));
@@ -68,6 +93,7 @@ public sealed class ItDeskFile : IDataSource
             SetMeta(db, "kdf_mem_kib", BitConverter.GetBytes(header.MemoryKiB));
             SetMeta(db, "kdf_passes", BitConverter.GetBytes(header.Passes));
             SetMeta(db, "vault_key", header.WrappedKey);
+            SetMeta(db, "min_app_version", System.Text.Encoding.UTF8.GetBytes(MinAppVersion));
             tx.Commit();
             return new ItDeskFile(path, db, vault);
         }
@@ -93,6 +119,7 @@ public sealed class ItDeskFile : IDataSource
                 throw new InvalidDataSourceException("Die Datei ist keine IT-Desk-Datei.");
             if (Scalar<long>(db, "PRAGMA user_version") > SchemaVersion)
                 throw new InvalidDataSourceException("Die Datei wurde mit einer neueren IT-Desk-Version erstellt.");
+            CheckMinAppVersion(db);
 
             var header = new VaultHeader
             {
@@ -103,6 +130,16 @@ public sealed class ItDeskFile : IDataSource
                 WrappedKey = GetMeta(db, "vault_key"),
             };
             var vault = Vault.Unlock(masterPassword, header);
+            try
+            {
+                // Erst nach erfolgreichem Entsperren migrieren – ein falsches Passwort verändert die Datei nie.
+                Migrate(db, path);
+            }
+            catch
+            {
+                vault.Dispose();
+                throw;
+            }
             return new ItDeskFile(path, db, vault);
         }
         catch (SqliteException ex)
@@ -125,19 +162,8 @@ public sealed class ItDeskFile : IDataSource
         using var r = cmd.ExecuteReader();
         while (r.Read())
         {
-            var id = Guid.Parse(r.GetString(0));
-            var p = Deserialize(_vault.Decrypt((byte[])r[4], FolderPurpose(id)), PayloadJsonContext.Default.FolderPayload);
-            list.Add(new Folder
-            {
-                Id = id,
-                ParentId = r.IsDBNull(1) ? null : Guid.Parse(r.GetString(1)),
-                Version = r.GetInt64(2),
-                UpdatedAt = ParseTime(r.GetString(3)),
-                Name = p.Name,
-                CreatedAt = p.CreatedAt,
-                CreatedBy = p.CreatedBy,
-                UpdatedBy = p.UpdatedBy,
-            });
+            list.Add(_codec.DecodeFolder(Guid.Parse(r.GetString(0)), r.IsDBNull(1) ? null : Guid.Parse(r.GetString(1)),
+                r.GetInt64(2), ParseTime(r.GetString(3)), (byte[])r[4]));
         }
         return Task.FromResult<IReadOnlyList<Folder>>(list);
     }
@@ -146,33 +172,12 @@ public sealed class ItDeskFile : IDataSource
     {
         var list = new List<Entry>();
         using var cmd = _db.CreateCommand();
-        cmd.CommandText = "SELECT id, folder_id, version, updated_at, data, secret IS NOT NULL FROM entries WHERE deleted = 0";
+        cmd.CommandText = "SELECT id, folder_id, version, updated_at, data, secret IS NOT NULL, otp IS NOT NULL FROM entries WHERE deleted = 0";
         using var r = cmd.ExecuteReader();
         while (r.Read())
         {
-            var id = Guid.Parse(r.GetString(0));
-            var p = Deserialize(_vault.Decrypt((byte[])r[4], EntryPurpose(id)), PayloadJsonContext.Default.EntryPayload);
-            list.Add(new Entry
-            {
-                Id = id,
-                FolderId = r.IsDBNull(1) ? null : Guid.Parse(r.GetString(1)),
-                Version = r.GetInt64(2),
-                UpdatedAt = ParseTime(r.GetString(3)),
-                HasPassword = r.GetBoolean(5),
-                Name = p.Name,
-                Type = p.Type,
-                Host = p.Host,
-                Port = p.Port,
-                Username = p.Username,
-                Domain = p.Domain,
-                Url = p.Url,
-                Description = p.Description,
-                Notes = p.Notes,
-                IsFavorite = p.IsFavorite,
-                CreatedAt = p.CreatedAt,
-                CreatedBy = p.CreatedBy,
-                UpdatedBy = p.UpdatedBy,
-            });
+            list.Add(_codec.DecodeEntry(Guid.Parse(r.GetString(0)), r.IsDBNull(1) ? null : Guid.Parse(r.GetString(1)),
+                r.GetInt64(2), ParseTime(r.GetString(3)), (byte[])r[4], r.GetBoolean(5), r.GetBoolean(6)));
         }
         return Task.FromResult<IReadOnlyList<Entry>>(list);
     }
@@ -182,14 +187,8 @@ public sealed class ItDeskFile : IDataSource
         if (string.IsNullOrWhiteSpace(folder.Name)) throw new ArgumentException("Der Ordner braucht einen Namen.");
         if (folder.ParentId == folder.Id) throw new ArgumentException("Ein Ordner kann nicht in sich selbst liegen.");
 
-        Touch(folder);
-        var data = Serialize(new FolderPayload
-        {
-            Name = folder.Name.Trim(),
-            CreatedAt = folder.CreatedAt,
-            CreatedBy = folder.CreatedBy,
-            UpdatedBy = folder.UpdatedBy,
-        }, PayloadJsonContext.Default.FolderPayload, FolderPurpose(folder.Id));
+        _codec.Touch(folder);
+        var data = _codec.EncodeFolder(folder);
 
         using var cmd = _db.CreateCommand();
         cmd.CommandText = """
@@ -228,27 +227,13 @@ public sealed class ItDeskFile : IDataSource
         return Task.CompletedTask;
     }
 
-    public Task SaveEntryAsync(Entry entry, PasswordChange password, CancellationToken ct = default)
+    public Task SaveEntryAsync(Entry entry, PasswordChange password, PasswordChange otp = default, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(entry.Name)) throw new ArgumentException("Die Sitzung braucht einen Namen.");
+        if (entry.JumpHostId == entry.Id) throw new ArgumentException("Eine Sitzung kann nicht ihr eigener Jump-Host sein.");
 
-        Touch(entry);
-        var data = Serialize(new EntryPayload
-        {
-            Name = entry.Name.Trim(),
-            Type = entry.Type,
-            Host = Clean(entry.Host),
-            Port = entry.Port,
-            Username = Clean(entry.Username),
-            Domain = Clean(entry.Domain),
-            Url = Clean(entry.Url),
-            Description = Clean(entry.Description),
-            Notes = string.IsNullOrWhiteSpace(entry.Notes) ? null : entry.Notes,
-            IsFavorite = entry.IsFavorite,
-            CreatedAt = entry.CreatedAt,
-            CreatedBy = entry.CreatedBy,
-            UpdatedBy = entry.UpdatedBy,
-        }, PayloadJsonContext.Default.EntryPayload, EntryPurpose(entry.Id));
+        _codec.Touch(entry);
+        var data = _codec.EncodeEntry(entry);
 
         using var cmd = _db.CreateCommand();
         var secretSql = password.Kind switch
@@ -257,23 +242,217 @@ public sealed class ItDeskFile : IDataSource
             PasswordChangeKind.Clear => ", secret = NULL",
             _ => "",
         };
+        var otpSql = otp.Kind switch
+        {
+            PasswordChangeKind.Set => ", otp = $otp",
+            PasswordChangeKind.Clear => ", otp = NULL",
+            _ => "",
+        };
         cmd.CommandText = $"""
-            INSERT INTO entries(id, folder_id, version, updated_at, data, secret) VALUES ($id, $folder, $ver, $ts, $data, $secret)
-            ON CONFLICT(id) DO UPDATE SET folder_id = $folder, version = $ver, updated_at = $ts, data = $data, deleted = 0{secretSql}
+            INSERT INTO entries(id, folder_id, version, updated_at, data, secret, otp) VALUES ($id, $folder, $ver, $ts, $data, $secret, $otp)
+            ON CONFLICT(id) DO UPDATE SET folder_id = $folder, version = $ver, updated_at = $ts, data = $data, deleted = 0{secretSql}{otpSql}
             """;
         cmd.Parameters.AddWithValue("$id", entry.Id.ToString());
         cmd.Parameters.AddWithValue("$folder", (object?)entry.FolderId?.ToString() ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$ver", entry.Version);
         cmd.Parameters.AddWithValue("$ts", FormatTime(entry.UpdatedAt));
         cmd.Parameters.AddWithValue("$data", data);
-        cmd.Parameters.AddWithValue("$secret", password.Kind == PasswordChangeKind.Set && !string.IsNullOrEmpty(password.Value)
-            ? _vault.EncryptString(password.Value, SecretPurpose(entry.Id))
-            : DBNull.Value);
+        cmd.Parameters.AddWithValue("$secret", password.Kind == PasswordChangeKind.Set
+            ? (object?)_codec.EncodeSecret(entry.Id, password.Value) ?? DBNull.Value : DBNull.Value);
+        cmd.Parameters.AddWithValue("$otp", otp.Kind == PasswordChangeKind.Set
+            ? (object?)_codec.EncodeOtp(entry.Id, otp.Value) ?? DBNull.Value : DBNull.Value);
         cmd.ExecuteNonQuery();
-
-        if (password.Kind == PasswordChangeKind.Set) entry.HasPassword = !string.IsNullOrEmpty(password.Value);
-        else if (password.Kind == PasswordChangeKind.Clear) entry.HasPassword = false;
+        RecordCodec.ApplySecretFlags(entry, password, otp);
         return Task.CompletedTask;
+    }
+
+    public Task<string?> GetOtpAsync(Guid entryId, CancellationToken ct = default)
+    {
+        using var cmd = _db.CreateCommand();
+        cmd.CommandText = "SELECT otp FROM entries WHERE id = $id AND deleted = 0";
+        cmd.Parameters.AddWithValue("$id", entryId.ToString());
+        return Task.FromResult(cmd.ExecuteScalar() is byte[] blob ? _codec.DecodeOtp(entryId, blob) : null);
+    }
+
+    // ---- Gemeinsame Bibliothek: SSH-Schlüssel ------------------------------------------
+
+    public Task<IReadOnlyList<SshKey>> GetSshKeysAsync(CancellationToken ct = default)
+    {
+        var list = ReadObjects(KindSshKey).Select(o => _codec.DecodeSshKey(o.Id, o.Version, o.Updated, o.Data, o.HasSecret)).ToList();
+        return Task.FromResult<IReadOnlyList<SshKey>>(list);
+    }
+
+    public Task SaveSshKeyAsync(SshKey key, SshKeySecret? secret, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(key.Name)) throw new ArgumentException("Der Schlüssel braucht einen Namen.");
+        if (secret is null && !ObjectExists(KindSshKey, key.Id)) throw new ArgumentException("Für einen neuen Schlüssel fehlt der private Schlüssel.");
+        if (secret is not null) key.HasPassphrase = !string.IsNullOrEmpty(secret.Passphrase);
+
+        _codec.Touch(key);
+        var data = _codec.EncodeSshKey(key);
+        var secretBlob = secret is null ? null : _codec.EncodeSshKeySecret(key.Id, secret);
+        WriteObject(KindSshKey, key, data, secretBlob, updateSecret: secret is not null);
+        return Task.CompletedTask;
+    }
+
+    public Task DeleteSshKeyAsync(Guid keyId, CancellationToken ct = default)
+    {
+        DeleteObject(KindSshKey, keyId);
+        return Task.CompletedTask;
+    }
+
+    public Task<SshKeySecret?> GetSshKeySecretAsync(Guid keyId, CancellationToken ct = default)
+    {
+        using var cmd = _db.CreateCommand();
+        cmd.CommandText = "SELECT secret FROM objects WHERE id = $id AND kind = $kind AND deleted = 0";
+        cmd.Parameters.AddWithValue("$id", keyId.ToString());
+        cmd.Parameters.AddWithValue("$kind", KindSshKey);
+        if (cmd.ExecuteScalar() is not byte[] blob) return Task.FromResult<SshKeySecret?>(null);
+        return Task.FromResult<SshKeySecret?>(_codec.DecodeSshKeySecret(keyId, blob));
+    }
+
+    // ---- Gemeinsame Bibliothek: Hervorhebungsregeln ------------------------------------
+
+    public Task<IReadOnlyList<HighlightSet>> GetHighlightSetsAsync(CancellationToken ct = default)
+    {
+        var list = ReadObjects(KindHighlight).Select(o => _codec.DecodeHighlightSet(o.Id, o.Version, o.Updated, o.Data)).ToList();
+        return Task.FromResult<IReadOnlyList<HighlightSet>>(list);
+    }
+
+    public Task SaveHighlightSetAsync(HighlightSet set, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(set.Name)) throw new ArgumentException("Das Regelset braucht einen Namen.");
+        if (set.IsPersonal) throw new ArgumentException("Persönliche Regelsets werden lokal gespeichert, nicht in der Datenquelle.");
+
+        // Nur ein Standard: bei den anderen Sets das Kennzeichen entfernen.
+        var others = set.IsDefault ? GetHighlightSetsAsync(ct).Result.Where(s => s.IsDefault && s.Id != set.Id).ToList() : [];
+        using var tx = _db.BeginTransaction();
+        foreach (var other in others)
+        {
+            other.IsDefault = false;
+            WriteHighlight(other, tx);
+        }
+        WriteHighlight(set, tx);
+        tx.Commit();
+        return Task.CompletedTask;
+    }
+
+    private void WriteHighlight(HighlightSet set, SqliteTransaction tx)
+    {
+        _codec.Touch(set);
+        WriteObject(KindHighlight, set, _codec.EncodeHighlightSet(set), null, updateSecret: false, tx);
+    }
+
+    public Task DeleteHighlightSetAsync(Guid setId, CancellationToken ct = default)
+    {
+        DeleteObject(KindHighlight, setId);
+        return Task.CompletedTask;
+    }
+
+
+
+
+    // ---- Objekte (generische Tabelle) --------------------------------------------------
+
+    private const string ObjectsTableSql = """
+        CREATE TABLE IF NOT EXISTS objects(
+            id TEXT PRIMARY KEY, kind TEXT NOT NULL, version INTEGER NOT NULL,
+            updated_at TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, data BLOB NOT NULL, secret BLOB);
+        CREATE INDEX IF NOT EXISTS ix_objects_kind ON objects(kind);
+        """;
+
+    private List<(Guid Id, long Version, DateTimeOffset Updated, byte[] Data, bool HasSecret)> ReadObjects(string kind)
+    {
+        var list = new List<(Guid, long, DateTimeOffset, byte[], bool)>();
+        using var cmd = _db.CreateCommand();
+        cmd.CommandText = "SELECT id, version, updated_at, data, secret IS NOT NULL FROM objects WHERE kind = $kind AND deleted = 0";
+        cmd.Parameters.AddWithValue("$kind", kind);
+        using var r = cmd.ExecuteReader();
+        while (r.Read()) list.Add((Guid.Parse(r.GetString(0)), r.GetInt64(1), ParseTime(r.GetString(2)), (byte[])r[3], r.GetBoolean(4)));
+        return list;
+    }
+
+    private bool ObjectExists(string kind, Guid id)
+    {
+        using var cmd = _db.CreateCommand();
+        cmd.CommandText = "SELECT 1 FROM objects WHERE id = $id AND kind = $kind AND deleted = 0";
+        cmd.Parameters.AddWithValue("$id", id.ToString());
+        cmd.Parameters.AddWithValue("$kind", kind);
+        return cmd.ExecuteScalar() is not null;
+    }
+
+    private void WriteObject(string kind, ItemBase item, byte[] data, byte[]? secret, bool updateSecret, SqliteTransaction? tx = null)
+    {
+        using var cmd = _db.CreateCommand();
+        if (tx is not null) cmd.Transaction = tx;
+        cmd.CommandText = $"""
+            INSERT INTO objects(id, kind, version, updated_at, data, secret) VALUES ($id, $kind, $ver, $ts, $data, $secret)
+            ON CONFLICT(id) DO UPDATE SET version = $ver, updated_at = $ts, data = $data, deleted = 0{(updateSecret ? ", secret = $secret" : "")}
+            WHERE objects.kind = $kind
+            """;
+        cmd.Parameters.AddWithValue("$id", item.Id.ToString());
+        cmd.Parameters.AddWithValue("$kind", kind);
+        cmd.Parameters.AddWithValue("$ver", item.Version);
+        cmd.Parameters.AddWithValue("$ts", FormatTime(item.UpdatedAt));
+        cmd.Parameters.AddWithValue("$data", data);
+        cmd.Parameters.AddWithValue("$secret", (object?)secret ?? DBNull.Value);
+        cmd.ExecuteNonQuery();
+    }
+
+    private void DeleteObject(string kind, Guid id)
+    {
+        using var cmd = _db.CreateCommand();
+        cmd.CommandText = "UPDATE objects SET deleted = 1, version = version + 1, updated_at = $ts, secret = NULL WHERE id = $id AND kind = $kind";
+        cmd.Parameters.AddWithValue("$id", id.ToString());
+        cmd.Parameters.AddWithValue("$kind", kind);
+        cmd.Parameters.AddWithValue("$ts", FormatTime(DateTimeOffset.UtcNow));
+        cmd.ExecuteNonQuery();
+    }
+
+    // ---- Migration ---------------------------------------------------------------------
+
+    /// <summary>Pfad der Sicherung, die vor einer Formatumstellung angelegt wird.</summary>
+    public static string BackupPath(string path, long fromVersion) => $"{path}.v{fromVersion}.bak";
+
+    /// <summary>
+    /// Hebt ältere Dateien auf <see cref="SchemaVersion"/> an. Vorher wird eine vollständige Kopie angelegt
+    /// (<c>datei.itdesk.v1.bak</c>); die Umstellung selbst läuft in einer Transaktion.
+    /// </summary>
+    private static void Migrate(SqliteConnection db, string path)
+    {
+        var version = Scalar<long>(db, "PRAGMA user_version");
+        if (version >= SchemaVersion) return;
+
+        var backup = BackupPath(path, version);
+        if (!File.Exists(backup))
+        {
+            using var b = db.CreateCommand();
+            b.CommandText = "VACUUM INTO $path";
+            b.Parameters.AddWithValue("$path", backup);
+            b.ExecuteNonQuery();
+        }
+
+        using var tx = db.BeginTransaction();
+        if (version < 2)
+        {
+            Exec(db, "ALTER TABLE entries ADD COLUMN otp BLOB;", tx);
+            Exec(db, ObjectsTableSql, tx);
+        }
+        Exec(db, $"PRAGMA user_version = {SchemaVersion};", tx);
+        Exec(db, "INSERT OR REPLACE INTO meta(key, value) VALUES ('min_app_version', CAST('" + MinAppVersion + "' AS BLOB));", tx);
+        tx.Commit();
+    }
+
+    /// <summary>Ältere Programmversionen dürfen eine bereits angehobene Datei nicht mehr öffnen (und damit nicht beschädigen).</summary>
+    private static void CheckMinAppVersion(SqliteConnection db)
+    {
+        if (ClientVersion is null || !ITDesk.Core.Updates.AppVersion.TryParse(ClientVersion, out var client)) return;
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT value FROM meta WHERE key = 'min_app_version'";
+        if (cmd.ExecuteScalar() is not byte[] raw) return;
+        var text = System.Text.Encoding.UTF8.GetString(raw);
+        if (ITDesk.Core.Updates.AppVersion.TryParse(text, out var min) && client < min)
+            throw new InvalidDataSourceException($"Diese Datei erfordert IT-Desk {min} oder neuer (installiert: {client}). Bitte IT-Desk aktualisieren (Hilfe → Nach Updates suchen).");
     }
 
     public Task DeleteEntryAsync(Guid entryId, CancellationToken ct = default)
@@ -291,7 +470,7 @@ public sealed class ItDeskFile : IDataSource
         using var cmd = _db.CreateCommand();
         cmd.CommandText = "SELECT secret FROM entries WHERE id = $id AND deleted = 0";
         cmd.Parameters.AddWithValue("$id", entryId.ToString());
-        return Task.FromResult(cmd.ExecuteScalar() is byte[] blob ? _vault.DecryptString(blob, SecretPurpose(entryId)) : null);
+        return Task.FromResult(cmd.ExecuteScalar() is byte[] blob ? _codec.DecodeSecret(entryId, blob) : null);
     }
 
     public ValueTask DisposeAsync()
@@ -303,37 +482,12 @@ public sealed class ItDeskFile : IDataSource
 
     // ---- Hilfsfunktionen -------------------------------------------------------------
 
-    private static string FolderPurpose(Guid id) => $"folder:{id}";
-    private static string EntryPurpose(Guid id) => $"entry:{id}";
-    private static string SecretPurpose(Guid id) => $"secret:{id}";
 
-    private void Touch(ItemBase item)
-    {
-        var now = DateTimeOffset.UtcNow;
-        if (item.Version == 0)
-        {
-            item.CreatedAt = now;
-            item.CreatedBy ??= _user;
-        }
-        item.Version++;
-        item.UpdatedAt = now;
-        item.UpdatedBy = _user;
-    }
 
-    private byte[] Serialize<T>(T value, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> info, string purpose)
-    {
-        var json = JsonSerializer.SerializeToUtf8Bytes(value, info);
-        try { return _vault.Encrypt(json, purpose); }
-        finally { Array.Clear(json); }
-    }
 
-    private static T Deserialize<T>(byte[] json, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> info)
-    {
-        try { return JsonSerializer.Deserialize(json, info) ?? throw new InvalidDataSourceException("Leerer Datensatz."); }
-        finally { Array.Clear(json); }
-    }
 
-    private static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+
 
     private static string FormatTime(DateTimeOffset t) => t.UtcDateTime.ToString("O", CultureInfo.InvariantCulture);
 
@@ -362,9 +516,10 @@ public sealed class ItDeskFile : IDataSource
         }
     }
 
-    private static void Exec(SqliteConnection db, string sql)
+    private static void Exec(SqliteConnection db, string sql, SqliteTransaction? tx = null)
     {
         using var cmd = db.CreateCommand();
+        if (tx is not null) cmd.Transaction = tx;
         cmd.CommandText = sql;
         cmd.ExecuteNonQuery();
     }

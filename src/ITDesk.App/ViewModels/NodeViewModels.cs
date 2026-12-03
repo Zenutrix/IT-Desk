@@ -16,6 +16,18 @@ public abstract partial class NodeViewModel : ViewModelBase
     public abstract string Name { get; }
     public abstract Geometry Icon { get; }
     public abstract IBrush IconBrush { get; }
+
+    /// <summary>Füllung des Symbols (nur Standard-Ordner) bzw. Hintergrund der Symbolkachel (Sitzungen).</summary>
+    public abstract IBrush? IconFill { get; }
+    public abstract bool IsFolder { get; }
+    public bool IsEntry => !IsFolder;
+    /// <summary>Eigenes Bild (Favicon) statt Symbol.</summary>
+    public virtual Avalonia.Media.Imaging.Bitmap? IconImage => null;
+    public bool HasImage => IconImage is not null;
+    public bool ShowEntryGlyph => IsEntry && !HasImage;
+    public virtual bool HasCount => false;
+    public virtual string CountText => "";
+    public virtual bool ShowStar => false;
     public FolderNodeViewModel? Parent { get; }
     public ObservableCollection<NodeViewModel> Children { get; } = [];
 
@@ -25,7 +37,11 @@ public abstract partial class NodeViewModel : ViewModelBase
     /// <summary>Wird aufgerufen, wenn der Benutzer einen Ordner auf-/zuklappt (Zustand bleibt beim Neuaufbau erhalten).</summary>
     public Action<Guid, bool>? ExpandedChanged { get; init; }
 
-    partial void OnIsExpandedChanged(bool value) => ExpandedChanged?.Invoke(Id, value);
+    partial void OnIsExpandedChanged(bool value)
+    {
+        ExpandedChanged?.Invoke(Id, value);
+        OnPropertyChanged(nameof(Icon));
+    }
 
     /// <summary>Ordnerpfad, z. B. „Kunden\Beispiel GmbH“.</summary>
     public string ParentPath => Parent is null ? "" : (Parent.ParentPath.Length == 0 ? Parent.Name : $"{Parent.ParentPath}\\{Parent.Name}");
@@ -36,8 +52,16 @@ public sealed class FolderNodeViewModel(Folder folder, FolderNodeViewModel? pare
     public Folder Folder { get; } = folder;
     public override Guid Id => Folder.Id;
     public override string Name => Folder.Name;
-    public override Geometry Icon => Icons.Folder;
-    public override IBrush IconBrush => Icons.FolderBrush;
+    private readonly Geometry? _custom = IconCatalog.FindIcon(folder.Icon);
+
+    public override Geometry Icon => _custom ?? (IsExpanded && Children.Count > 0 ? Icons.FolderOpen : Icons.FolderClosed);
+    public override IBrush IconBrush => IconCatalog.ColorFor(Folder).Brush;
+    public override IBrush? IconFill => _custom is null ? IconCatalog.ColorFor(Folder).Tint : null;
+    public override bool IsFolder => true;
+
+    /// <summary>Anzahl Sitzungen (inkl. Unterordner) als kleine Zahl neben dem Namen.</summary>
+    public override string CountText => TotalEntries > 0 ? TotalEntries.ToString(CultureInfo.InvariantCulture) : "";
+    public override bool HasCount => TotalEntries > 0;
 
     public int TotalEntries { get; set; }
     public int TotalFolders { get; set; }
@@ -51,10 +75,14 @@ public sealed class EntryNodeViewModel(Entry entry, FolderNodeViewModel? parent)
     public Entry Entry { get; } = entry;
     public override Guid Id => Entry.Id;
     public override string Name => Entry.Name;
-    public override Geometry Icon => Icons.ForType(Entry.Type);
-    public override IBrush IconBrush => Icons.BrushForType(Entry.Type);
+    public override Geometry Icon => IconCatalog.FindIcon(Entry.Icon) ?? Icons.ForType(Entry.Type);
+    public override IBrush IconBrush => IconCatalog.ColorFor(Entry).Brush;
+    public override IBrush? IconFill => IconCatalog.ColorFor(Entry).Tint;
+    public override bool IsFolder => false;
+    public override Avalonia.Media.Imaging.Bitmap? IconImage => FaviconImage.Get(Entry.IconImage);
 
     public string TypeName => ConnectionTypeInfo.DisplayName(Entry.Type);
+    public IBrush TypeBrush => Icons.BrushForType(Entry.Type);
     public bool IsWeb => Entry.Type == ConnectionType.Web;
     public bool HasHost => !IsWeb && !string.IsNullOrEmpty(Entry.Host);
     public bool HasPort => !IsWeb && Entry.Port is not null;
@@ -65,6 +93,7 @@ public sealed class EntryNodeViewModel(Entry entry, FolderNodeViewModel? parent)
     public bool HasDescription => !string.IsNullOrEmpty(Entry.Description);
     public bool HasNotes => !string.IsNullOrEmpty(Entry.Notes);
     public bool IsFavorite => Entry.IsFavorite;
+    public override bool ShowStar => Entry.IsFavorite;
 
     public string? Host => Entry.Host;
     public string? PortText => Entry.Port?.ToString(CultureInfo.InvariantCulture);
@@ -112,6 +141,11 @@ public sealed record FolderOption(Guid? Id, string Path, int Depth)
 
 public sealed record RecentFileViewModel(string Path)
 {
-    public string Name => System.IO.Path.GetFileNameWithoutExtension(Path);
-    public string Directory => System.IO.Path.GetDirectoryName(Path) ?? "";
+    private readonly ITDesk.Data.PostgreSql.ServerProfile? _server =
+        ITDesk.Data.PostgreSql.ServerProfile.TryParse(Path, out var p) ? p : null;
+
+    public bool IsServer => _server is not null;
+    public string Name => _server?.DisplayName ?? System.IO.Path.GetFileNameWithoutExtension(Path);
+    public string Directory => _server is { } s ? $"PostgreSQL · {s.Username}@{s.Host}:{s.Port}" : System.IO.Path.GetDirectoryName(Path) ?? "";
+    public Avalonia.Media.Geometry Icon => IsServer ? Controls.Icons.Database : Controls.Icons.File;
 }

@@ -1,7 +1,16 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
     <ProjectReference Include="..\ITDesk.Core\ITDesk.Core.csproj" />
+    <ProjectReference Include="..\ITDesk.Data.Common\ITDesk.Data.Common.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Npgsql" Version="11.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ITDesk.Core.Tests" />
   </ItemGroup>
 
   <PropertyGroup>

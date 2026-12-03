@@ -1,0 +1,83 @@
+using System.Text.Json.Serialization;
+using ITDesk.Core;
+
+namespace ITDesk.Data.Common;
+
+/// <summary>Verschlüsselter Inhalt eines Ordners (alles außer ID/Struktur).</summary>
+internal sealed class FolderPayload
+{
+    public string Name { get; set; } = "";
+    public DateTimeOffset CreatedAt { get; set; }
+    public string? CreatedBy { get; set; }
+    public string? UpdatedBy { get; set; }
+    public string? Icon { get; set; }
+    public string? Color { get; set; }
+}
+
+/// <summary>Verschlüsselter Inhalt eines Eintrags. Das Passwort liegt separat in der Spalte <c>secret</c>.</summary>
+internal sealed class EntryPayload
+{
+    public string Name { get; set; } = "";
+    public ConnectionType Type { get; set; }
+    public string? Host { get; set; }
+    public int? Port { get; set; }
+    public string? Username { get; set; }
+    public string? Domain { get; set; }
+    public string? Url { get; set; }
+    public string? Description { get; set; }
+    public string? Notes { get; set; }
+    public bool IsFavorite { get; set; }
+    public string? IconImage { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public string? CreatedBy { get; set; }
+    public string? UpdatedBy { get; set; }
+    public string? Icon { get; set; }
+    public string? Color { get; set; }
+
+    // SSH (ab Format 2)
+    public Guid? SshKeyId { get; set; }
+    public Guid? JumpHostId { get; set; }
+    public bool UseAgent { get; set; }
+    public List<PortForward>? PortForwards { get; set; }
+    public HighlightMode HighlightMode { get; set; }
+    public Guid? HighlightSetId { get; set; }
+}
+
+/// <summary>Öffentlicher Teil eines SSH-Schlüssels (verschlüsselt in <c>objects.data</c>).</summary>
+internal sealed class SshKeyPayload
+{
+    public string Name { get; set; } = "";
+    public string KeyType { get; set; } = "";
+    public string Fingerprint { get; set; } = "";
+    public string PublicKey { get; set; } = "";
+    public string? Comment { get; set; }
+    public bool HasPassphrase { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public string? CreatedBy { get; set; }
+    public string? UpdatedBy { get; set; }
+}
+
+/// <summary>Privater Schlüssel + Passphrase (verschlüsselt in <c>objects.secret</c>).</summary>
+internal sealed class SshKeySecretPayload
+{
+    public string PrivateKey { get; set; } = "";
+    public string? Passphrase { get; set; }
+}
+
+internal sealed class HighlightSetPayload
+{
+    public string Name { get; set; } = "";
+    public bool IsDefault { get; set; }
+    public List<HighlightRule> Rules { get; set; } = [];
+    public DateTimeOffset CreatedAt { get; set; }
+    public string? CreatedBy { get; set; }
+    public string? UpdatedBy { get; set; }
+}
+
+[JsonSourceGenerationOptions(DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, UseStringEnumConverter = true)]
+[JsonSerializable(typeof(FolderPayload))]
+[JsonSerializable(typeof(EntryPayload))]
+[JsonSerializable(typeof(SshKeyPayload))]
+[JsonSerializable(typeof(SshKeySecretPayload))]
+[JsonSerializable(typeof(HighlightSetPayload))]
+internal sealed partial class PayloadJsonContext : JsonSerializerContext;

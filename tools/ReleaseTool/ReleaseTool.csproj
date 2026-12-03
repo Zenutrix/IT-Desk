@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ITDesk.Core\ITDesk.Core.csproj" />
+    <ProjectReference Include="..\..\src\ITDesk.Crypto\ITDesk.Crypto.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>itdesk-release</AssemblyName>
+  </PropertyGroup>
+
+</Project>

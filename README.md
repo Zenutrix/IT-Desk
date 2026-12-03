@@ -10,6 +10,8 @@
 
 C# / .NET 10 · Avalonia 12 · Native AOT · Dapper · IronRDP · SSH.NET · NSec (libsodium)
 Details: [docs/TECHSTACK.md](docs/TECHSTACK.md) · Vergleich: [docs/VERGLEICH-TECHSTACK.md](docs/VERGLEICH-TECHSTACK.md) · Messungen: [docs/MESSUNGEN.md](docs/MESSUNGEN.md)
+Updates & Releases: [docs/RELEASES.md](docs/RELEASES.md) · Konzept: [docs/UPDATES.md](docs/UPDATES.md) · Sitzungstypen: [docs/SITZUNGSTYPEN.md](docs/SITZUNGSTYPEN.md)
+Team-Server einrichten: [docs/SERVER-SETUP.md](docs/SERVER-SETUP.md)
 
 ## Entwickeln
 
@@ -36,13 +38,54 @@ dotnet run --project tools/DemoData
 
 ## Funktionen (Stand 0.1)
 
+**Neu in diesem Stand**
+
+- **Team-Server (PostgreSQL)**, zunächst im Online-Betrieb:
+  - Datei → Mit Server verbinden … / Server einrichten …; der Assistent richtet eine leere Datenbank ein (Schema, Rollen, erster Administrator) oder erzeugt ein SQL-Skript für den DBA.
+  - Ende-zu-Ende-verschlüsselt: eigenes Schlüsselpaar pro Benutzer, gemeinsamer Team-Schlüssel; der Server sieht keine Inhalte.
+  - Eigenes Datenbank-Konto pro Benutzer, Rollen Nur lesen / Bearbeiten / Administrator, serverseitig über Row-Level-Security durchgesetzt (Extras → Benutzer & Rechte).
+  - Änderungen anderer erscheinen sofort; gleichzeitige Änderungen werden erkannt.
+  - Entfernen eines Benutzers erneuert den Team-Schlüssel; ältere Programmversionen werden serverseitig ausgesperrt.
+  - Anleitung: [docs/SERVER-SETUP.md](docs/SERVER-SETUP.md). Offline-Cache und Synchronisation folgen.
+- **Lostippen im Baum**:
+  - Ordner oder Eintrag markieren und lostippen, z. B. „Inter“, springt zum passenden Eintrag (auch in zugeklappten Ordnern).
+  - Erneutes Drücken desselben Buchstabens springt weiter.
+  - Esc bricht ab.
+- **Passwort-Generator** im Sitzungseditor: Länge, Zeichengruppen, ohne verwechselbare Zeichen, Stärkeanzeige.
+- **Einmalcodes (OTP/TOTP)** pro Sitzung:
+  - Geheimnis als `otpauth://`-Link oder Base32 eingeben; wird getrennt verschlüsselt gespeichert.
+  - „Einmalcode kopieren“ in Befehlsleiste und Kontextmenü.
+  - SSH-Rückfragen nach dem Code werden automatisch beantwortet.
+- **VNC, TeamViewer, AnyDesk** als Sitzungstypen. Sie starten die installierten Clients, Passwörter nie über die Kommandozeile.
+- **SSH für Fortgeschrittene**:
+  - Schlüsselbibliothek in der Datenquelle für alle Benutzer (Extras → SSH-Schlüssel: importieren, einfügen, Ed25519 erzeugen, öffentlichen Schlüssel kopieren).
+  - SSH-Agent (OpenSSH-Agent und Pageant), Jump-Host.
+  - Port-Weiterleitungen: lokal, entfernt und dynamisch (SOCKS).
+- **SFTP-Dateibrowser** als Tab:
+  - Öffnen über „Dateien“ im SSH-Tab oder über das Kontextmenü.
+  - Hoch- und Herunterladen (auch per Drag & Drop), Ordner anlegen, umbenennen, löschen.
+- **Terminal-Einstellungen** (Extras): Schriftart, Größe, sechs Farbschemata, Verlauf, Kopieren beim Markieren; mit Live-Vorschau.
+- **Syntax-Hervorhebung** (Extras → Syntax-Hervorhebung):
+  - Regelsets „Für alle“ liegen in der Datenquelle, „Persönlich“ nur lokal.
+  - Ein Set ist Standard; pro SSH-Sitzung wählbar: Standard, Keine oder ein bestimmtes Set.
+  - Vorlagen für Netzwerkgeräte und Linux-Logs.
+- **Updates**:
+  - Signierte Release-Manifeste (Ed25519), Hintergrund-Download mit SHA-256-Prüfung, Installation beim Beenden.
+  - Kanäle Stabil und Beta, Richtlinie für verwaltete Umgebungen.
+- **Datenformat 2**:
+  - Ältere Dateien werden nach dem Entsperren automatisch umgestellt; vorher wird `Datei.itdesk.v1.bak` angelegt.
+  - Ältere Programmversionen öffnen die neue Datei nicht.
+
+**Bisher**
+
 - `.itdesk`-Datei anlegen/öffnen, Master-Passwort, vollständig verschlüsselt, Sperren (Strg+L)
 - Ordnerbaum mit Unterordnern, Sitzungen vom Typ RDP, SSH und Web; anlegen, bearbeiten, verschieben, löschen
 - Suche über Name, Host, URL, Benutzer, Beschreibung (Strg+K)
 - Übersicht mit Kopieren-Buttons; Passwort anzeigen/kopieren (Zwischenablage wird nach 30 s geleert)
 - **SSH eingebettet in Tabs**: eigenes xterm-kompatibles Terminal (256 Farben/Truecolor, UTF-8, vim/top/htop, Maus, Scrollback, Markieren & Kopieren), Host-Schlüssel-Prüfung mit Warnung bei Änderung, Anmeldung per Passwort, Rückfrage (z. B. Einmalcode) oder Schlüssel aus `~/.ssh`
 - RDP extern über mstsc bzw. FreeRDP mit hinterlegten Zugangsdaten, Web im Standardbrowser, SSH optional im System-Terminal
-- Schnellverbindung in der Statusleiste (SSH: `benutzer@host:port`), Favoriten, helles/dunkles Design
+- Startet automatisch mit der Standard-Datenquelle (Datei → „Beim Start automatisch öffnen“), Favoriten, helles/dunkles Design
+- Eigene Symbole und Farben für Ordner und Sitzungen (Standard nach Typ), Anzeige des Verbindungszustands der Datenquelle (Lokal / Online / Offline)
 
 ### Terminal-Tastenkürzel
 
@@ -69,4 +112,6 @@ Bekannte Host-Schlüssel liegen in `%APPDATA%\IT-Desk\known_hosts.json` (macOS/L
 | `src/ITDesk.Terminal` | Terminal-Emulator (VT100/xterm), unabhängig von der Oberfläche |
 | `tools/AotProbe` | Prüft, ob alle Kernbibliotheken unter Native AOT laufen |
 | `tools/DemoData` | Erzeugt eine Demo-`.itdesk`-Datei mit fiktiven Daten |
+| `tools/ReleaseTool` | Signaturschlüssel, Release-Manifest erzeugen/signieren/prüfen |
+| `.github/workflows` | CI (Build + Tests) und Release-Pipeline |
 | `assets/branding` | Logo-Paket |

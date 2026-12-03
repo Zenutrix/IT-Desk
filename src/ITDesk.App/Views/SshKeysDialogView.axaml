@@ -1,0 +1,101 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ITDesk.App.ViewModels"
+             xmlns:c="using:ITDesk.App.Controls"
+             x:Class="ITDesk.App.Views.SshKeysDialogView"
+             x:DataType="vm:SshKeysDialogViewModel"
+             Width="860" Height="560">
+    <Grid RowDefinitions="Auto,*,Auto">
+        <!-- Kopf -->
+        <Border Padding="20,16" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1">
+            <Grid ColumnDefinitions="*,Auto">
+                <StackPanel>
+                    <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" />
+                    <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                               Text="Schlüssel liegen verschlüsselt in der Datenquelle und stehen allen Benutzern zur Verfügung. Zuordnung pro Sitzung im Sitzungseditor (Abschnitt SSH)." />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="16,0,0,0">
+                    <Button Content="Aus Datei …" Command="{Binding ImportFileCommand}" CornerRadius="6" Padding="12,7" />
+                    <Button Content="Einfügen" Command="{Binding StartPasteCommand}" CornerRadius="6" Padding="12,7" />
+                    <Button Content="Ed25519 erzeugen" Command="{Binding GenerateCommand}" CornerRadius="6" Padding="12,7" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="1" ColumnDefinitions="280,*">
+            <!-- Liste -->
+            <Border BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,1,0">
+                <Panel>
+                    <ListBox ItemsSource="{Binding Keys}" SelectedItem="{Binding Selected}" Background="Transparent">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:SshKeyRow">
+                                <StackPanel Margin="2,3">
+                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Classes="muted" Text="{Binding Key.KeyType}" FontSize="11" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <TextBlock Classes="muted" IsVisible="{Binding HasNoKeys}" TextWrapping="Wrap" Margin="16" TextAlignment="Center" VerticalAlignment="Center"
+                               Text="Noch keine Schlüssel hinterlegt." />
+                </Panel>
+            </Border>
+
+            <!-- Details bzw. neuer Schlüssel -->
+            <ScrollViewer Grid.Column="1" Padding="20,16">
+                <Panel>
+                    <StackPanel IsVisible="{Binding !IsEditing}">
+                        <StackPanel IsVisible="{Binding HasSelection}">
+                            <TextBlock Text="{Binding Selected.Name, FallbackValue=''}" FontSize="16" FontWeight="SemiBold" />
+                            <TextBlock Classes="muted" Text="{Binding Selected.Details, FallbackValue=''}" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0" />
+                            <TextBlock Classes="muted" Text="{Binding Selected.Meta, FallbackValue=''}" FontSize="12" Margin="0,2,0,0" />
+
+                            <TextBlock Classes="formLabel" Text="Öffentlicher Schlüssel" />
+                            <TextBox Text="{Binding SelectedPublicKey, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" Height="96"
+                                     FontFamily="{x:Static c:TerminalFonts.Default}" FontSize="12" />
+                            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,10,0,0">
+                                <Button Content="Öffentlichen Schlüssel kopieren" Command="{Binding CopyPublicKeyCommand}" CornerRadius="6" Padding="12,7" />
+                                <Button Classes.danger="{Binding ConfirmDelete}" Content="{Binding DeleteText}" Command="{Binding DeleteCommand}" CornerRadius="6" Padding="12,7" />
+                            </StackPanel>
+                        </StackPanel>
+                        <TextBlock Classes="muted" Margin="0,24,0,0" TextWrapping="Wrap" Text="{Binding AgentText}" FontSize="12" />
+                    </StackPanel>
+
+                    <StackPanel IsVisible="{Binding IsEditing}">
+                        <TextBlock Text="Schlüssel hinzufügen" FontSize="16" FontWeight="SemiBold" />
+                        <TextBlock Classes="formLabel" Text="Name" />
+                        <TextBox Text="{Binding NewName}" PlaceholderText="z. B. Netzwerk-Admin" />
+                        <TextBlock Classes="formLabel" Text="Privater Schlüssel (OpenSSH- oder PEM-Format)" />
+                        <TextBox Text="{Binding NewPrivateKey}" AcceptsReturn="True" TextWrapping="NoWrap" Height="150"
+                                 FontFamily="{x:Static c:TerminalFonts.Default}" FontSize="11"
+                                 PlaceholderText="-----BEGIN OPENSSH PRIVATE KEY-----" />
+                        <Grid ColumnDefinitions="*,12,*">
+                            <StackPanel>
+                                <TextBlock Classes="formLabel" Text="Passphrase (falls vorhanden)" />
+                                <TextBox Text="{Binding NewPassphrase}" PasswordChar="•" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Classes="formLabel" Text="Kommentar" />
+                                <TextBox Text="{Binding NewComment}" />
+                            </StackPanel>
+                        </Grid>
+                        <TextBlock Text="{Binding EditError}" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" Margin="0,10,0,0"
+                                   IsVisible="{Binding EditError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,14,0,0" HorizontalAlignment="Right">
+                            <Button Content="Verwerfen" Command="{Binding CancelEditCommand}" CornerRadius="6" Padding="14,7" />
+                            <Button Classes="primary" Content="Schlüssel speichern" Command="{Binding SaveNewCommand}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Panel>
+            </ScrollViewer>
+        </Grid>
+
+        <!-- Fuß -->
+        <Border Grid.Row="2" Padding="20,12" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,0">
+            <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Classes="muted" Text="{Binding Status}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0" FontSize="12" />
+                <Button Grid.Column="1" Classes="primary" Content="{Binding ConfirmText}" Command="{Binding ConfirmCommand}" />
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

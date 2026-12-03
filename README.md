@@ -85,7 +85,10 @@ dotnet run --project tools/DemoData
 - Übersicht mit Kopieren-Buttons; Passwort anzeigen/kopieren (Zwischenablage wird nach 30 s geleert)
 - **SSH eingebettet in Tabs**: eigenes xterm-kompatibles Terminal (256 Farben/Truecolor, UTF-8, vim/top/htop, Maus, Scrollback, Markieren & Kopieren), Host-Schlüssel-Prüfung mit Warnung bei Änderung, Anmeldung per Passwort, Rückfrage (z. B. Einmalcode) oder Schlüssel aus `~/.ssh`
 - RDP extern über mstsc bzw. FreeRDP mit hinterlegten Zugangsdaten, Web im Standardbrowser, SSH optional im System-Terminal
-- Startet automatisch mit der Standard-Datenquelle (Datei → „Beim Start automatisch öffnen“), Favoriten, helles/dunkles Design
+- Mehrere Datenquellen (lokale Dateien, PostgreSQL-Server) unter Datei → Datenquellen einrichten und oben in der Navigation umschalten; beim Start öffnet die zuletzt verwendete
+- Einrichtungsassistent beim ersten Start (lokal oder Team-Server)
+- Passwort auf Wunsch auf dem Gerät merken (Windows: mit dem Windows-Konto verschlüsselt, DPAPI) – dann öffnet die Datenquelle ohne Eingabe; „Sperren“ fragt trotzdem
+- Favoriten, helles/dunkles Design
 - Eigene Symbole und Farben für Ordner und Sitzungen (Standard nach Typ), Anzeige des Verbindungszustands der Datenquelle (Lokal / Online / Offline)
 
 ### Terminal-Tastenkürzel

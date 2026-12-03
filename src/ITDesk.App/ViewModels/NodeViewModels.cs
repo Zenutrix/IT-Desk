@@ -139,8 +139,11 @@ public sealed record FolderOption(Guid? Id, string Path, int Depth)
     public string Display => Path;
 }
 
-public sealed record RecentFileViewModel(string Path)
+/// <summary>Eingerichtete Datenquelle (Liste auf der Startseite und im Umschalter).</summary>
+public sealed record RecentFileViewModel(string Path, bool IsCurrent = false)
 {
+    public bool CanRemove => !IsCurrent;
+
     private readonly ITDesk.Data.PostgreSql.ServerProfile? _server =
         ITDesk.Data.PostgreSql.ServerProfile.TryParse(Path, out var p) ? p : null;
 

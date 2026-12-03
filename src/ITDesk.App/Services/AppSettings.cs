@@ -8,9 +8,13 @@ public sealed class AppSettings
 {
     private const int MaxRecent = 8;
 
+    /// <summary>Zuletzt geöffnete Datenquellen, die neueste zuerst (die erste wird beim Start geöffnet).</summary>
     public List<string> RecentFiles { get; set; } = [];
 
-    /// <summary>Datenquelle, die beim Start automatisch geöffnet wird.</summary>
+    /// <summary>Eingerichtete Datenquellen (Dateipfade bzw. Server-Adressen) für den Umschalter.</summary>
+    public List<string> DataSources { get; set; } = [];
+
+    /// <summary>Früher: fest eingestellte Start-Datenquelle. Wird beim Laden in <see cref="DataSources"/> übernommen.</summary>
     public string? DefaultSource { get; set; }
 
     /// <summary>Befehlsleiste: "Standard" (große Symbole, Gruppen) oder "Compact" (schmal, eine Zeile).</summary>
@@ -37,10 +41,46 @@ public sealed class AppSettings
         try
         {
             if (File.Exists(FilePath))
-                return JsonSerializer.Deserialize(File.ReadAllText(FilePath), SettingsJsonContext.Default.AppSettings) ?? new();
+                return (JsonSerializer.Deserialize(File.ReadAllText(FilePath), SettingsJsonContext.Default.AppSettings) ?? new()).Migrate();
         }
         catch (Exception) { /* defekte Einstellungen ignorieren */ }
         return new();
+    }
+
+    /// <summary>Ältere Einstellungen: bisher verwendete Datenquellen als eingerichtete übernehmen.</summary>
+    private AppSettings Migrate()
+    {
+        if (DataSources.Count == 0)
+        {
+            if (DefaultSource is { } def) AddSourceCore(def);
+            foreach (var p in RecentFiles) AddSourceCore(p);
+        }
+        DefaultSource = null;
+        return this;
+    }
+
+    [JsonIgnore]
+    public bool IsFirstRun => DataSources.Count == 0 && RecentFiles.Count == 0;
+
+    /// <summary>Datenquelle in die Liste aufnehmen (falls noch nicht drin).</summary>
+    public void AddSource(string location)
+    {
+        if (AddSourceCore(location)) Save();
+    }
+
+    private bool AddSourceCore(string location)
+    {
+        if (DataSources.Any(p => string.Equals(p, location, StringComparison.OrdinalIgnoreCase))) return false;
+        DataSources.Add(location);
+        return true;
+    }
+
+    /// <summary>Datenquelle aus der Liste nehmen (die Datei bzw. Datenbank selbst bleibt unberührt).</summary>
+    public void RemoveSource(string location)
+    {
+        DataSources.RemoveAll(p => string.Equals(p, location, StringComparison.OrdinalIgnoreCase));
+        RecentFiles.RemoveAll(p => string.Equals(p, location, StringComparison.OrdinalIgnoreCase));
+        Save();
     }
 
     public void Save()

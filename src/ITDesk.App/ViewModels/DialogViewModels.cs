@@ -91,6 +91,12 @@ public sealed partial class PasswordDialogViewModel : DialogViewModel
     [ObservableProperty]
     public partial string PasswordRepeat { get; set; } = "";
 
+    /// <summary>Master-Passwort auf diesem Gerät merken (Windows: DPAPI) – dann öffnet die Datei beim Start ohne Eingabe.</summary>
+    [ObservableProperty]
+    public partial bool RememberPassword { get; set; }
+
+    public bool CanRemember => Services.CredentialStore.IsSupported;
+
     public string StrengthText
     {
         get
@@ -733,6 +739,22 @@ public sealed partial class PortForwardRow : ObservableObject
 
     private static bool TryPort(string text, out int port) =>
         int.TryParse(text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out port) && port is > 0 and <= 65535;
+}
+
+public enum WelcomeChoice { None, NewFile, OpenFile, PostgreSql }
+
+/// <summary>Einrichtungsassistent beim ersten Start: Womit soll IT-Desk arbeiten?</summary>
+public sealed partial class WelcomeDialogViewModel : DialogViewModel
+{
+    public override string Title => "Willkommen bei IT-Desk";
+    public WelcomeChoice Choice { get; private set; }
+
+    [RelayCommand]
+    private void Choose(WelcomeChoice choice)
+    {
+        Choice = choice;
+        ConfirmCommand.Execute(null);
+    }
 }
 
 public sealed class ConfirmDialogViewModel(string title, string message, string confirmText, bool danger, Avalonia.Media.Geometry? icon = null) : DialogViewModel

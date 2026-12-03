@@ -23,7 +23,7 @@ public sealed partial record ServerProfile(string Host, int Port, string Databas
     public static bool IsServerLocation(string? location) =>
         location is not null && location.StartsWith(Scheme, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Adresse für „Zuletzt verwendet“ und die Standard-Datenquelle, z. B. <c>postgresql://anna@db01:5432/itdesk?tls=verify-full</c>.</summary>
+    /// <summary>Adresse in der Liste der Datenquellen, z. B. <c>postgresql://anna@db01:5432/itdesk?tls=verify-full</c>.</summary>
     public string ToLocation() =>
         $"{Scheme}{Uri.EscapeDataString(Username)}@{(Host.Contains(':') ? $"[{Host}]" : Host)}:{Port}/{Uri.EscapeDataString(Database)}?tls={TlsText(Tls)}";
 

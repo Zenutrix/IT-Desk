@@ -24,6 +24,10 @@ public partial class MainWindow : Window, IUiHost
         InitializeComponent();
         NavTree.AddHandler(TextInputEvent, OnTreeTextInput, RoutingStrategies.Tunnel);
         _typeAheadTimer.Tick += (_, _) => { _typeAheadTimer.Stop(); TypeAheadHint.IsVisible = false; };
+
+        // Umschalter: Ein Klick auf einen Eintrag (wechseln, hinzufügen, entfernen) schließt das Menü.
+        if (SourceSwitcher.Flyout is Flyout { Content: Control content } flyout)
+            content.AddHandler(Button.ClickEvent, (_, _) => flyout.Hide());
     }
 
     private MainViewModel? Vm => DataContext as MainViewModel;

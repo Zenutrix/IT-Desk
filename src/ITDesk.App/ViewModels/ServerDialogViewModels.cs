@@ -108,6 +108,7 @@ public sealed partial class ServerConnectDialogViewModel : ServerDialogBase
     {
         if (preset is not null) Username = preset.Username;
         HasPreset = preset is not null;
+        RememberPassword = preset is not null && Services.CredentialStore.Has(preset.ToLocation());
     }
 
     public override string Title => "Mit Server verbinden";
@@ -119,6 +120,12 @@ public sealed partial class ServerConnectDialogViewModel : ServerDialogBase
 
     [ObservableProperty]
     public partial string Password { get; set; } = "";
+
+    /// <summary>Passwort auf diesem Gerät merken (Windows: DPAPI) – dann öffnet die Datenquelle beim Start ohne Eingabe.</summary>
+    [ObservableProperty]
+    public partial bool RememberPassword { get; set; }
+
+    public bool CanRemember => Services.CredentialStore.IsSupported;
 
     /// <summary>Server erreichbar, aber IT-Desk dort nicht eingerichtet → „Server einrichten …“ anbieten.</summary>
     [ObservableProperty]
@@ -145,6 +152,9 @@ public sealed partial class ServerConnectDialogViewModel : ServerDialogBase
         try
         {
             Opened = await PgDataSource.OpenAsync(profile, Password);
+            if (RememberPassword && CanRemember) Services.CredentialStore.Set(Opened.Location, Password);
+            else Services.CredentialStore.Forget(Opened.Location);
+            Password = "";
             return true;
         }
         catch (ServerNotSetUpException ex)
@@ -353,6 +363,8 @@ public sealed partial class ChangePasswordDialogViewModel(PgDataSource source, b
         try
         {
             await source.ChangeOwnPasswordAsync(CurrentPassword, NewPassword);
+            // Gemerktes Passwort mitziehen, sonst schlägt die nächste automatische Anmeldung fehl.
+            if (Services.CredentialStore.Has(source.Location)) Services.CredentialStore.Set(source.Location, NewPassword);
             return true;
         }
         catch (Exception ex) when (ex is WrongPasswordException or DataSourceException or ArgumentException)

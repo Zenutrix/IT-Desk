@@ -51,6 +51,7 @@
         <DataTemplate DataType="vm:ServerSetupDialogViewModel"><v:ServerSetupDialogView /></DataTemplate>
         <DataTemplate DataType="vm:ChangePasswordDialogViewModel"><v:ChangePasswordDialogView /></DataTemplate>
         <DataTemplate DataType="vm:ServerUsersDialogViewModel"><v:ServerUsersDialogView /></DataTemplate>
+        <DataTemplate DataType="vm:WelcomeDialogViewModel"><v:WelcomeDialogView /></DataTemplate>
     </Window.DataTemplates>
 
     <Panel>
@@ -71,14 +72,17 @@
 
                     <Menu Grid.Column="1" Margin="18,0,0,0" VerticalAlignment="Center">
                         <MenuItem Header="_Datei">
-                            <MenuItem Header="Neue Datei …" Command="{Binding NewFileCommand}" />
-                            <MenuItem Header="Öffnen …" Command="{Binding OpenFileCommand}" InputGesture="Ctrl+O" />
-                            <Separator />
-                            <MenuItem Header="Mit Server verbinden …" Command="{Binding ConnectServerCommand}" />
-                            <MenuItem Header="Server einrichten …" Command="{Binding SetupServerCommand}" />
-                            <Separator />
-                            <MenuItem Header="Beim Start automatisch öffnen" Command="{Binding ToggleDefaultSourceCommand}"
-                                      ToggleType="CheckBox" IsChecked="{Binding IsDefaultSource, Mode=OneWay}" />
+                            <MenuItem Header="Datenquellen">
+                                <MenuItem Header="Lokale Datei hinzufügen …" Command="{Binding OpenFileCommand}" InputGesture="Ctrl+O" />
+                                <MenuItem Header="Neue lokale Datei anlegen …" Command="{Binding NewFileCommand}" />
+                                <Separator />
+                                <MenuItem Header="PostgreSQL-Server hinzufügen …" Command="{Binding ConnectServerCommand}" />
+                                <MenuItem Header="PostgreSQL-Server einrichten …" Command="{Binding SetupServerCommand}" />
+                                <MenuItem Header="Microsoft SQL Server (folgt)" IsEnabled="False" />
+                                <Separator />
+                                <MenuItem Header="Einrichtungsassistent …" Command="{Binding RunWelcomeCommand}" />
+                            </MenuItem>
+                            <MenuItem Header="Gemerktes Passwort vergessen" Command="{Binding ForgetPasswordCommand}" IsVisible="{Binding HasRememberedPassword}" />
                             <Separator />
                             <MenuItem Header="Sperren" Command="{Binding LockCommand}" InputGesture="Ctrl+L" />
                             <MenuItem Header="Schließen" Command="{Binding CloseFileCommand}" IsEnabled="{Binding IsOpen}" />
@@ -327,14 +331,14 @@
                         </StackPanel>
                     </Button>
 
-                    <StackPanel Spacing="6" IsVisible="{Binding HasRecentFiles}" Margin="0,12,0,0">
-                        <TextBlock Classes="muted" Text="ZULETZT VERWENDET" FontSize="11" LetterSpacing="1" />
-                        <ItemsControl ItemsSource="{Binding RecentFiles}">
+                    <StackPanel Spacing="6" IsVisible="{Binding HasDataSources}" Margin="0,12,0,0">
+                        <TextBlock Classes="muted" Text="DATENQUELLEN" FontSize="11" LetterSpacing="1" />
+                        <ItemsControl ItemsSource="{Binding DataSources}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate DataType="vm:RecentFileViewModel">
                                     <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="0,2" Padding="12,9" CornerRadius="6"
                                             Background="{DynamicResource CardBrush}"
-                                            Command="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).OpenRecentCommand}"
+                                            Command="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).SwitchSourceCommand}"
                                             CommandParameter="{Binding Path}">
                                         <Grid ColumnDefinitions="Auto,*">
                                             <c:IconPath Data="{Binding Icon}" Stroke="{DynamicResource AccentTextBrush}" Width="20" Height="20" Margin="0,0,12,0" />
@@ -362,18 +366,83 @@
                     <DockPanel>
                         <Border DockPanel.Dock="Top" Padding="14,10,10,8" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1">
                             <Grid ColumnDefinitions="Auto,*,Auto">
-                                <!-- Datenquelle mit Zustandspunkt -->
-                                <Panel Width="30" Height="30" Margin="0,0,10,0" VerticalAlignment="Center" ToolTip.Tip="{Binding SourceStateToolTip}">
-                                    <Border Background="{DynamicResource CardHoverBrush}" CornerRadius="8">
-                                        <c:IconPath Data="{Binding SourceStateIcon}" Stroke="{DynamicResource AccentTextBrush}" Width="17" Height="17" />
-                                    </Border>
-                                    <Ellipse Width="10" Height="10" Fill="{Binding SourceStateBrush}" Stroke="{DynamicResource PanelBrush}" StrokeThickness="2"
-                                             HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-3,-3" />
-                                </Panel>
-                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding DataSourceName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                    <TextBlock Classes="muted" Text="{Binding SourceKindText}" FontSize="11" />
-                                </StackPanel>
+                                <!-- Datenquelle mit Zustandspunkt; Klick öffnet den Umschalter -->
+                                <Button x:Name="SourceSwitcher" Grid.ColumnSpan="2" Background="Transparent" BorderThickness="0" Padding="4,3"
+                                        Margin="-4,-3,6,-3" CornerRadius="8" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                        ToolTip.Tip="Datenquelle wechseln oder hinzufügen">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <Panel Width="30" Height="30" Margin="0,0,10,0" VerticalAlignment="Center" ToolTip.Tip="{Binding SourceStateToolTip}">
+                                            <Border Background="{DynamicResource CardHoverBrush}" CornerRadius="8">
+                                                <c:IconPath Data="{Binding SourceStateIcon}" Stroke="{DynamicResource AccentTextBrush}" Width="17" Height="17" />
+                                            </Border>
+                                            <Ellipse Width="10" Height="10" Fill="{Binding SourceStateBrush}" Stroke="{DynamicResource PanelBrush}" StrokeThickness="2"
+                                                     HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-3,-3" />
+                                        </Panel>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding DataSourceName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Classes="muted" Text="{Binding SourceKindText}" FontSize="11" />
+                                        </StackPanel>
+                                        <c:IconPath Grid.Column="2" Data="{x:Static c:Icons.ChevronDown}" Width="14" Height="14" Margin="6,0,0,0"
+                                                    Stroke="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
+                                    </Grid>
+                                    <Button.Flyout>
+                                        <Flyout Placement="BottomEdgeAlignedLeft">
+                                            <StackPanel Width="320" Spacing="2">
+                                                <TextBlock Classes="muted" Text="DATENQUELLEN" FontSize="11" LetterSpacing="1" Margin="8,2,8,4" />
+                                                <ItemsControl ItemsSource="{Binding DataSources}">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate DataType="vm:RecentFileViewModel">
+                                                            <Grid ColumnDefinitions="*,Auto">
+                                                                <Button Background="Transparent" BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                                                        Padding="8,6" CornerRadius="6"
+                                                                        Command="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).SwitchSourceCommand}"
+                                                                        CommandParameter="{Binding Path}">
+                                                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                                                        <c:IconPath Data="{Binding Icon}" Stroke="{DynamicResource AccentTextBrush}" Width="18" Height="18" Margin="0,0,10,0" />
+                                                                        <StackPanel Grid.Column="1">
+                                                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                                            <TextBlock Classes="muted" Text="{Binding Directory}" FontSize="11" TextTrimming="CharacterEllipsis" />
+                                                                        </StackPanel>
+                                                                        <TextBlock Grid.Column="2" Text="✓" Foreground="{DynamicResource AccentTextBrush}" FontWeight="Bold"
+                                                                                   VerticalAlignment="Center" Margin="8,0,0,0" IsVisible="{Binding IsCurrent}" />
+                                                                    </Grid>
+                                                                </Button>
+                                                                <Button Grid.Column="1" Classes="icon" IsVisible="{Binding CanRemove}" VerticalAlignment="Center"
+                                                                        ToolTip.Tip="Aus der Liste entfernen (Datei bzw. Datenbank bleibt erhalten)"
+                                                                        Command="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).RemoveSourceCommand}"
+                                                                        CommandParameter="{Binding Path}">
+                                                                    <c:IconPath Data="{x:Static c:Icons.Close}" Width="14" Height="14" />
+                                                                </Button>
+                                                            </Grid>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                                <Separator Margin="0,4" />
+                                                <Button Background="Transparent" BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                                        Padding="8,6" CornerRadius="6" Command="{Binding OpenFileCommand}">
+                                                    <StackPanel Orientation="Horizontal" Spacing="10">
+                                                        <c:IconPath Data="{x:Static c:Icons.Open}" Width="16" Height="16" />
+                                                        <TextBlock Text="Lokale Datei hinzufügen …" />
+                                                    </StackPanel>
+                                                </Button>
+                                                <Button Background="Transparent" BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                                        Padding="8,6" CornerRadius="6" Command="{Binding NewFileCommand}">
+                                                    <StackPanel Orientation="Horizontal" Spacing="10">
+                                                        <c:IconPath Data="{x:Static c:Icons.FileNew}" Width="16" Height="16" />
+                                                        <TextBlock Text="Neue lokale Datei anlegen …" />
+                                                    </StackPanel>
+                                                </Button>
+                                                <Button Background="Transparent" BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                                        Padding="8,6" CornerRadius="6" Command="{Binding ConnectServerCommand}">
+                                                    <StackPanel Orientation="Horizontal" Spacing="10">
+                                                        <c:IconPath Data="{x:Static c:Icons.Database}" Width="16" Height="16" />
+                                                        <TextBlock Text="PostgreSQL-Server hinzufügen …" />
+                                                    </StackPanel>
+                                                </Button>
+                                            </StackPanel>
+                                        </Flyout>
+                                    </Button.Flyout>
+                                </Button>
                                 <Button Grid.Column="2" Classes="icon" Command="{Binding NewFolderCommand}" ToolTip.Tip="Neuer Ordner (Strg+Umschalt+N)">
                                     <c:IconPath Data="{x:Static c:Icons.FolderPlus}" />
                                 </Button>

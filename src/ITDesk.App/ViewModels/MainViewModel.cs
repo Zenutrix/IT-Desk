@@ -38,7 +38,7 @@ public partial class MainViewModel : ViewModelBase
         Overview = new OverviewTabViewModel(this);
         Tabs.Add(Overview);
         SelectedTab = Overview;
-        RefreshRecent();
+        RefreshSources();
         ApplyTheme(_settings.Theme);
     }
 
@@ -91,7 +91,8 @@ public partial class MainViewModel : ViewModelBase
     public IUiHost? Host { get; set; }
 
     public ObservableCollection<NodeViewModel> Nodes { get; } = [];
-    public ObservableCollection<RecentFileViewModel> RecentFiles { get; } = [];
+    /// <summary>Eingerichtete Datenquellen (Umschalter im Kopf der Navigation und Startseite).</summary>
+    public ObservableCollection<RecentFileViewModel> DataSources { get; } = [];
     public string AppVersion => $"IT-Desk {UpdateService.Current}";
 
     // ---- Programm-Updates ------------------------------------------------------------------
@@ -190,11 +191,11 @@ public partial class MainViewModel : ViewModelBase
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsClosed), nameof(WindowTitle))]
-    [NotifyCanExecuteChangedFor(nameof(LockCommand), nameof(NewFolderCommand), nameof(NewEntryCommand), nameof(ToggleDefaultSourceCommand), nameof(NewItemCommand))]
+    [NotifyCanExecuteChangedFor(nameof(LockCommand), nameof(NewFolderCommand), nameof(NewEntryCommand), nameof(NewItemCommand))]
     public partial bool IsOpen { get; set; }
 
     public bool IsClosed => !IsOpen;
-    public bool HasRecentFiles => RecentFiles.Count > 0;
+    public bool HasDataSources => DataSources.Count > 0;
     public bool IsTreeEmpty => _folders.Count == 0 && _entries.Count == 0;
 
     [ObservableProperty]
@@ -316,7 +317,8 @@ public partial class MainViewModel : ViewModelBase
     // ---- Start / Datei -------------------------------------------------------------------
 
     /// <summary>
-    /// Beim Start: Datei aus der Befehlszeile (z. B. Doppelklick auf .itdesk), sonst die Standard-Datenquelle öffnen.
+    /// Beim Start: Datei aus der Befehlszeile (z. B. Doppelklick auf .itdesk), sonst die zuletzt verwendete Datenquelle.
+    /// Beim allerersten Start fragt ein Assistent, womit gearbeitet wird.
     /// </summary>
     public async Task InitializeAsync(string[] args)
     {
@@ -328,34 +330,68 @@ public partial class MainViewModel : ViewModelBase
             return;
         }
 
-        if (_settings.DefaultSource is { } def)
+        if (_settings.IsFirstRun)
         {
-            if (ServerProfile.TryParse(def, out var server)) await ConnectServerAsync(server);
-            else if (File.Exists(def)) await OpenPathAsync(def, TakeDevPassword());
-            else StatusText = $"Standard-Datenquelle nicht gefunden: {def}";
+            await RunWelcomeAsync();
+            return;
+        }
+
+        if ((_settings.RecentFiles.FirstOrDefault(IsAvailable) ?? _settings.DataSources.FirstOrDefault(IsAvailable)) is { } last)
+            await OpenPathAsync(last, TakeDevPassword());
+    }
+
+    /// <summary>Einrichtungsassistent: lokale Datei, PostgreSQL-Server oder (später) SQL Server.</summary>
+    [RelayCommand]
+    private async Task RunWelcome()
+    {
+        var dlg = new WelcomeDialogViewModel();
+        if (!await ShowDialogAsync(dlg)) return;
+        // Kein verschachtelter Dialog: erst schließen, dann den gewählten Schritt öffnen.
+        switch (dlg.Choice)
+        {
+            case WelcomeChoice.NewFile: await NewFile(); break;
+            case WelcomeChoice.OpenFile: await OpenFile(); break;
+            case WelcomeChoice.PostgreSql: await ConnectServerAsync(null); break;
         }
     }
 
-    /// <summary>True, wenn die geöffnete Datenquelle die Standard-Datenquelle ist.</summary>
-    public bool IsDefaultSource => _source is not null && string.Equals(_settings.DefaultSource, _source.Location, StringComparison.OrdinalIgnoreCase);
+    private Task RunWelcomeAsync() => RunWelcome();
 
-    /// <summary>Geöffnete Datenquelle als Standard festlegen bzw. die Festlegung wieder aufheben.</summary>
-    [RelayCommand(CanExecute = nameof(CanUseSource))]
-    private void ToggleDefaultSource()
+    /// <summary>Zu einer eingerichteten Datenquelle wechseln.</summary>
+    [RelayCommand]
+    private async Task SwitchSource(string location)
+    {
+        if (_source is not null && string.Equals(_source.Location, location, StringComparison.OrdinalIgnoreCase)) return;
+        if (!await ConfirmCloseSessionsAsync("Datenquelle wechseln")) return;
+        _sessionsConfirmed = true;
+        try { await OpenPathAsync(location); }
+        finally { _sessionsConfirmed = false; }
+    }
+
+    private bool _sessionsConfirmed;
+
+    /// <summary>Datenquelle aus der Liste nehmen (Datei bzw. Datenbank bleiben erhalten, gemerktes Passwort wird gelöscht).</summary>
+    [RelayCommand]
+    private void RemoveSource(string location)
+    {
+        if (_source is not null && string.Equals(_source.Location, location, StringComparison.OrdinalIgnoreCase)) return;
+        var name = new RecentFileViewModel(location).Name;
+        _settings.RemoveSource(location);
+        CredentialStore.Forget(location);
+        RefreshSources();
+        StatusText = $"„{name}“ aus der Liste entfernt. Die Datei bzw. Datenbank selbst bleibt erhalten.";
+    }
+
+    /// <summary>Für die geöffnete Datenquelle ist ein Passwort auf diesem Gerät gemerkt.</summary>
+    public bool HasRememberedPassword => _source is not null && CredentialStore.Has(_source.Location);
+
+    [RelayCommand]
+    private void ForgetPassword()
     {
         if (_source is null) return;
-        if (IsDefaultSource)
-        {
-            _settings.DefaultSource = null;
-            StatusText = "Keine Standard-Datenquelle mehr – IT-Desk startet mit der Startseite.";
-        }
-        else
-        {
-            _settings.DefaultSource = _source.Location;
-            StatusText = $"{_source.DisplayName} wird beim Start automatisch geöffnet.";
-        }
-        _settings.Save();
-        OnPropertyChanged(nameof(IsDefaultSource));
+        CredentialStore.Forget(_source.Location);
+        OnPropertyChanged(nameof(HasRememberedPassword));
+        StatusText = "Gemerktes Passwort gelöscht – beim nächsten Start wird wieder gefragt.";
     }
 
     [RelayCommand]
@@ -395,9 +431,6 @@ public partial class MainViewModel : ViewModelBase
         if (path is not null) await OpenPathAsync(path);
     }
 
-    [RelayCommand]
-    private Task OpenRecent(string path) => OpenPathAsync(path);
-
     /// <summary>
     /// Nur Debug-Builds: Master-Passwort aus ITDESK_DEV_PASSWORD (setzt start-dev.cmd für die Demo-Datei).
     /// Die Variable wird sofort gelöscht, damit sie nicht an gestartete Programme (mstsc, ssh …) vererbt wird.
@@ -414,11 +447,12 @@ public partial class MainViewModel : ViewModelBase
 #endif
     }
 
-    private async Task OpenPathAsync(string path, string? devPassword = null)
+    /// <param name="useRemembered">false nach „Sperren“: dann immer nach dem Passwort fragen.</param>
+    private async Task OpenPathAsync(string path, string? devPassword = null, bool useRemembered = true)
     {
         if (ServerProfile.TryParse(path, out var server))
         {
-            await ConnectServerAsync(server);
+            await ConnectServerAsync(server, useRemembered);
             return;
         }
         if (!File.Exists(path))
@@ -426,8 +460,21 @@ public partial class MainViewModel : ViewModelBase
             StatusText = $"Datei nicht gefunden: {path}";
             _settings.RecentFiles.Remove(path);
             _settings.Save();
-            RefreshRecent();
+            RefreshSources();
             return;
+        }
+
+        if (useRemembered && CredentialStore.Get(path) is { } remembered)
+        {
+            try
+            {
+                var file = await ItDeskFile.OpenAsync(path, remembered);
+                await AttachAsync(file);
+                StatusText = $"{file.DisplayName} geöffnet (Passwort auf diesem Gerät gemerkt).";
+                return;
+            }
+            catch (WrongPasswordException) { CredentialStore.Forget(path); /* Passwort geändert → normal fragen */ }
+            catch (Exception ex) { StatusText = ex.Message; }
         }
 
         if (devPassword is not null)
@@ -443,7 +490,8 @@ public partial class MainViewModel : ViewModelBase
         }
 
         ItDeskFile? opened = null;
-        var dlg = PasswordDialogViewModel.ForUnlock(path, async pw =>
+        PasswordDialogViewModel? dlg = null;
+        dlg = PasswordDialogViewModel.ForUnlock(path, async pw =>
         {
             try
             {
@@ -454,7 +502,11 @@ public partial class MainViewModel : ViewModelBase
             catch (Exception ex) { return ex.Message; }
         });
 
+        dlg.RememberPassword = CredentialStore.Has(path);
         if (!await ShowDialogAsync(dlg) || opened is null) return;
+        if (dlg.RememberPassword && dlg.CanRemember) CredentialStore.Set(path, dlg.Password);
+        else CredentialStore.Forget(path);
+        dlg.Password = "";
         await AttachAsync(opened);
         StatusText = $"{opened.DisplayName} geöffnet.";
     }
@@ -480,10 +532,9 @@ public partial class MainViewModel : ViewModelBase
         RebuildTree();
 
         // Die erste verwendete Datenquelle wird automatisch Standard (später im Menü „Datei“ änderbar).
-        if (_settings.DefaultSource is null || !IsAvailable(_settings.DefaultSource)) _settings.DefaultSource = source.Location;
+        _settings.AddSource(source.Location);
         _settings.AddRecent(source.Location);
-        OnPropertyChanged(nameof(IsDefaultSource));
-        RefreshRecent();
+        RefreshSources();
     }
 
     private bool CanUseSource() => IsOpen;
@@ -605,7 +656,7 @@ public partial class MainViewModel : ViewModelBase
         var path = _source?.Location;
         await CloseSourceAsync();
         StatusText = "Gesperrt.";
-        if (path is not null) await OpenPathAsync(path);
+        if (path is not null) await OpenPathAsync(path, useRemembered: false);
     }
 
     [RelayCommand]
@@ -637,15 +688,18 @@ public partial class MainViewModel : ViewModelBase
         EntryCount = 0;
         DataSourceName = "";
         DataSourceLocation = "";
-        OnPropertyChanged(nameof(IsDefaultSource));
+        RefreshSources();
         NotifyServerProperties();
     }
 
-    private void RefreshRecent()
+    private void RefreshSources()
     {
-        RecentFiles.Clear();
-        foreach (var p in _settings.RecentFiles.Where(IsAvailable)) RecentFiles.Add(new RecentFileViewModel(p));
-        OnPropertyChanged(nameof(HasRecentFiles));
+        DataSources.Clear();
+        var current = _source?.Location;
+        foreach (var p in _settings.DataSources.Where(IsAvailable))
+            DataSources.Add(new RecentFileViewModel(p, string.Equals(p, current, StringComparison.OrdinalIgnoreCase)));
+        OnPropertyChanged(nameof(HasDataSources));
+        OnPropertyChanged(nameof(HasRememberedPassword));
     }
 
 
@@ -685,9 +739,23 @@ public partial class MainViewModel : ViewModelBase
     }
 
     /// <summary>Anmeldung an einer Team-Datenbank; bietet bei leerer Datenbank die Einrichtung an.</summary>
-    private async Task ConnectServerAsync(ServerProfile? preset)
+    private async Task ConnectServerAsync(ServerProfile? preset, bool useRemembered = true)
     {
-        var dlg = new ServerConnectDialogViewModel(preset);
+        string? rememberedError = null;
+        if (preset is not null && useRemembered && CredentialStore.Get(preset.ToLocation()) is { } remembered)
+        {
+            StatusText = $"Verbinde mit {preset.DisplayName} …";
+            try
+            {
+                var auto = await PgDataSource.OpenAsync(preset, remembered);
+                await AttachServerAsync(auto);
+                return;
+            }
+            catch (WrongPasswordException) { CredentialStore.Forget(preset.ToLocation()); rememberedError = "Das gemerkte Passwort passt nicht mehr – bitte neu eingeben."; }
+            catch (Exception ex) { rememberedError = ex.Message; }
+        }
+
+        var dlg = new ServerConnectDialogViewModel(preset) { Error = rememberedError };
         if (await ShowDialogAsync(dlg) && dlg.Opened is { } opened)
         {
             await AttachServerAsync(opened);
@@ -729,7 +797,7 @@ public partial class MainViewModel : ViewModelBase
     {
         try
         {
-            if (!await ConfirmCloseSessionsAsync("Datenquelle wechseln"))
+            if (!_sessionsConfirmed && !await ConfirmCloseSessionsAsync("Datenquelle wechseln"))
             {
                 await source.DisposeAsync();
                 return;

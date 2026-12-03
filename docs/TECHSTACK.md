@@ -1,0 +1,169 @@
+# IT-Desk – Techstack & Architektur
+
+> Status: Entwurf v0.3 · Stand 2026-12-03 · Leitlinie: **so schnell und ressourcenschonend wie möglich, aber nur mit ausgereiften Bausteinen** (Vergleich siehe [VERGLEICH-TECHSTACK.md](VERGLEICH-TECHSTACK.md))
+> Ziel: Open-Source Remote-Connection-Manager (vergleichbar mit Devolutions RDM / Royal TS) für Windows, macOS und Linux – **native Desktop-Software**, schnell, offline-fähig, sicher.
+>
+> Änderung zu v0.1: Tauri/React (Web-UI im WebView) wurde verworfen. IT-Desk ist eine native, kompilierte Desktop-Anwendung ohne HTML/JavaScript-Oberfläche.
+
+---
+
+## 1. Entscheidung auf einen Blick
+
+| Bereich | Wahl | Warum |
+|---|---|---|
+| Sprache | **C# / .NET 10 (LTS)** | Kompiliert, schnell, ausgereift. Gleiche Plattform wie RDM und Royal TS. Erstklassige Treiber für SQL Server, PostgreSQL und SQLite |
+| UI-Framework | **Avalonia UI** (MVVM mit CommunityToolkit.Mvvm) | Native Desktop-App für Windows, macOS und Linux aus einer Codebasis. GPU-gerendert über Skia, kein Browser, kein HTML. Docking (Dock.Avalonia), TreeView, DataGrid, Fluent-Theme, Hell/Dunkel |
+| RDP | **IronRDP** über die offiziellen **.NET-Bindings** (`Devolutions.IronRdp`) | Eingebettetes RDP in Tabs auf allen 3 Plattformen. Phase 1 zusätzlich: externer Start von `mstsc` / FreeRDP. Unter Windows optional das Microsoft-RDP-ActiveX (`MsRdpClient`) als Alternative |
+| SSH / SFTP | **SSH.NET** + eigenes Terminal-Control (VT100/xterm-Parser + Avalonia-Rendering) | Native Terminal-Darstellung, Ed25519/RSA/ECDSA, Port-Forwarding, Jump-Hosts, SFTP |
+| Web-Sitzungen | **WebView-Control nur im Web-Tab** (WebView2 / WKWebView / WebKitGTK) | Eine Web-Sitzung braucht zwangsläufig eine Browser-Engine. Sie läuft isoliert pro Sitzung, die App selbst bleibt nativ |
+| Lokale Datendatei | **`.itdesk` = SQLite** (Microsoft.Data.Sqlite) mit Dateiverschlüsselung (SQLCipher) **plus** Feldverschlüsselung aller Secrets | Ein Format für Einzeldatei *und* Offline-Cache, transaktionssicher |
+| Server-Datenbanken | **PostgreSQL** (Npgsql), **Microsoft SQL Server** (Microsoft.Data.SqlClient, inkl. Windows-/AD-Anmeldung) | Mehrbenutzerbetrieb, Rechte, Audit |
+| Datenzugriff | **Dapper** (mit Dapper.AOT) + versionierte SQL-Migrationen je Datenbank, **kein EF Core** | Kein ORM-Overhead, voll Native-AOT-fähig, schnellste Abfragen |
+| Kryptografie | `System.Security.Cryptography` (AES-256-GCM) + **NSec/libsodium** (Argon2id, X25519, Ed25519) | Geprüfte Implementierungen, keine Eigenbau-Krypto |
+| OS-Schlüsselspeicher | Windows DPAPI / Credential Manager, macOS Keychain, Linux Secret Service (libsecret) | Optionale Entsperrung ohne Master-Passwort-Eingabe |
+| Installer/Updates | Windows: **MSI (WiX)** für GPO/Intune + **Velopack** für Setup & Auto-Update; macOS: signiertes, notarisiertes **.app/DMG**; Linux: **AppImage, .deb, .rpm** | Echte Installation, Dateiverknüpfung `.itdesk`, Startmenü, Deinstallation |
+| Kompilierung | **Native AOT** (Maschinencode, keine JIT-Runtime, getrimmt), Avalonia mit Compiled Bindings, kein Reflection-Code | Kaltstart und RAM nahe an Rust/C++, kleinere Installation. Fallback für einzelne Bibliotheken: ReadyToRun |
+| Build/CI | GitHub Actions (Matrix Win/Mac/Linux), Code-Signing, `dotnet list package --vulnerable`, SBOM | Reproduzierbare, signierte Releases |
+| Lizenz | **Apache-2.0** (kompatibel mit Avalonia/MIT, IronRDP, SSH.NET) | Firmeneinsatz unproblematisch |
+
+### Warum diese Wahl?
+
+- **.NET + Avalonia** ist die einzige Kombination, die *gleichzeitig* native Cross-Platform-UI, erstklassigen SQL-Server-Support (inkl. integrierter Windows-Authentifizierung wie bei RDM) und fertige IronRDP-Bindings bietet.
+- **Alternativen, die verworfen wurden:**
+  - *Tauri / Electron* – Oberfläche ist eine Webseite im WebView. Nicht gewünscht.
+  - *Rust + Slint / iced* – sehr schnell, aber SQL-Server-Treiber und Terminal-Controls sind deutlich unreifer; mehr Eigenbau.
+  - *Qt 6 / C++* – nativ und schnell, aber höherer Entwicklungsaufwand und Speichersicherheits-Risiken im Krypto- und Protokollcode.
+  - *Pro Plattform eigene UI* (WPF/WinUI + AppKit + GTK) – echte OS-Steuerelemente, aber dreifacher UI-Aufwand.
+
+> Hinweis zu „nativ“: Avalonia zeichnet seine Steuerelemente selbst (wie Flutter oder die JetBrains-IDEs), statt Win32/AppKit-Controls zu verwenden. Es ist eine kompilierte Desktop-Anwendung ohne Web-Technik; Fenster, Menüs (macOS-Menüleiste), Tray, Drag & Drop und Dateidialoge sind native Systemfunktionen.
+
+---
+
+## 2. Architektur
+
+```
+┌──────────────────────────────────────────────────────────────────┐
+│  ITDesk.App  (Avalonia, MVVM)                                    │
+│  Ordnerbaum · Tabs/Docking · Suche · Sitzungseditor · Benutzer   │
+└───────────────▲──────────────────────────────────────────────────┘
+                │ ViewModels / Services (Dependency Injection)
+┌───────────────┴──────────────────────────────────────────────────┐
+│  ITDesk.Core                                                     │
+│  ┌────────────┐ ┌─────────────┐ ┌───────────────┐ ┌───────────┐  │
+│  │ Vault/     │ │ Sync-Engine │ │ Protokolle    │ │ Audit-Log │  │
+│  │ Crypto     │ │ Outbox,     │ │ IConnection-  │ │           │  │
+│  │            │ │ Konflikte   │ │ Provider      │ │           │  │
+│  └─────▲──────┘ └──────▲──────┘ │ RDP · SSH · Web│ └───────────┘  │
+│        │               │        └───────────────┘                │
+│  ┌─────┴───────────────┴────────────────────────────────────┐    │
+│  │ IDataSource                                               │    │
+│  │  ├─ LocalFileDataSource   (.itdesk, SQLite verschlüsselt) │    │
+│  │  ├─ PostgresDataSource    (Npgsql, TLS Pflicht)           │    │
+│  │  └─ SqlServerDataSource   (SqlClient, TLS Pflicht, AD)    │    │
+│  └───────────────────────────────────────────────────────────┘    │
+│  Offline-Cache = verschlüsselte lokale SQLite-DB pro Datenquelle  │
+└──────────────────────────────────────────────────────────────────┘
+```
+
+### Solution-Struktur
+
+```
+IT-Desk/
+├─ ITDesk.sln
+├─ src/
+│  ├─ ITDesk.App/                 Avalonia-Anwendung (Views, ViewModels)
+│  ├─ ITDesk.Core/                Domänenmodell, Interfaces, Sync-Engine
+│  ├─ ITDesk.Crypto/              Vault, Argon2id, Envelope-Encryption
+│  ├─ ITDesk.Data.Sqlite/         .itdesk-Datei + Offline-Cache
+│  ├─ ITDesk.Data.PostgreSql/     PostgreSQL
+│  ├─ ITDesk.Data.SqlServer/      SQL Server
+│  ├─ ITDesk.Protocols.Rdp/       IronRDP / mstsc / FreeRDP
+│  ├─ ITDesk.Protocols.Ssh/       SSH.NET + Terminal-Control
+│  └─ ITDesk.Protocols.Web/       WebView-Sitzungen
+├─ tests/                         xUnit-Tests je Projekt
+├─ installer/                     WiX (MSI), Velopack, macOS/Linux-Packaging
+├─ assets/branding/               Logo-Paket 03 (Signet, Wortmarke, App-Icons, ICO) – Farben: Navy #142F50, Blau #247BCC
+└─ docs/
+```
+
+---
+
+## 3. Datenmodell (Kern)
+
+| Tabelle | Inhalt |
+|---|---|
+| `folders` | `id (UUIDv7)`, `parent_id`, `name`, `icon`, `sort`, `version`, `updated_at`, `deleted` |
+| `sessions` | `id`, `folder_id`, `type` (`rdp`/`ssh`/`web`/…), `name`, `host`, `port`, `settings_json`, `credential_id`, `version`, … |
+| `credentials` | `id`, `name`, `username`, **`secret_ciphertext`**, `nonce`, `key_id` – Passwörter/Keys **nur verschlüsselt** |
+| `users` | App-Benutzer, `public_key (X25519)`, `role`, Status |
+| `vault_keys` | pro Benutzer verschlüsselter Vault-Schlüssel (`wrapped_key`) |
+| `permissions` | Ordner-ACL: Benutzer/Gruppe → lesen / verbinden / bearbeiten / Passwort anzeigen |
+| `audit_log` | Wer hat wann was geöffnet/geändert/Passwort angezeigt (append-only) |
+| `change_log` | Server-seitige fortlaufende Revisionsnummer für den Delta-Sync |
+
+`settings_json` hält protokollspezifische Optionen (Auflösung, Gateway, Jump-Host, Start-URL …) → neue Protokolle (VNC, Telnet, SFTP, PowerShell-Remoting …) ohne Schema-Änderung erweiterbar. Jedes Protokoll implementiert `IConnectionProvider` (Einstellungs-Editor + Verbindungs-View).
+
+---
+
+## 4. Sicherheit
+
+**Grundsatz: Zero-Knowledge gegenüber der Datenbank.** Wer Zugriff auf PostgreSQL/SQL Server oder die `.itdesk`-Datei hat (DBA, Backup, Angreifer), sieht keine Passwörter.
+
+1. **Envelope-Encryption**
+   - Jede Datenquelle hat einen zufälligen 256-bit *Vault-Key*.
+   - Secrets werden clientseitig mit **AES-256-GCM** unter dem Vault-Key verschlüsselt; die Datensatz-ID ist Associated Data (verhindert Vertauschen von Ciphertexten).
+   - Der Vault-Key wird pro Benutzer mit dessen **X25519-Public-Key** verpackt. Der Private-Key des Benutzers ist mit einem aus dem Master-Passwort per **Argon2id** (m=64 MiB, t=3, p=4) abgeleiteten Schlüssel geschützt.
+   - Benutzer anlegen = Admin verpackt den Vault-Key für den neuen Public-Key. Benutzer entfernen = **Key-Rotation** (neuer Vault-Key, Re-Encrypt).
+2. **`.itdesk`-Datei**: gesamte Datei verschlüsselt (SQLCipher) + Secrets zusätzlich feldverschlüsselt. Optional Schlüsseldatei / Windows Hello / Touch ID. *(Beim Implementieren prüfen: welches SQLCipher-Bundle für Microsoft.Data.Sqlite gepflegt ist; Fallback ist Verschlüsselung aller Inhaltsfelder auf Anwendungsebene.)*
+3. **Datenbankverbindung**: TLS erzwungen (Zertifikatsprüfung, optional Pinning). DB-Zugangsdaten im OS-Schlüsselspeicher, nie im Klartext in Config-Dateien.
+4. **Rechte serverseitig**: PostgreSQL **Row-Level-Security**, SQL Server über Views/Stored Procedures + eigene DB-Rollen. Damit greift die ACL auch, wenn jemand die DB direkt abfragt.
+5. **Benutzerverwaltung wie RDM**: Ein Einrichtungs-Assistent legt Schema, Rollen (`itdesk_admin`, `itdesk_user`, `itdesk_readonly`) und Benutzer an; bei SQL Server optional **Windows-Authentifizierung / AD-Gruppen**.
+6. **Im Speicher**: Secrets nur kurzlebig in gepinnten Byte-Arrays, nach Gebrauch überschrieben (`CryptographicOperations.ZeroMemory`); Auto-Lock nach Inaktivität; Zwischenablage wird nach 30 s geleert.
+7. **Audit**: append-only, mit Hash-Kette (jede Zeile enthält den Hash der vorherigen) → Manipulation erkennbar.
+8. **Supply Chain**: Paket-Schwachstellenprüfung in CI, Central Package Management mit festen Versionen, signierte Releases, SBOM.
+
+---
+
+## 5. Offline-Modus & Synchronisation
+
+- Jede Server-Datenquelle hat einen **lokalen verschlüsselten Cache** im Benutzerprofil.
+- Lesen läuft **immer gegen den lokalen Cache** → UI ist sofort schnell, auch bei langsamer DB.
+- **Pull**: Server liefert Änderungen seit der letzten bekannten Revisionsnummer (`change_log`). Hintergrund-Polling (z. B. 30 s), bei PostgreSQL zusätzlich `LISTEN/NOTIFY`, bei SQL Server optional Query Notifications.
+- **Push**: lokale Änderungen landen in einer **Outbox**-Tabelle und werden übertragen, sobald die Verbindung wieder da ist.
+- **Konflikte**: optimistisches Locking über `version`. Feld-für-Feld-Merge; nur wenn dasselbe Feld beidseitig geändert wurde, Dialog „meine / Server / zusammenführen“.
+- Offline-Verfügbarkeit **pro Ordner/Datenquelle durch Admin steuerbar** (z. B. „Passwörter nicht offline cachen“), mit Ablaufzeit für den Cache.
+- Löschungen als Tombstones (`deleted = true`), damit sie sauber synchronisiert werden.
+
+---
+
+## 6. Plattformen & Installation
+
+| Plattform | Paket | Besonderheiten |
+|---|---|---|
+| Windows 10/11 (x64, ARM64) | **MSI** (WiX) + Velopack-Setup | Startmenü, `.itdesk`-Verknüpfung, Auto-Update, Code-Signing |
+| macOS 12+ (Intel + Apple Silicon) | **.app im DMG**, signiert & notarisiert | Native Menüleiste, Keychain, Touch ID |
+| Linux (x64, ARM64) | **AppImage**, `.deb`, `.rpm` | Secret Service (GNOME Keyring/KWallet) |
+
+Erster Start: Assistent „Neue `.itdesk`-Datei anlegen“ oder „Mit PostgreSQL / SQL Server verbinden“ (inkl. Schema-Anlage & Admin-Benutzer).
+
+---
+
+## 7. Roadmap
+
+| Phase | Inhalt |
+|---|---|
+| **0 – Fundament** | Solution-Struktur, Avalonia-Gerüst, CI, `.itdesk`-Datei, Vault/Crypto, Ordnerbaum + Sitzungs-CRUD |
+| **1 – MVP** | SSH (eingebettetes Terminal), Web (eingebettet), RDP extern (mstsc / FreeRDP), Suche, Import aus RDM/Royal TS/mRemoteNG |
+| **2 – Team** | PostgreSQL + SQL Server, Benutzer/Rollen/ACL, Offline-Cache, Sync, Audit-Log |
+| **3 – RDP eingebettet** | IronRDP in Tabs, RD-Gateway, Multi-Monitor, Laufwerk-/Zwischenablage-Umleitung |
+| **4 – Erweiterungen** | VNC, SFTP-Browser, Telnet, PowerShell/WinRM, Passwort-Generator, Plugin-API |
+
+---
+
+## 8. Nächste Schritte
+
+1. ~~.NET 10 SDK installieren~~ ✅ (10.0.404 + VS Build Tools für Native AOT)
+2. ~~Git-Repo, Solution-Struktur, Avalonia-App mit Branding, AOT-Prüfung aller Treiber~~ ✅. Ergebnisse siehe [MESSUNGEN.md](MESSUNGEN.md).
+   **Performance-Budget** (Native AOT): Kaltstart < 0,5 s ✅ (~0,1–0,3 s) · RAM im Leerlauf < 80 MB ✅ mit Software-Rendering (47 MB), ❌ mit GPU-Rendering (143 MB, davon ~95 MB GPU-Treiber) · Installation < 40 MB: aktuell 37,6 MB ohne Treiber, mit Treibern ~55–60 MB → Budget auf **< 60 MB unkomprimiert** angepasst. Budget-Messung als CI-Schritt einrichten.
+3. `ITDesk.Crypto` + `.itdesk`-Dateiformat inkl. Tests.
+4. UI-Grundgerüst: Ordnerbaum, Tabs, Sitzungseditor.

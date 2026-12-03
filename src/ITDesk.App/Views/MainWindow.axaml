@@ -1,0 +1,48 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:ITDesk.App.ViewModels"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d" d:DesignWidth="1100" d:DesignHeight="680"
+        x:Class="ITDesk.App.Views.MainWindow"
+        x:DataType="vm:MainViewModel"
+        Icon="/Assets/itdesk.ico"
+        Title="IT-Desk"
+        Width="1100" Height="680" MinWidth="720" MinHeight="420"
+        WindowStartupLocation="CenterScreen">
+
+    <Design.DataContext>
+        <vm:MainViewModel />
+    </Design.DataContext>
+
+    <Grid ColumnDefinitions="280,Auto,*">
+        <!-- Seitenleiste: Datenquelle + Ordnerbaum (Platzhalter) -->
+        <DockPanel Grid.Column="0" Background="{DynamicResource SidebarBrush}">
+            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="10" Margin="16,16,16,12">
+                <Viewbox Width="28" Height="28">
+                    <Canvas Width="80" Height="80">
+                        <Path Data="{StaticResource SignetPartA}" Fill="{DynamicResource SignetPrimaryBrush}" />
+                        <Path Data="{StaticResource SignetPartB}" Fill="{DynamicResource SignetAccentBrush}" />
+                    </Canvas>
+                </Viewbox>
+                <TextBlock Text="IT-Desk" FontSize="20" FontWeight="Bold" VerticalAlignment="Center" />
+            </StackPanel>
+            <TextBlock DockPanel.Dock="Top" Text="{Binding DataSourceName}" Margin="16,0,16,8" Opacity="0.7" />
+            <TreeView ItemsSource="{Binding Folders}" Margin="8,0,8,8">
+                <TreeView.ItemTemplate>
+                    <TreeDataTemplate DataType="vm:FolderNode" ItemsSource="{Binding Children}">
+                        <TextBlock Text="{Binding Name}" />
+                    </TreeDataTemplate>
+                </TreeView.ItemTemplate>
+            </TreeView>
+        </DockPanel>
+
+        <GridSplitter Grid.Column="1" Width="1" ResizeDirection="Columns" />
+
+        <!-- Arbeitsbereich: hier kommen später die Sitzungs-Tabs (RDP/SSH/Web) -->
+        <StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="8">
+            <TextBlock Text="Willkommen bei IT-Desk" FontSize="24" FontWeight="SemiBold" HorizontalAlignment="Center" />
+            <TextBlock Text="Wähle links eine Sitzung aus oder lege eine neue an." Opacity="0.7" HorizontalAlignment="Center" />
+        </StackPanel>
+    </Grid>
+</Window>

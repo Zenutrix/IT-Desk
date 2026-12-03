@@ -1,0 +1,632 @@
+[
+  {
+    "file": "01_Logos/auf-dunkel/IT-Desk-gestapelt-auf-dunkel-1200.png",
+    "bytes": 37092,
+    "sha256": "e3d80df5e511763b03c8f5c290c987dc720dc023cf770eb1e0e8fdae01e4cfc9"
+  },
+  {
+    "file": "01_Logos/auf-dunkel/IT-Desk-gestapelt-auf-dunkel-2400.png",
+    "bytes": 79845,
+    "sha256": "bb16cdabe4835a305307a6142beed7b49611bb772853a24d0ff93bd8d234c18f"
+  },
+  {
+    "file": "01_Logos/auf-dunkel/IT-Desk-gestapelt-auf-dunkel-600.png",
+    "bytes": 18343,
+    "sha256": "d18495d850235c9ed82303ade098fbe99b8c6eb004322d5f609f73e8636a688c"
+  },
+  {
+    "file": "01_Logos/auf-dunkel/IT-Desk-gestapelt-auf-dunkel.svg",
+    "bytes": 2164,
+    "sha256": "a1420e577f24da613c780bc353b61c2e4ceaa5b36a963b2163f4e5be2c776c4f"
+  },
+  {
+    "file": "01_Logos/auf-dunkel/IT-Desk-horizontal-auf-dunkel-1200.png",
+    "bytes": 25777,
+    "sha256": "9bfa75d6b975906adeb09559d53de39e2a9ab4d0d6ce08c6ca664eaaf1f09350"
+  },
+  {
+    "file": "01_Logos/auf-dunkel/IT-Desk-horizontal-auf-dunkel-2400.png",
+    "bytes": 53874,
+    "sha256": "c8d039c965cfb70bb20930f33a5e619ffd33b3d167e3736a3979dca17bf4b383"
+  },
+  {
+    "file": "01_Logos/auf-dunkel/IT-Desk-horizontal-auf-dunkel-600.png",
+    "bytes": 13153,
+    "sha256": "1e49d93ae604113a55c260f79fa3351c00d65b5f8100bc60ff25f8aa34bab9e8"
+  },
+  {
+    "file": "01_Logos/auf-dunkel/IT-Desk-horizontal-auf-dunkel.svg",
+    "bytes": 2164,
+    "sha256": "9c665acc9888597201124127d0563bdc08ba326e17e3c4deb97b975e7ca48c33"
+  },
+  {
+    "file": "01_Logos/auf-dunkel/IT-Desk-signet-auf-dunkel-1024.png",
+    "bytes": 7365,
+    "sha256": "49d148acf8ba998f79ebc4694e9f76eb14168b3f62c2c28ab2443f065c924dad"
+  },
+  {
+    "file": "01_Logos/auf-dunkel/IT-Desk-signet-auf-dunkel-128.png",
+    "bytes": 1078,
+    "sha256": "f479e69e612f169ada8228cfd6ed4fea205402f448a3a8cce3a40ecd9f999d0e"
+  },
+  {
+    "file": "01_Logos/auf-dunkel/IT-Desk-signet-auf-dunkel-256.png",
+    "bytes": 1740,
+    "sha256": "bdda956bfd9d054a6d716cf7c357206789d45ad0598cd023ec33ebce9fd9e49e"
+  },
+  {
+    "file": "01_Logos/auf-dunkel/IT-Desk-signet-auf-dunkel-32.png",
+    "bytes": 686,
+    "sha256": "67aab8204f4026a8b4273eab0fe8dcae5412c873d5c4435520610e9e6faef2ae"
+  },
+  {
+    "file": "01_Logos/auf-dunkel/IT-Desk-signet-auf-dunkel-512.png",
+    "bytes": 3081,
+    "sha256": "d8c686b8c960389b14cdd361c8302ade315aff8e3967db6a1ef06ca73a831db4"
+  },
+  {
+    "file": "01_Logos/auf-dunkel/IT-Desk-signet-auf-dunkel-64.png",
+    "bytes": 806,
+    "sha256": "09ba2e50a0375ead856d8cacf9e673c7c68302f307a769a1dbc5d203f610ca10"
+  },
+  {
+    "file": "01_Logos/auf-dunkel/IT-Desk-signet-auf-dunkel.svg",
+    "bytes": 356,
+    "sha256": "932eae0ae601074e79a19060e0920890867599fe0c815809df13d625e59dac54"
+  },
+  {
+    "file": "01_Logos/auf-dunkel/IT-Desk-wortmarke-auf-dunkel-1200.png",
+    "bytes": 29721,
+    "sha256": "74f83f0ff809aa0b568cd46e30cc65e95bacbd94d1288d004723f83f2a12ac81"
+  },
+  {
+    "file": "01_Logos/auf-dunkel/IT-Desk-wortmarke-auf-dunkel-2400.png",
+    "bytes": 63542,
+    "sha256": "a38c426eec86e12b8f4f1fa0e6e868fff629526bf508a4e168c3e9c9738d1917"
+  },
+  {
+    "file": "01_Logos/auf-dunkel/IT-Desk-wortmarke-auf-dunkel-600.png",
+    "bytes": 14868,
+    "sha256": "745420dc47030caa0e6d7332154884bc46c0c34a6f2a8187ed0eec73e3c20d73"
+  },
+  {
+    "file": "01_Logos/auf-dunkel/IT-Desk-wortmarke-auf-dunkel.svg",
+    "bytes": 1979,
+    "sha256": "b7737837e41227f4ad7dfc36316c8c66c783e85b678eaea3f00ae18d331bd2b8"
+  },
+  {
+    "file": "01_Logos/hell/IT-Desk-gestapelt-hell-1200.png",
+    "bytes": 24717,
+    "sha256": "596d3c2c1ae284cf2623e5464e49ac1056626f939723f36ddf078dd17e5811fd"
+  },
+  {
+    "file": "01_Logos/hell/IT-Desk-gestapelt-hell-2400.png",
+    "bytes": 56475,
+    "sha256": "8f83d4a1badb256dccb61f3beee9f84fa277a4b6cf00afec87bb89eecace78ee"
+  },
+  {
+    "file": "01_Logos/hell/IT-Desk-gestapelt-hell-600.png",
+    "bytes": 12177,
+    "sha256": "ed66a1a43b5d0e5677068d3862140376774db44bc0e3a0c6c88b7017f0c74977"
+  },
+  {
+    "file": "01_Logos/hell/IT-Desk-gestapelt-hell.svg",
+    "bytes": 2117,
+    "sha256": "9326cf9c1c2be11f2d59f2b3daa17b8cbc70fefc7c237aed3f1a449f0be99a34"
+  },
+  {
+    "file": "01_Logos/hell/IT-Desk-horizontal-hell-1200.png",
+    "bytes": 17358,
+    "sha256": "9c4fb948a9f331db6f46a5f1e3af51494b10fc8dce34a3038eaac305d03006ee"
+  },
+  {
+    "file": "01_Logos/hell/IT-Desk-horizontal-hell-2400.png",
+    "bytes": 36414,
+    "sha256": "41e37d755469f0308b955133cc7b1b23a237b4269af50bbd342d6f689c089d89"
+  },
+  {
+    "file": "01_Logos/hell/IT-Desk-horizontal-hell-600.png",
+    "bytes": 8853,
+    "sha256": "18a2ef6b731a76997ec9f08a78819e5fa53e770e378627f178700de15621668f"
+  },
+  {
+    "file": "01_Logos/hell/IT-Desk-horizontal-hell.svg",
+    "bytes": 2117,
+    "sha256": "f1661a33af8928c9a668b783e8904e6db9ac4c65e89736820d543c053c1c7528"
+  },
+  {
+    "file": "01_Logos/hell/IT-Desk-signet-hell-1024.png",
+    "bytes": 6369,
+    "sha256": "38e8ba408cbabf8b3c424503e10fea32261cbf8dd9a1e58713f2526f0bae313d"
+  },
+  {
+    "file": "01_Logos/hell/IT-Desk-signet-hell-128.png",
+    "bytes": 905,
+    "sha256": "189d228d73a3188cfb9aeeea3a55b8bf34aa1d89ac5ac50c3f41a38e8d834869"
+  },
+  {
+    "file": "01_Logos/hell/IT-Desk-signet-hell-256.png",
+    "bytes": 1394,
+    "sha256": "67fba62b01f5829775eb013886a6560d1881f84f5add56324081fd754303f7a7"
+  },
+  {
+    "file": "01_Logos/hell/IT-Desk-signet-hell-32.png",
+    "bytes": 626,
+    "sha256": "33d322836dd58fbc3ec0ce2907831a95aee95217cb778cdb0e5eaca90994b395"
+  },
+  {
+    "file": "01_Logos/hell/IT-Desk-signet-hell-512.png",
+    "bytes": 2545,
+    "sha256": "3487844e79a7e91c61332a7b94f7230255d722bee7186cfd0db50b3c92599c7e"
+  },
+  {
+    "file": "01_Logos/hell/IT-Desk-signet-hell-64.png",
+    "bytes": 694,
+    "sha256": "55b55fef7d155fc44c7c9b0ca9ca7fa971e45515c63414315eb1f16aa12e65d4"
+  },
+  {
+    "file": "01_Logos/hell/IT-Desk-signet-hell.svg",
+    "bytes": 309,
+    "sha256": "f06a9ab224dbf7969647efbb79d381ec83271cf838a10d0810c64dc86d3032d4"
+  },
+  {
+    "file": "01_Logos/hell/IT-Desk-wortmarke-hell-1200.png",
+    "bytes": 19744,
+    "sha256": "38becdfa4f13a63aa24ac45e2c27b521b5a2b722f72839ab32346ccc48d42711"
+  },
+  {
+    "file": "01_Logos/hell/IT-Desk-wortmarke-hell-2400.png",
+    "bytes": 42530,
+    "sha256": "d82b0e64f92fb15599cb85846224ed9100828aaa87ec1f944fefffca51b0b35f"
+  },
+  {
+    "file": "01_Logos/hell/IT-Desk-wortmarke-hell-600.png",
+    "bytes": 9655,
+    "sha256": "dc7636b5a6a6b262fbb1a919fda47c13b93541648a6201d6c86cca53cfffaeb7"
+  },
+  {
+    "file": "01_Logos/hell/IT-Desk-wortmarke-hell.svg",
+    "bytes": 1932,
+    "sha256": "325738999c3f337b8eb8f6ff4a612b6291f8a81fe9e3fe09bb381994f7f3edad"
+  },
+  {
+    "file": "01_Logos/original/IT-Desk-gestapelt-original-1200.png",
+    "bytes": 34789,
+    "sha256": "a0697dc0877eeac2cc386e3eb68c593b9e3616e1f142d1ae0efbd5e5180562d7"
+  },
+  {
+    "file": "01_Logos/original/IT-Desk-gestapelt-original-2400.png",
+    "bytes": 74470,
+    "sha256": "57f51b60ae8edc067b33567f518fea16239616f2811d8f7a1b128040c050019d"
+  },
+  {
+    "file": "01_Logos/original/IT-Desk-gestapelt-original-600.png",
+    "bytes": 17372,
+    "sha256": "9b6051d64f579e570dc5d41d40b571755863758636e5fd0b89b4014a0b06b11d"
+  },
+  {
+    "file": "01_Logos/original/IT-Desk-gestapelt-original.svg",
+    "bytes": 2117,
+    "sha256": "db11bd96f3037ee8f60f67488fae5d746e92f35254a6e91a898004a8a14a82b1"
+  },
+  {
+    "file": "01_Logos/original/IT-Desk-horizontal-original-1200.png",
+    "bytes": 24616,
+    "sha256": "7a831427531e5324c2c01feef28aab9d031717eaa4307e9100b5aadf4243ccd9"
+  },
+  {
+    "file": "01_Logos/original/IT-Desk-horizontal-original-2400.png",
+    "bytes": 51152,
+    "sha256": "15e29b60cf51fec06a36c9b09cc8e3ffea3226edbb00cc32af63d1bdb5a443a5"
+  },
+  {
+    "file": "01_Logos/original/IT-Desk-horizontal-original-600.png",
+    "bytes": 12900,
+    "sha256": "f8f3b13746495264756563d1521e4f308398fc8934eddfde45f8bf861a88cc27"
+  },
+  {
+    "file": "01_Logos/original/IT-Desk-horizontal-original.svg",
+    "bytes": 2117,
+    "sha256": "236c40f41cc2eb2b7c8647f66f4b49da9303eff9260739ccf7874d51701b7706"
+  },
+  {
+    "file": "01_Logos/original/IT-Desk-signet-original-1024.png",
+    "bytes": 6551,
+    "sha256": "bfc3c9002c9922883be4ab664224c3330fd3b72b5feff5e47259ab9d754ccebe"
+  },
+  {
+    "file": "01_Logos/original/IT-Desk-signet-original-128.png",
+    "bytes": 1051,
+    "sha256": "c4448f57d546427f678c70aa7c071e2cafc69f222187fef8803e5562d15c021f"
+  },
+  {
+    "file": "01_Logos/original/IT-Desk-signet-original-256.png",
+    "bytes": 1577,
+    "sha256": "dd0c10f275bc294ba3c3d27c23489272d598ceafb6af0d03a4b1f129090406c3"
+  },
+  {
+    "file": "01_Logos/original/IT-Desk-signet-original-32.png",
+    "bytes": 700,
+    "sha256": "e9730196bb044d3a6b2987ef3583ba6946046cf155891bc09c63608b34df91c5"
+  },
+  {
+    "file": "01_Logos/original/IT-Desk-signet-original-512.png",
+    "bytes": 2714,
+    "sha256": "aba80ff29e19ab08e00c397953be1c8181cf179e74d2f5545c937d1ad0986d45"
+  },
+  {
+    "file": "01_Logos/original/IT-Desk-signet-original-64.png",
+    "bytes": 859,
+    "sha256": "e89782ba207bcf289d62884c24a475c109f92f282bb2b63f817de45c779e96fe"
+  },
+  {
+    "file": "01_Logos/original/IT-Desk-signet-original.svg",
+    "bytes": 309,
+    "sha256": "63c5e9e932f92b89d702059a481d26d37d52473badf95f826204a54031429863"
+  },
+  {
+    "file": "01_Logos/original/IT-Desk-wortmarke-original-1200.png",
+    "bytes": 28455,
+    "sha256": "2669c03661482631fed865f07dde9bcfffdc0c86cab06c6aade6f6b5bb289d21"
+  },
+  {
+    "file": "01_Logos/original/IT-Desk-wortmarke-original-2400.png",
+    "bytes": 60105,
+    "sha256": "ec10ea2b7324b25d4b8ddd81136b53c4d8e6d67b747b7bd8bf47f594d4c9cd71"
+  },
+  {
+    "file": "01_Logos/original/IT-Desk-wortmarke-original-600.png",
+    "bytes": 14418,
+    "sha256": "d81140248b53ef9221f92b8503f5600e6065d55d856fe9e06a4abd8b482c8b9d"
+  },
+  {
+    "file": "01_Logos/original/IT-Desk-wortmarke-original.svg",
+    "bytes": 1932,
+    "sha256": "a3e9eedb3d61b00f7fa4e7fd931745d06fd44ad855bf492e777cbdfe1fce0ae1"
+  },
+  {
+    "file": "01_Logos/schwarz/IT-Desk-gestapelt-schwarz-1200.png",
+    "bytes": 22389,
+    "sha256": "c4560e29f719d5ff0276f86dff5cabfc9938f2a9981e34d233537cfbd62463b0"
+  },
+  {
+    "file": "01_Logos/schwarz/IT-Desk-gestapelt-schwarz-2400.png",
+    "bytes": 51469,
+    "sha256": "8e31d2e44c1e44d0b5c891e6d7bd5489244fadec13737e6e27bfbc6ebb8d10c3"
+  },
+  {
+    "file": "01_Logos/schwarz/IT-Desk-gestapelt-schwarz-600.png",
+    "bytes": 10846,
+    "sha256": "ccfcf55a960933c7f5d756695ab61156dfe567a9b2db77a31eab231f6d86497d"
+  },
+  {
+    "file": "01_Logos/schwarz/IT-Desk-gestapelt-schwarz.svg",
+    "bytes": 2117,
+    "sha256": "7fcb8084ddea2da2da4bbcacf1fc3ecc6518243340f8e7acd931895f839289e7"
+  },
+  {
+    "file": "01_Logos/schwarz/IT-Desk-horizontal-schwarz-1200.png",
+    "bytes": 15427,
+    "sha256": "afba9b4dd180698dba97d272d899f3fc34f5adc8af6cd4df9043d1d1f537f50e"
+  },
+  {
+    "file": "01_Logos/schwarz/IT-Desk-horizontal-schwarz-2400.png",
+    "bytes": 32483,
+    "sha256": "53b9876e9551a1717f03487fef6761ce5e2188b15390abb5de713aa3585818db"
+  },
+  {
+    "file": "01_Logos/schwarz/IT-Desk-horizontal-schwarz-600.png",
+    "bytes": 7799,
+    "sha256": "4e1f13aef013da19920d7a19e093dea2ed678b1d44ab133f2104f7e87a22e4d8"
+  },
+  {
+    "file": "01_Logos/schwarz/IT-Desk-horizontal-schwarz.svg",
+    "bytes": 2117,
+    "sha256": "6cc5ce0b006db315b23d494d5cef88d6536f6cd942e42bf10b09ae9a5984483d"
+  },
+  {
+    "file": "01_Logos/schwarz/IT-Desk-signet-schwarz-1024.png",
+    "bytes": 6147,
+    "sha256": "112032b750ffe6f13f8c041ee1cb0b6e0ced3d321e97179a607e9a431e02f947"
+  },
+  {
+    "file": "01_Logos/schwarz/IT-Desk-signet-schwarz-128.png",
+    "bytes": 673,
+    "sha256": "890c9975ca17417cd6d132639108303cdf122975dcd9f2872802dc5155d7ad5e"
+  },
+  {
+    "file": "01_Logos/schwarz/IT-Desk-signet-schwarz-256.png",
+    "bytes": 1179,
+    "sha256": "f3d5de2944fb8c93da8c0432a36a073a980a8b5cb1056a09b5ad0f0f3431f67f"
+  },
+  {
+    "file": "01_Logos/schwarz/IT-Desk-signet-schwarz-32.png",
+    "bytes": 415,
+    "sha256": "4719b70c394b950fc9fa542a8fb3ec4905e5a799a3ea643cd2e84251d6a9a4f6"
+  },
+  {
+    "file": "01_Logos/schwarz/IT-Desk-signet-schwarz-512.png",
+    "bytes": 2323,
+    "sha256": "5f5de43a0016864d8b6ded8e80fbcd0c446a1fe90ef85786f107c36e6acc553b"
+  },
+  {
+    "file": "01_Logos/schwarz/IT-Desk-signet-schwarz-64.png",
+    "bytes": 486,
+    "sha256": "41f23a7dad67be9bbce9dd4ae3a7ec27707bd35ff70b63071d6e5d381d2f7f69"
+  },
+  {
+    "file": "01_Logos/schwarz/IT-Desk-signet-schwarz.svg",
+    "bytes": 309,
+    "sha256": "52a3a5dbb29d57d90cbe3f64c3db8aa571bcfd42ea7a89f431d57cab5e477b33"
+  },
+  {
+    "file": "01_Logos/schwarz/IT-Desk-wortmarke-schwarz-1200.png",
+    "bytes": 17799,
+    "sha256": "979949db32f64345dc969b7550f1b90391fdf0364a3d03e40741bdc08d93b1a3"
+  },
+  {
+    "file": "01_Logos/schwarz/IT-Desk-wortmarke-schwarz-2400.png",
+    "bytes": 37988,
+    "sha256": "1fce3015cdfe5d44418e4aac0fd56bd701bdf05e1d6977089cbfd8f32d17a30a"
+  },
+  {
+    "file": "01_Logos/schwarz/IT-Desk-wortmarke-schwarz-600.png",
+    "bytes": 8694,
+    "sha256": "296f2a7dee69f8940de61c128b825d457248e40b4aa7b2e47e88581ce5ecdbcf"
+  },
+  {
+    "file": "01_Logos/schwarz/IT-Desk-wortmarke-schwarz.svg",
+    "bytes": 1932,
+    "sha256": "91a224be6a1483679ca6ce64607ef161edee60053bcd0ee66b2d04fccaf1c158"
+  },
+  {
+    "file": "01_Logos/weiss/IT-Desk-gestapelt-weiss-1200.png",
+    "bytes": 24553,
+    "sha256": "b6b473eff48e262f354324a3de187fcdef25fc0aeb22cd827c514e4d6e75dcb7"
+  },
+  {
+    "file": "01_Logos/weiss/IT-Desk-gestapelt-weiss-2400.png",
+    "bytes": 56275,
+    "sha256": "80e48db70f2fe2428ce086a60229bae59b0a5ff6c104de590124769922d8dfec"
+  },
+  {
+    "file": "01_Logos/weiss/IT-Desk-gestapelt-weiss-600.png",
+    "bytes": 11990,
+    "sha256": "4ca6116d4a1b924d3d407dd70cfd1aa593dfb9aabf64e8d0990aebf24eaea7d0"
+  },
+  {
+    "file": "01_Logos/weiss/IT-Desk-gestapelt-weiss.svg",
+    "bytes": 2117,
+    "sha256": "d1fb3ee69da8544ed9e783a11bc5238b85cc79c948368967a3733a00db72cd4c"
+  },
+  {
+    "file": "01_Logos/weiss/IT-Desk-horizontal-weiss-1200.png",
+    "bytes": 17135,
+    "sha256": "5ffe1755d2090233495976ea8303726a9d3246f6dc87e4813c1b3c441f4dc461"
+  },
+  {
+    "file": "01_Logos/weiss/IT-Desk-horizontal-weiss-2400.png",
+    "bytes": 36135,
+    "sha256": "9e63003ca15529f49f81692b668d5298803dff4f47e9ff51b108d7a060e9cb14"
+  },
+  {
+    "file": "01_Logos/weiss/IT-Desk-horizontal-weiss-600.png",
+    "bytes": 8611,
+    "sha256": "d739d2a0bae8ae49a23538a0f47739277bf60555f4753a9d7c6a673a19e6a42a"
+  },
+  {
+    "file": "01_Logos/weiss/IT-Desk-horizontal-weiss.svg",
+    "bytes": 2117,
+    "sha256": "7487ee3be57e42099c648b6515fc6d86338f5fc90fc87b21a65ef317342e8716"
+  },
+  {
+    "file": "01_Logos/weiss/IT-Desk-signet-weiss-1024.png",
+    "bytes": 6204,
+    "sha256": "81a5ee1d7b3efdec57b6900f1c5f27fc6604e464c48a0e2de1c1bfd1aa783233"
+  },
+  {
+    "file": "01_Logos/weiss/IT-Desk-signet-weiss-128.png",
+    "bytes": 711,
+    "sha256": "8ade352fca9f9bb3b81b367927366de4fa38b627f6be0326cb8630aaed9a03be"
+  },
+  {
+    "file": "01_Logos/weiss/IT-Desk-signet-weiss-256.png",
+    "bytes": 1228,
+    "sha256": "f3efcf28585ce298fa98fb36dca76d94cf23aec8ba749dad08c8353c50606f53"
+  },
+  {
+    "file": "01_Logos/weiss/IT-Desk-signet-weiss-32.png",
+    "bytes": 457,
+    "sha256": "bd9dee3911ca4678b0dd22aaadc111ebb215bf4f0038360e472c3d5df3bc4f29"
+  },
+  {
+    "file": "01_Logos/weiss/IT-Desk-signet-weiss-512.png",
+    "bytes": 2378,
+    "sha256": "f52d10287ee3bb93a7591e2fff3b9f309ba09afc9bf9cffceaf0c82691878d80"
+  },
+  {
+    "file": "01_Logos/weiss/IT-Desk-signet-weiss-64.png",
+    "bytes": 521,
+    "sha256": "cbe6eb5e2ba72f6c0b52337a92b5ebb7637b5f2b11d83b0894dda4aa3396c43e"
+  },
+  {
+    "file": "01_Logos/weiss/IT-Desk-signet-weiss.svg",
+    "bytes": 309,
+    "sha256": "cee6f31d1517d1bd5552578c4d7595fb1c10ffc564f6baafbe0e22567f64e8cf"
+  },
+  {
+    "file": "01_Logos/weiss/IT-Desk-wortmarke-weiss-1200.png",
+    "bytes": 19744,
+    "sha256": "38becdfa4f13a63aa24ac45e2c27b521b5a2b722f72839ab32346ccc48d42711"
+  },
+  {
+    "file": "01_Logos/weiss/IT-Desk-wortmarke-weiss-2400.png",
+    "bytes": 42530,
+    "sha256": "d82b0e64f92fb15599cb85846224ed9100828aaa87ec1f944fefffca51b0b35f"
+  },
+  {
+    "file": "01_Logos/weiss/IT-Desk-wortmarke-weiss-600.png",
+    "bytes": 9655,
+    "sha256": "dc7636b5a6a6b262fbb1a919fda47c13b93541648a6201d6c86cca53cfffaeb7"
+  },
+  {
+    "file": "01_Logos/weiss/IT-Desk-wortmarke-weiss.svg",
+    "bytes": 1932,
+    "sha256": "325738999c3f337b8eb8f6ff4a612b6291f8a81fe9e3fe09bb381994f7f3edad"
+  },
+  {
+    "file": "02_App-Icons/IT-Desk-App-dunkel-1024.png",
+    "bytes": 7309,
+    "sha256": "f6e943f402e6a40f1bd680231d6b0997ebd544067867fdbed8a1828414c67921"
+  },
+  {
+    "file": "02_App-Icons/IT-Desk-App-dunkel-128.png",
+    "bytes": 1081,
+    "sha256": "288d212d47f6cf131e57cdbcf394d1f353311553c17b18e2c5e417c256b8f2e3"
+  },
+  {
+    "file": "02_App-Icons/IT-Desk-App-dunkel-16.png",
+    "bytes": 500,
+    "sha256": "3b9b58753c089539cac58fed4f9e02c56dfef1e7b53cac60096018a099bb165a"
+  },
+  {
+    "file": "02_App-Icons/IT-Desk-App-dunkel-180.png",
+    "bytes": 1478,
+    "sha256": "5ddc01d5f2431a5ac4023cb79012fed906637c53c828b81d9ba8dd4f02233899"
+  },
+  {
+    "file": "02_App-Icons/IT-Desk-App-dunkel-192.png",
+    "bytes": 1435,
+    "sha256": "31f0f22a78a8af1dfe520d222dc4ef4dc43e589258753372791ca1249484448b"
+  },
+  {
+    "file": "02_App-Icons/IT-Desk-App-dunkel-24.png",
+    "bytes": 709,
+    "sha256": "54488c7b6182b45fd11237dc9ff4a2996f467db51c35edb5fbaeb5175a1b60d5"
+  },
+  {
+    "file": "02_App-Icons/IT-Desk-App-dunkel-256.png",
+    "bytes": 1752,
+    "sha256": "b0e4cfe973dc6b82137bd9a2ed41a1db40d6e5953d38816f1a84359858c5b1c1"
+  },
+  {
+    "file": "02_App-Icons/IT-Desk-App-dunkel-32.png",
+    "bytes": 625,
+    "sha256": "28d9a4acc88ceb35fba9f7be9d5f906c092466b5c591a85f4d4ffa48c0380184"
+  },
+  {
+    "file": "02_App-Icons/IT-Desk-App-dunkel-48.png",
+    "bytes": 832,
+    "sha256": "88d9b0439f77e7eda108c7fca0bc410b7d532333628536fe940f69d86641d698"
+  },
+  {
+    "file": "02_App-Icons/IT-Desk-App-dunkel-512.png",
+    "bytes": 3003,
+    "sha256": "cc850c537053f134ae8bcdd7b105bdd0160bf77fb1a94ec5a07ce252b5b5db40"
+  },
+  {
+    "file": "02_App-Icons/IT-Desk-App-dunkel-64.png",
+    "bytes": 755,
+    "sha256": "69fe02d8b341a90d723ec1f241fb3b9da6dafd85d3c8cc8c31688706a7a31ea7"
+  },
+  {
+    "file": "02_App-Icons/IT-Desk-App-dunkel.svg",
+    "bytes": 364,
+    "sha256": "e37a8fee7473a499d683bd32a5a219d09f7429eb109f02242d2988cd56e5e4d3"
+  },
+  {
+    "file": "02_App-Icons/IT-Desk-App-hell-1024.png",
+    "bytes": 7326,
+    "sha256": "dbd71d39f6b9bf285c43830608d1c18f25de830fcadce86fbcf289a8b988e74a"
+  },
+  {
+    "file": "02_App-Icons/IT-Desk-App-hell-128.png",
+    "bytes": 1069,
+    "sha256": "0d5321caefc01b8e13f95153e1c0be4467275882267bf2bc9520575810205b36"
+  },
+  {
+    "file": "02_App-Icons/IT-Desk-App-hell-16.png",
+    "bytes": 494,
+    "sha256": "aa15aea8189255abb803559529f9719e149250a63550f19468a2307ead798713"
+  },
+  {
+    "file": "02_App-Icons/IT-Desk-App-hell-180.png",
+    "bytes": 1426,
+    "sha256": "312741c005d92635bbdb27f9180b8d676df047ca641bba567ae92a52c645e8d9"
+  },
+  {
+    "file": "02_App-Icons/IT-Desk-App-hell-192.png",
+    "bytes": 1379,
+    "sha256": "be0bda62e78426012ffabe172a594f70e92bed881539552a2d8989f822ab6c6c"
+  },
+  {
+    "file": "02_App-Icons/IT-Desk-App-hell-24.png",
+    "bytes": 691,
+    "sha256": "be335863780ac68b6b50ffd98fcf1c3dbf1a1e60c092c637832c0678dfef3d93"
+  },
+  {
+    "file": "02_App-Icons/IT-Desk-App-hell-256.png",
+    "bytes": 1668,
+    "sha256": "b04a95830ad0e6353d91ba7d45c01900735b61c29d27361dea5bbb1b9e3cdff9"
+  },
+  {
+    "file": "02_App-Icons/IT-Desk-App-hell-32.png",
+    "bytes": 649,
+    "sha256": "e7d8c8b558992d071e6f851e2d13b16582443ca2c7172894baa7cc18ed5c9146"
+  },
+  {
+    "file": "02_App-Icons/IT-Desk-App-hell-48.png",
+    "bytes": 828,
+    "sha256": "ba0bc4de824a40f07d630220efddc1bb57d41c0344f2c0c114b1664508f05651"
+  },
+  {
+    "file": "02_App-Icons/IT-Desk-App-hell-512.png",
+    "bytes": 3070,
+    "sha256": "6004558065306d524605775511bc60d20a435a0ab21581166b36f7819e5cf8df"
+  },
+  {
+    "file": "02_App-Icons/IT-Desk-App-hell-64.png",
+    "bytes": 800,
+    "sha256": "b5b420b5655e0ff2bd3aba5e43fb01752f3ab510637fe2974bc08280bf455679"
+  },
+  {
+    "file": "02_App-Icons/IT-Desk-App-hell.svg",
+    "bytes": 364,
+    "sha256": "48e867fc5446acfd5dd7faf1622eb6efb69c222ceeed79f4db776dccb5367fc4"
+  },
+  {
+    "file": "02_App-Icons/IT-Desk-dunkel.ico",
+    "bytes": 6372,
+    "sha256": "52758f03335cd650c2d9f6c24f300bf3fd643afa5050d9d82abd1af988d0f510"
+  },
+  {
+    "file": "02_App-Icons/IT-Desk-hell.ico",
+    "bytes": 6317,
+    "sha256": "236c07c602e7807bbee3066f31b2af0eb021f2c1bb7d2ca4edb2d5935beed0e6"
+  },
+  {
+    "file": "03_Marketing/IT-Desk-Marketing-editierbar.svg",
+    "bytes": 49303,
+    "sha256": "54842223dc01152cdc5473575d1a3b88da70f22bda2a07ea262e2d5788a265d7"
+  },
+  {
+    "file": "03_Marketing/IT-Desk-Social-1200x675.png",
+    "bytes": 42667,
+    "sha256": "6fe9d258c94a8ad5413a13a7755e4be8dde0deb50bfc19fd57f250864ce6d2e6"
+  },
+  {
+    "file": "03_Marketing/IT-Desk-Social-2400x1350.png",
+    "bytes": 93006,
+    "sha256": "10f81f7acc51ccdad9850e1295387ce383ea0cfa61d5a2c0d2473a07fa85d1f7"
+  },
+  {
+    "file": "IT-Desk-Uebersicht.png",
+    "bytes": 142312,
+    "sha256": "5a63078da719ae5a994b00bd0de3cfc241bdc17b54bbe719eca2e6fad2cb2858"
+  },
+  {
+    "file": "README-DE.md",
+    "bytes": 2323,
+    "sha256": "8ac6516a9164743751e35adb012373b37238f89f82b1b273199a76a4508cc7c5"
+  }
+]

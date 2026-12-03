@@ -1,0 +1,16 @@
+<Project>
+  <!-- Gemeinsame Einstellungen für alle IT-Desk-Projekte -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Ziel: alles Native-AOT-tauglich; Trim-/AOT-Warnungen sichtbar machen -->
+    <IsAotCompatible>true</IsAotCompatible>
+    <TrimmerSingleWarn>false</TrimmerSingleWarn>
+    <!-- Dapper.AOT erzeugt Datenzugriffscode zur Compile-Zeit (Interceptors) -->
+    <InterceptorsNamespaces>$(InterceptorsNamespaces);Dapper.AOT</InterceptorsNamespaces>
+    <Company>IT-Desk</Company>
+    <Product>IT-Desk</Product>
+  </PropertyGroup>
+</Project>

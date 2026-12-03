@@ -1,0 +1,39 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>ITDesk</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\itdesk.ico</ApplicationIcon>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <!-- Release-Builds als Native AOT (Maschinencode, keine JIT-Runtime) -->
+    <PublishAot>true</PublishAot>
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Themes.Fluent2" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.1" />
+    <PackageReference Include="AvaloniaUI.DiagnosticsSupport" Version="2.2.3">
+      <IncludeAssets Condition="'$(Configuration)' != 'Debug'">None</IncludeAssets>
+      <PrivateAssets Condition="'$(Configuration)' != 'Debug'">All</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ITDesk.Core\ITDesk.Core.csproj" />
+    <ProjectReference Include="..\ITDesk.Crypto\ITDesk.Crypto.csproj" />
+    <ProjectReference Include="..\ITDesk.Data.Sqlite\ITDesk.Data.Sqlite.csproj" />
+    <ProjectReference Include="..\ITDesk.Data.PostgreSql\ITDesk.Data.PostgreSql.csproj" />
+    <ProjectReference Include="..\ITDesk.Data.SqlServer\ITDesk.Data.SqlServer.csproj" />
+    <ProjectReference Include="..\ITDesk.Protocols.Rdp\ITDesk.Protocols.Rdp.csproj" />
+    <ProjectReference Include="..\ITDesk.Protocols.Ssh\ITDesk.Protocols.Ssh.csproj" />
+    <ProjectReference Include="..\ITDesk.Protocols.Web\ITDesk.Protocols.Web.csproj" />
+  </ItemGroup>
+</Project>

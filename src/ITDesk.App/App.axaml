@@ -1,0 +1,32 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="ITDesk.App.App"
+             RequestedThemeVariant="Default">
+    <!-- "Default" folgt dem System (hell/dunkel). -->
+
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.ThemeDictionaries>
+                <!-- Farben aus dem Logo-Paket 03 (assets/branding/README-DE.md) -->
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="SignetPrimaryBrush" Color="#142F50" />
+                    <SolidColorBrush x:Key="SignetAccentBrush" Color="#247BCC" />
+                    <SolidColorBrush x:Key="SidebarBrush" Color="#F4F7FA" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="SignetPrimaryBrush" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="SignetAccentBrush" Color="#65B4FF" />
+                    <SolidColorBrush x:Key="SidebarBrush" Color="#0C1828" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+
+            <!-- Signet als Vektor (Koordinaten 1:1 aus IT-Desk-signet-*.svg) -->
+            <StreamGeometry x:Key="SignetPartA">M0,0 L56,0 L56,20 L20,20 L20,56 L0,56 Z</StreamGeometry>
+            <StreamGeometry x:Key="SignetPartB">M80,24 L80,80 L24,80 L24,60 L60,60 L60,24 Z</StreamGeometry>
+        </ResourceDictionary>
+    </Application.Resources>
+
+    <Application.Styles>
+        <Fluent2Theme />
+    </Application.Styles>
+</Application>

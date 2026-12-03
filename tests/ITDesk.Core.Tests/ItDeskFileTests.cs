@@ -1,0 +1,111 @@
+using System.Text;
+using ITDesk.Core;
+using ITDesk.Data.Sqlite;
+
+namespace ITDesk.Core.Tests;
+
+public sealed class ItDeskFileTests : IDisposable
+{
+    private const string Pw = "Test-Passwort-123";
+    private readonly string _path = Path.Combine(Path.GetTempPath(), $"itdesk-test-{Guid.NewGuid():N}.itdesk");
+
+    public void Dispose()
+    {
+        if (File.Exists(_path)) File.Delete(_path);
+    }
+
+    [Fact]
+    public async Task Create_save_reopen_roundtrip()
+    {
+        var folder = new Folder { Name = "Kunden" };
+        var sub = new Folder { Name = "Beispiel GmbH" };
+        var entry = new Entry { Name = "DC01", Type = ConnectionType.Rdp, Host = "10.0.0.10", Username = "admin", Domain = "beispiel.local" };
+
+        await using (var file = await ItDeskFile.CreateAsync(_path, Pw))
+        {
+            await file.SaveFolderAsync(folder);
+            sub.ParentId = folder.Id;
+            await file.SaveFolderAsync(sub);
+            entry.FolderId = sub.Id;
+            await file.SaveEntryAsync(entry, PasswordChange.Set("S3cret!"));
+        }
+
+        await using (var file = await ItDeskFile.OpenAsync(_path, Pw))
+        {
+            var folders = await file.GetFoldersAsync();
+            var entries = await file.GetEntriesAsync();
+            Assert.Equal(2, folders.Count);
+            var e = Assert.Single(entries);
+            Assert.Equal("DC01", e.Name);
+            Assert.Equal(sub.Id, e.FolderId);
+            Assert.Equal("beispiel.local", e.Domain);
+            Assert.True(e.HasPassword);
+            Assert.Equal(1, e.Version);
+            Assert.Equal("S3cret!", await file.GetPasswordAsync(e.Id));
+        }
+    }
+
+    [Fact]
+    public async Task Wrong_password_is_rejected()
+    {
+        await (await ItDeskFile.CreateAsync(_path, Pw)).DisposeAsync();
+        await Assert.ThrowsAsync<WrongPasswordException>(() => ItDeskFile.OpenAsync(_path, "anderes-passwort"));
+    }
+
+    [Fact]
+    public async Task Content_is_not_stored_in_plaintext()
+    {
+        await using (var file = await ItDeskFile.CreateAsync(_path, Pw))
+        {
+            await file.SaveFolderAsync(new Folder { Name = "GeheimerOrdnerName" });
+            await file.SaveEntryAsync(new Entry { Name = "GeheimeSitzung", Host = "geheimer-host.example" }, PasswordChange.Set("GeheimesPasswort"));
+        }
+
+        var raw = Encoding.UTF8.GetString(await File.ReadAllBytesAsync(_path));
+        Assert.DoesNotContain("GeheimerOrdnerName", raw);
+        Assert.DoesNotContain("GeheimeSitzung", raw);
+        Assert.DoesNotContain("geheimer-host", raw);
+        Assert.DoesNotContain("GeheimesPasswort", raw);
+    }
+
+    [Fact]
+    public async Task Deleting_folder_removes_subtree_and_entries()
+    {
+        await using var file = await ItDeskFile.CreateAsync(_path, Pw);
+        var root = new Folder { Name = "A" };
+        await file.SaveFolderAsync(root);
+        var child = new Folder { Name = "B", ParentId = root.Id };
+        await file.SaveFolderAsync(child);
+        var keep = new Folder { Name = "C" };
+        await file.SaveFolderAsync(keep);
+        await file.SaveEntryAsync(new Entry { Name = "x", FolderId = child.Id }, PasswordChange.Set("pw"));
+        await file.SaveEntryAsync(new Entry { Name = "y", FolderId = keep.Id }, PasswordChange.Keep);
+
+        await file.DeleteFolderAsync(root.Id);
+
+        var folder = Assert.Single(await file.GetFoldersAsync());
+        Assert.Equal("C", folder.Name);
+        Assert.Equal("y", Assert.Single(await file.GetEntriesAsync()).Name);
+    }
+
+    [Fact]
+    public async Task Password_keep_and_clear()
+    {
+        await using var file = await ItDeskFile.CreateAsync(_path, Pw);
+        var e = new Entry { Name = "srv" };
+        await file.SaveEntryAsync(e, PasswordChange.Set("eins"));
+        e.Host = "neu";
+        await file.SaveEntryAsync(e, PasswordChange.Keep);
+        Assert.Equal("eins", await file.GetPasswordAsync(e.Id));
+        await file.SaveEntryAsync(e, PasswordChange.Clear);
+        Assert.Null(await file.GetPasswordAsync(e.Id));
+        Assert.False((await file.GetEntriesAsync())[0].HasPassword);
+    }
+
+    [Fact]
+    public async Task Non_itdesk_file_is_rejected()
+    {
+        await File.WriteAllTextAsync(_path, "kein sqlite");
+        await Assert.ThrowsAnyAsync<Exception>(() => ItDeskFile.OpenAsync(_path, Pw));
+    }
+}

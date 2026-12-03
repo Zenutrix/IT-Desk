@@ -16,10 +16,10 @@
 | RDP | **IronRDP** über die offiziellen **.NET-Bindings** (`Devolutions.IronRdp`) | Eingebettetes RDP in Tabs auf allen 3 Plattformen. Phase 1 zusätzlich: externer Start von `mstsc` / FreeRDP. Unter Windows optional das Microsoft-RDP-ActiveX (`MsRdpClient`) als Alternative |
 | SSH / SFTP | **SSH.NET** + eigenes Terminal-Control (VT100/xterm-Parser + Avalonia-Rendering) | Native Terminal-Darstellung, Ed25519/RSA/ECDSA, Port-Forwarding, Jump-Hosts, SFTP |
 | Web-Sitzungen | **WebView-Control nur im Web-Tab** (WebView2 / WKWebView / WebKitGTK) | Eine Web-Sitzung braucht zwangsläufig eine Browser-Engine. Sie läuft isoliert pro Sitzung, die App selbst bleibt nativ |
-| Lokale Datendatei | **`.itdesk` = SQLite** (Microsoft.Data.Sqlite) mit Dateiverschlüsselung (SQLCipher) **plus** Feldverschlüsselung aller Secrets | Ein Format für Einzeldatei *und* Offline-Cache, transaktionssicher |
+| Lokale Datendatei | **`.itdesk` = SQLite** (Microsoft.Data.Sqlite); alle Inhalte auf Anwendungsebene verschlüsselt, Passwörter zusätzlich getrennt | Ein Format für Einzeldatei *und* Offline-Cache, transaktionssicher, keine Sonder-SQLite-Builds nötig |
 | Server-Datenbanken | **PostgreSQL** (Npgsql), **Microsoft SQL Server** (Microsoft.Data.SqlClient, inkl. Windows-/AD-Anmeldung) | Mehrbenutzerbetrieb, Rechte, Audit |
 | Datenzugriff | **Dapper** (mit Dapper.AOT) + versionierte SQL-Migrationen je Datenbank, **kein EF Core** | Kein ORM-Overhead, voll Native-AOT-fähig, schnellste Abfragen |
-| Kryptografie | `System.Security.Cryptography` (AES-256-GCM) + **NSec/libsodium** (Argon2id, X25519, Ed25519) | Geprüfte Implementierungen, keine Eigenbau-Krypto |
+| Kryptografie | **NSec/libsodium**: XChaCha20-Poly1305, Argon2id, X25519, Ed25519 | Geprüfte Implementierungen, keine Eigenbau-Krypto |
 | OS-Schlüsselspeicher | Windows DPAPI / Credential Manager, macOS Keychain, Linux Secret Service (libsecret) | Optionale Entsperrung ohne Master-Passwort-Eingabe |
 | Installer/Updates | Windows: **MSI (WiX)** für GPO/Intune + **Velopack** für Setup & Auto-Update; macOS: signiertes, notarisiertes **.app/DMG**; Linux: **AppImage, .deb, .rpm** | Echte Installation, Dateiverknüpfung `.itdesk`, Startmenü, Deinstallation |
 | Kompilierung | **Native AOT** (Maschinencode, keine JIT-Runtime, getrimmt), Avalonia mit Compiled Bindings, kein Reflection-Code | Kaltstart und RAM nahe an Rust/C++, kleinere Installation. Fallback für einzelne Bibliotheken: ReadyToRun |
@@ -111,10 +111,11 @@ IT-Desk/
 
 1. **Envelope-Encryption**
    - Jede Datenquelle hat einen zufälligen 256-bit *Vault-Key*.
-   - Secrets werden clientseitig mit **AES-256-GCM** unter dem Vault-Key verschlüsselt; die Datensatz-ID ist Associated Data (verhindert Vertauschen von Ciphertexten).
-   - Der Vault-Key wird pro Benutzer mit dessen **X25519-Public-Key** verpackt. Der Private-Key des Benutzers ist mit einem aus dem Master-Passwort per **Argon2id** (m=64 MiB, t=3, p=4) abgeleiteten Schlüssel geschützt.
+   - Inhalte werden clientseitig mit **XChaCha20-Poly1305** unter dem Vault-Key verschlüsselt (auf jeder CPU gleich, 192-bit-Zufallsnonce); Zweck + Datensatz-ID sind Associated Data (verhindert Vertauschen von Ciphertexten).
+   - `.itdesk` (umgesetzt): Vault-Key mit einem per **Argon2id** (m=64 MiB, t=3, p=1 – libsodium) aus dem Master-Passwort abgeleiteten Schlüssel verpackt.
+   - Server-Datenquellen (geplant): Vault-Key pro Benutzer mit dessen **X25519-Public-Key** verpackt; der Private-Key des Benutzers ist per Argon2id aus seinem Master-Passwort geschützt.
    - Benutzer anlegen = Admin verpackt den Vault-Key für den neuen Public-Key. Benutzer entfernen = **Key-Rotation** (neuer Vault-Key, Re-Encrypt).
-2. **`.itdesk`-Datei**: gesamte Datei verschlüsselt (SQLCipher) + Secrets zusätzlich feldverschlüsselt. Optional Schlüsseldatei / Windows Hello / Touch ID. *(Beim Implementieren prüfen: welches SQLCipher-Bundle für Microsoft.Data.Sqlite gepflegt ist; Fallback ist Verschlüsselung aller Inhaltsfelder auf Anwendungsebene.)*
+2. **`.itdesk`-Datei** (umgesetzt, Format `itdesk/1`): SQLite mit `application_id` „ITDS“. Im Klartext stehen nur IDs, Ordnerstruktur (Eltern-IDs), Versionen und Zeitstempel. Namen, Hosts, Benutzer, Notizen usw. liegen verschlüsselt in `data`, Passwörter getrennt in `secret` und werden erst bei Bedarf entschlüsselt. Löschen = Tombstone (`deleted`), `secure_delete` an. Geplant: Schlüsseldatei / Windows Hello / Touch ID als zweiter Faktor.
 3. **Datenbankverbindung**: TLS erzwungen (Zertifikatsprüfung, optional Pinning). DB-Zugangsdaten im OS-Schlüsselspeicher, nie im Klartext in Config-Dateien.
 4. **Rechte serverseitig**: PostgreSQL **Row-Level-Security**, SQL Server über Views/Stored Procedures + eigene DB-Rollen. Damit greift die ACL auch, wenn jemand die DB direkt abfragt.
 5. **Benutzerverwaltung wie RDM**: Ein Einrichtungs-Assistent legt Schema, Rollen (`itdesk_admin`, `itdesk_user`, `itdesk_readonly`) und Benutzer an; bei SQL Server optional **Windows-Authentifizierung / AD-Gruppen**.

@@ -1,0 +1,99 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ITDesk.App.ViewModels"
+             xmlns:c="using:ITDesk.App.Controls"
+             xmlns:core="using:ITDesk.Core"
+             x:Class="ITDesk.App.Views.EntryDialogView"
+             x:DataType="vm:EntryDialogViewModel"
+             Width="620">
+    <DockPanel>
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="10" Margin="0,0,0,8">
+            <c:IconPath Data="{Binding Type, Converter={x:Static c:Converters.TypeIcon}}"
+                        Stroke="{Binding Type, Converter={x:Static c:Converters.TypeBrush}}" Width="22" Height="22" />
+            <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
+        </StackPanel>
+
+        <StackPanel DockPanel.Dock="Bottom">
+            <TextBlock Text="{Binding Error}" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" Margin="0,12,0,0"
+                       IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,18,0,0">
+                <Button Content="Abbrechen" Command="{Binding CancelCommand}" CornerRadius="6" Padding="14,7" />
+                <Button Classes="primary" Content="{Binding ConfirmText}" Command="{Binding ConfirmCommand}" />
+            </StackPanel>
+        </StackPanel>
+
+        <ScrollViewer MaxHeight="560">
+            <StackPanel Margin="0,0,12,0">
+                <Grid ColumnDefinitions="*,12,150">
+                    <StackPanel>
+                        <TextBlock Classes="formLabel" Text="Name *" />
+                        <TextBox x:Name="First" Text="{Binding Name}" PlaceholderText="z. B. DC01 oder Firewall" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Classes="formLabel" Text="Typ" />
+                        <ComboBox ItemsSource="{Binding Types}" SelectedItem="{Binding Type}" HorizontalAlignment="Stretch">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="core:ConnectionType">
+                                    <TextBlock Text="{Binding Converter={x:Static c:Converters.TypeName}}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </StackPanel>
+                </Grid>
+
+                <TextBlock Classes="formLabel" Text="Ordner" />
+                <ComboBox ItemsSource="{Binding Folders}" SelectedItem="{Binding SelectedFolder}" HorizontalAlignment="Stretch" MaxDropDownHeight="360">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:FolderOption">
+                            <TextBlock Text="{Binding Display}" />
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+
+                <!-- Verbindung -->
+                <Grid ColumnDefinitions="*,12,150" IsVisible="{Binding IsNotWeb}">
+                    <StackPanel>
+                        <TextBlock Classes="formLabel" Text="Host oder IP-Adresse *" />
+                        <TextBox Text="{Binding Host}" PlaceholderText="z. B. 10.0.0.10 oder server.firma.local" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Classes="formLabel" Text="Port" />
+                        <TextBox Text="{Binding PortText}" PlaceholderText="{Binding PortPlaceholder}" />
+                    </StackPanel>
+                </Grid>
+                <StackPanel IsVisible="{Binding IsWeb}">
+                    <TextBlock Classes="formLabel" Text="URL *" />
+                    <TextBox Text="{Binding Url}" PlaceholderText="https://…" />
+                </StackPanel>
+
+                <!-- Anmeldung -->
+                <Grid ColumnDefinitions="*,12,*">
+                    <StackPanel>
+                        <TextBlock Classes="formLabel" Text="Benutzername" />
+                        <TextBox Text="{Binding Username}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" IsVisible="{Binding IsRdp}">
+                        <TextBlock Classes="formLabel" Text="Domäne" />
+                        <TextBox Text="{Binding Domain}" />
+                    </StackPanel>
+                </Grid>
+
+                <TextBlock Classes="formLabel" Text="Passwort" />
+                <Grid ColumnDefinitions="*,Auto">
+                    <TextBox Text="{Binding NewPassword}" PasswordChar="●" RevealPassword="{Binding ShowPassword}"
+                             PlaceholderText="{Binding PasswordPlaceholder}" IsEnabled="{Binding !RemovePassword}" />
+                    <ToggleButton Grid.Column="1" IsChecked="{Binding ShowPassword}" Margin="6,0,0,0" Padding="8" ToolTip.Tip="Anzeigen">
+                        <c:IconPath Data="{x:Static c:Icons.Eye}" Width="16" Height="16" />
+                    </ToggleButton>
+                </Grid>
+                <CheckBox Content="Gespeichertes Passwort entfernen" IsChecked="{Binding RemovePassword}" IsVisible="{Binding HadPassword}" Margin="0,6,0,0" />
+
+                <TextBlock Classes="formLabel" Text="Beschreibung" />
+                <TextBox Text="{Binding Description}" />
+
+                <TextBlock Classes="formLabel" Text="Notizen" />
+                <TextBox Text="{Binding Notes}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="80" />
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</UserControl>

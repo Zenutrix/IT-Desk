@@ -35,4 +35,16 @@ Zeit bis Fenster sichtbar und Speicher 3 s nach Start, je 3 Läufe:
 | Software (`ITDESK_RENDER=software`) | **92–110 ms** | **47 MB** | **18 MB** |
 
 **Erkenntnis:** Rund 95 MB des Speichers entfallen auf den GPU-Treiber (D3D/ANGLE), nicht auf IT-Desk selbst. Mit Software-Rendering liegt die App deutlich unter dem Ziel von 80 MB.
+## 2026-12-03 · App mit Tresor, Baum und Detailansicht (Native AOT)
+
+Größe: **42,1 MB** (ITDesk.exe 21,9 MB, Skia 11,1 MB, ANGLE 5,1 MB, SQLite 1,9 MB, HarfBuzz 1,7 MB, libsodium 0,4 MB). 0 AOT-Warnungen.
+Demo-Datei (`tools/DemoData`, 11 Einträge) geöffnet, Ruhezustand nach 5 s:
+
+| Rendering | Fenster sichtbar | Working Set | Private Bytes |
+|---|---|---|---|
+| GPU | 302 ms | 173 MB | 131 MB |
+| Software | – | **69 MB** | **34 MB** |
+
+Entsperren (Argon2id 64 MiB) dauert ca. 60–80 ms; danach wird der Argon2-Speicher wieder freigegeben.
+
 **Offen:** Welcher Modus Standard wird, entscheiden wir, wenn eingebettetes RDP läuft (Bildaufbau großer Auflösungen mit CPU- vs. GPU-Rendering messen). Bis dahin ist der Modus per Umgebungsvariable umschaltbar; später als Einstellung.

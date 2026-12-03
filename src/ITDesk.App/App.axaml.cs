@@ -17,10 +17,12 @@ public partial class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            desktop.MainWindow = new MainWindow
-            {
-                DataContext = new MainViewModel(),
-            };
+            var vm = new MainViewModel();
+            var window = new MainWindow { DataContext = vm };
+            vm.Host = window;
+            desktop.MainWindow = window;
+            var args = desktop.Args ?? [];
+            window.Opened += async (_, _) => await vm.InitializeAsync(args);
         }
 
         base.OnFrameworkInitializationCompleted();

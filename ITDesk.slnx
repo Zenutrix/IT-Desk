@@ -15,5 +15,6 @@
   </Folder>
   <Folder Name="/tools/">
     <Project Path="tools/AotProbe/AotProbe.csproj" />
+    <Project Path="tools/DemoData/DemoData.csproj" />
   </Folder>
 </Solution>

@@ -28,6 +28,21 @@ dotnet publish src/ITDesk.App -c Release -r win-x64 -o artifacts/app
 
 Software-Rendering erzwingen (z. B. in VMs): Umgebungsvariable `ITDESK_RENDER=software`.
 
+Demo-Datei mit fiktiven Beispieldaten erzeugen (Passwort steht in [tools/DemoData/Program.cs](tools/DemoData/Program.cs)):
+
+```powershell
+dotnet run --project tools/DemoData
+```
+
+## Funktionen (Stand 0.1)
+
+- `.itdesk`-Datei anlegen/öffnen, Master-Passwort, vollständig verschlüsselt, Sperren (Strg+L)
+- Ordnerbaum mit Unterordnern, Sitzungen vom Typ RDP, SSH und Web; anlegen, bearbeiten, verschieben, löschen
+- Suche über Name, Host, URL, Benutzer, Beschreibung (Strg+K)
+- Übersicht mit Kopieren-Buttons; Passwort anzeigen/kopieren (Zwischenablage wird nach 30 s geleert)
+- Verbinden (vorerst extern): RDP über mstsc bzw. FreeRDP mit hinterlegten Zugangsdaten, SSH im System-Terminal, Web im Standardbrowser
+- Schnellverbindung in der Statusleiste, Favoriten, helles/dunkles Design
+
 ## Struktur
 
 | Pfad | Inhalt |
@@ -38,4 +53,5 @@ Software-Rendering erzwingen (z. B. in VMs): Umgebungsvariable `ITDESK_RENDER=so
 | `src/ITDesk.Data.*` | `.itdesk`/SQLite, PostgreSQL, SQL Server |
 | `src/ITDesk.Protocols.*` | RDP, SSH, Web |
 | `tools/AotProbe` | Prüft, ob alle Kernbibliotheken unter Native AOT laufen |
+| `tools/DemoData` | Erzeugt eine Demo-`.itdesk`-Datei mit fiktiven Daten |
 | `assets/branding` | Logo-Paket |

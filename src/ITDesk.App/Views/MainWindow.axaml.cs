@@ -47,6 +47,11 @@ public partial class MainWindow : Window, IUiHost
 
     private void FocusActiveTerminal()
     {
+        if (Vm is { HasDialog: false, SelectedTab: RdpTabViewModel })
+        {
+            this.GetVisualDescendants().OfType<RdpView>().FirstOrDefault(t => t.IsEffectivelyVisible)?.Focus();
+            return;
+        }
         if (Vm is not { HasDialog: false, SelectedTab: SshTabViewModel }) return;
         this.GetVisualDescendants().OfType<TerminalView>().FirstOrDefault(t => t.IsEffectivelyVisible)?.Focus();
     }

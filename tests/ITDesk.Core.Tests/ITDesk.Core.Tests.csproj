@@ -26,6 +26,13 @@
     <ProjectReference Include="..\..\src\ITDesk.Terminal\ITDesk.Terminal.csproj" />
     <ProjectReference Include="..\..\src\ITDesk.Protocols.Ssh\ITDesk.Protocols.Ssh.csproj" />
     <ProjectReference Include="..\..\src\ITDesk.Protocols.Web\ITDesk.Protocols.Web.csproj" />
+    <ProjectReference Include="..\..\src\ITDesk.Protocols.Rdp\ITDesk.Protocols.Rdp.csproj" />
+  </ItemGroup>
+
+  <!-- RDP-Tastenzuordnung (lebt in der App, braucht nur Avalonia.Input) -->
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.1" />
+    <Compile Include="..\..\src\ITDesk.App\Controls\RdpKeyMap.cs" Link="Linked\RdpKeyMap.cs" />
   </ItemGroup>
 
 </Project>

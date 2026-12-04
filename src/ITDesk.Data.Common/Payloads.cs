@@ -34,6 +34,9 @@ internal sealed class EntryPayload
     public string? Icon { get; set; }
     public string? Color { get; set; }
 
+    // RDP
+    public bool RdpExternal { get; set; }
+
     // SSH (ab Format 2)
     public Guid? SshKeyId { get; set; }
     public Guid? JumpHostId { get; set; }

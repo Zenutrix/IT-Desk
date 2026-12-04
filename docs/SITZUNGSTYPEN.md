@@ -6,13 +6,27 @@
 
 | Typ | Umsetzung | Hinweise |
 |---|---|---|
-| RDP | extern (mstsc / FreeRDP) | eingebettet über IronRDP geplant |
+| RDP | eingebettet (IronRDP) oder extern (mstsc / FreeRDP) | NLA/TLS, Zertifikatsprüfung (TOFU), dynamische Größe, Text-Zwischenablage (Windows); extern pro Sitzung oder über das Kontextmenü |
 | SSH | eingebettet (eigenes Terminal) | Schlüssel aus Bibliothek, Agent (OpenSSH/Pageant), Jump-Host, Port-Weiterleitung, OTP, Hervorhebung |
 | SFTP | eingebettet (Dateibrowser-Tab) | aus jeder SSH-Sitzung („Dateien“) oder Kontextmenü |
 | Web | Standardbrowser, Favicon | eingebettet (WebView) geplant |
 | VNC | extern (TightVNC, TigerVNC, RealVNC, UltraVNC) | Passwort per Zwischenablage |
 | TeamViewer | extern (`-i ID`, sonst URI) | Passwort per Zwischenablage |
 | AnyDesk | extern (`--with-password` über stdin) | |
+
+### RDP eingebettet – offene Punkte
+
+| Punkt | Stand |
+|---|---|
+| Kerberos | Nur NTLM. Verlangt der Server Kerberos (NTLM per Richtlinie gesperrt), extern verbinden. |
+| Verbindungsbroker / Umleitung | Server-Umleitung (RD-Verbindungsbroker) wird erkannt und gemeldet, aber nicht verfolgt. |
+| RD-Gateway | Nicht unterstützt (IronRDP kann nur RDCleanPath über Devolutions Gateway). |
+| Zwischenablage auf macOS/Linux | IronRDP liefert nur ein Windows-Backend; dort bisher ohne Zwischenablage. Dateien über die Zwischenablage sind abgeschaltet. |
+| Windows-Taste, Alt+Tab | Systemkürzel fängt Windows ab, bevor sie das Fenster erreichen (bräuchte einen Tastatur-Hook). |
+| Pause-Taste | Nicht zugeordnet (Sonderfall E1-Präfix). |
+| HiDPI | Der Desktop wird in geräteunabhängigen Pixeln angefordert und hochskaliert; die Übergabe des Skalierungsfaktors an den Server fehlt noch. |
+| Ohne Display Control | Ältere Server ohne dynamische Größe: Bild wird verkleinert; beim nächsten Verbinden passt die Größe wieder. |
+| Ton, Laufwerke, Drucker, Smartcard, Multi-Monitor | Noch nicht umgesetzt. |
 
 ## Kandidaten
 

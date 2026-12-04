@@ -89,6 +89,11 @@ public sealed class Entry : ItemBase
     /// <summary>True, wenn ein OTP-Geheimnis (TOTP) hinterlegt ist; wird wie das Passwort getrennt verschlüsselt.</summary>
     public bool HasOtp { get; set; }
 
+    // ---- RDP ----
+
+    /// <summary>RDP extern (mstsc / FreeRDP) statt im eingebetteten Tab öffnen.</summary>
+    public bool RdpExternal { get; set; }
+
     // ---- SSH ----
 
     /// <summary>SSH-Schlüssel aus der Schlüsselverwaltung der Datenquelle.</summary>

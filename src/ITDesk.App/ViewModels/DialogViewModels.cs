@@ -145,6 +145,31 @@ public sealed partial class FolderDialogViewModel : DialogViewModel
     public IReadOnlyList<IconChoice> IconChoices { get; }
     public IReadOnlyList<ColorChoice> ColorChoices { get; }
 
+    // ---- Hervorhebung für SSH-Sitzungen im Ordner ----
+
+    public IReadOnlyList<HighlightOption> HighlightOptions { get; private set; } = [];
+    public bool HasHighlightOptions => HighlightOptions.Count > 0;
+    [ObservableProperty] public partial HighlightOption? SelectedHighlight { get; set; }
+
+    /// <summary>Auswahl der Regelsets anbieten (vor dem Anzeigen aufrufen).</summary>
+    public void SetHighlight(IReadOnlyList<HighlightSet> sets, HighlightMode mode, Guid? setId)
+    {
+        HighlightOptions = [new HighlightOption(HighlightMode.Default, null, "Wie übergeordneter Ordner bzw. Standard"),
+            new HighlightOption(HighlightMode.Off, null, "Keine Hervorhebung"),
+            .. sets.OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase)
+                .Select(s => new HighlightOption(HighlightMode.Set, s.Id, s.IsPersonal ? $"{s.Name} (persönlich)" : s.Name))];
+        SelectedHighlight = HighlightOptions.FirstOrDefault(o => o.Mode == mode && o.Id == (mode == HighlightMode.Set ? setId : null)) ?? HighlightOptions[0];
+        OnPropertyChanged(nameof(HighlightOptions));
+        OnPropertyChanged(nameof(HasHighlightOptions));
+    }
+
+    /// <summary>Gewählte Hervorhebung in den Ordner übernehmen.</summary>
+    public void ApplyHighlight(Folder folder)
+    {
+        folder.HighlightMode = SelectedHighlight?.Mode ?? HighlightMode.Default;
+        folder.HighlightSetId = folder.HighlightMode == HighlightMode.Set ? SelectedHighlight?.Id : null;
+    }
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PreviewIcon), nameof(PreviewFill))]
     public partial IconChoice? SelectedIcon { get; set; }
@@ -187,15 +212,13 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
         Entry = entry;
         SshKeyOptions = [new ChoiceOption(null, "Kein Schlüssel aus der Bibliothek"), .. library.SshKeys.OrderBy(k => k.Name, StringComparer.CurrentCultureIgnoreCase)
             .Select(k => new ChoiceOption(k.Id, $"{k.Name}  ·  {k.KeyType}"))];
-        JumpHostOptions = [new ChoiceOption(null, "Direkt verbinden"), .. library.SshEntries.Where(e => e.Id != entry.Id).OrderBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase)
-            .Select(e => new ChoiceOption(e.Id, $"{e.Name}  ·  {e.Host}"))];
+        SshExtras = new SshExtrasEditorViewModel(entry, library.SshEntries, library.PickFile);
         var defaultSet = library.HighlightSets.FirstOrDefault(s => s.IsDefault);
         HighlightOptions = [new HighlightOption(HighlightMode.Default, null, defaultSet is null ? "Standard (keins festgelegt)" : $"Standard ({defaultSet.Name})"),
             new HighlightOption(HighlightMode.Off, null, "Keine Hervorhebung"),
             .. library.HighlightSets.OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase)
                 .Select(s => new HighlightOption(HighlightMode.Set, s.Id, s.IsPersonal ? $"{s.Name} (persönlich)" : s.Name))];
         SelectedSshKey = SshKeyOptions.FirstOrDefault(o => o.Id == entry.SshKeyId) ?? SshKeyOptions[0];
-        SelectedJumpHost = JumpHostOptions.FirstOrDefault(o => o.Id == entry.JumpHostId) ?? JumpHostOptions[0];
         SelectedHighlight = HighlightOptions.FirstOrDefault(o => o.Mode == entry.HighlightMode && o.Id == entry.HighlightSetId) ?? HighlightOptions[0];
         UseAgent = entry.UseAgent;
         RdpExternal = entry.RdpExternal;
@@ -384,7 +407,7 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
                     return Url.Trim().Length > 0 ? Url.Trim() : "https://…";
                 case ConnectionType.Ssh:
                     var t = (user.Length > 0 ? user + "@" : "") + (host.Length > 0 ? host : "host");
-                    var jump = SelectedJumpHost?.Id is null ? "" : $" -J {SelectedJumpHost.Display.Split("  ·  ")[0]}";
+                    var jump = SshExtras.JumpPreview is { Length: > 0 } jp ? $" -J {jp}" : "";
                     return (port.Length > 0 && port != "22" ? $"ssh {t} -p {port}" : $"ssh {t}") + jump;
                 case ConnectionType.Vnc:
                     return $"vnc://{(host.Length > 0 ? host : "host")}{(port.Length > 0 && port != "5900" ? "::" + port : "")}";
@@ -476,10 +499,10 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
     // ---- SSH ----
 
     public IReadOnlyList<ChoiceOption> SshKeyOptions { get; }
-    public IReadOnlyList<ChoiceOption> JumpHostOptions { get; }
+    /// <summary>Schlüsseldatei, Jump-Hosts und Terminal-Darstellung.</summary>
+    public SshExtrasEditorViewModel SshExtras { get; }
     public IReadOnlyList<HighlightOption> HighlightOptions { get; }
     [ObservableProperty] public partial ChoiceOption SelectedSshKey { get; set; }
-    [ObservableProperty] public partial ChoiceOption SelectedJumpHost { get; set; }
     [ObservableProperty] public partial HighlightOption SelectedHighlight { get; set; }
     [ObservableProperty] public partial bool UseAgent { get; set; }
 
@@ -645,12 +668,14 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
                 if (row.ToModel(out var pf, out var pfError)) forwards.Add(pf!);
                 else { err = $"Port-Weiterleitung: {pfError}"; break; }
             }
+            if (err is null && PortForwardSpec.ValidateAll(forwards) is { } dup) err = $"Port-Weiterleitung: {dup}";
+            if (err is null && SshExtras.Validate() is { } sshErr) err = $"SSH: {sshErr}";
         }
 
         if (err is not null)
         {
             Error = err;
-            GoTo(err.StartsWith("Port-Weiterleitung") ? "ssh" : err.Contains("Benutzername") || err.Contains("Domäne") || err.Contains("OTP") ? "login" : "general");
+            GoTo(err.StartsWith("Port-Weiterleitung") || err.StartsWith("SSH:") ? "ssh" : err.Contains("Benutzername") || err.Contains("Domäne") || err.Contains("OTP") ? "login" : "general");
             return Task.FromResult(false);
         }
 
@@ -662,7 +687,7 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
         Entry.Url = IsWeb ? Url.Trim() : null;
         Entry.Username = ShowUsername ? NullIfEmpty(Username) : null;
         Entry.SshKeyId = IsSsh ? SelectedSshKey?.Id : null;
-        Entry.JumpHostId = IsSsh ? SelectedJumpHost?.Id : null;
+        SshExtras.ApplyTo(Entry, IsSsh);
         Entry.UseAgent = IsSsh && UseAgent;
         Entry.PortForwards = IsSsh ? forwards : [];
         Entry.HighlightMode = IsSsh ? SelectedHighlight?.Mode ?? HighlightMode.Default : HighlightMode.Default;
@@ -686,6 +711,9 @@ public sealed record EditorSection(string Key, string Name, Geometry Icon);
 /// <summary>Was der Sitzungseditor aus der Datenquelle zur Auswahl braucht.</summary>
 public sealed record EditorLibrary(IReadOnlyList<SshKey> SshKeys, IReadOnlyList<Entry> SshEntries, IReadOnlyList<HighlightSet> HighlightSets)
 {
+    /// <summary>Dateiauswahl (Titel → Pfad), z. B. für die Schlüsseldatei; null = nicht verfügbar.</summary>
+    public Func<string, Task<string?>>? PickFile { get; init; }
+
     public static readonly EditorLibrary Empty = new([], [], []);
 }
 
@@ -903,10 +931,11 @@ public sealed partial class CredentialsDialogViewModel : DialogViewModel
 }
 
 /// <summary>Rückfrage des Servers, z. B. Einmalcode bei Zwei-Faktor-Anmeldung.</summary>
-public sealed partial class PromptDialogViewModel(string target, string instruction, string prompt, bool echo) : DialogViewModel
+public sealed partial class PromptDialogViewModel(string target, string instruction, string prompt, bool echo,
+    string? title = null, string? confirmText = null) : DialogViewModel
 {
-    public override string Title => "Rückfrage des Servers";
-    public override string ConfirmText => "Senden";
+    public override string Title => title ?? "Rückfrage des Servers";
+    public override string ConfirmText => confirmText ?? "Senden";
     public string Target { get; } = target;
     public string Instruction { get; } = instruction;
     public bool HasInstruction => !string.IsNullOrWhiteSpace(Instruction);

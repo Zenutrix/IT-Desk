@@ -43,7 +43,53 @@ public static class TerminalThemes
                 0x000000, 0xCD3131, 0x0DBC79, 0xE5E510, 0x2472C8, 0xBC3FBC, 0x11A8CD, 0xE5E5E5,
                 0x666666, 0xF14C4C, 0x23D18B, 0xF5F543, 0x3B8EEA, 0xD670D6, 0x29B8DB, 0xFFFFFF,
             ])),
+        new("one-half-dark", "One Half Dunkel", new TerminalPalette(
+            foreground: 0xDCDFE4, background: 0x282C34, cursor: 0xDCDFE4, selection: 0x3E4451,
+            ansi16:
+            [
+                0x282C34, 0xE06C75, 0x98C379, 0xE5C07B, 0x61AFEF, 0xC678DD, 0x56B6C2, 0xDCDFE4,
+                0x5A6374, 0xE06C75, 0x98C379, 0xE5C07B, 0x61AFEF, 0xC678DD, 0x56B6C2, 0xDCDFE4,
+            ])),
+        new("one-half-light", "One Half Hell", new TerminalPalette(
+            foreground: 0x383A42, background: 0xFAFAFA, cursor: 0x4F525D, selection: 0xD0D7E4,
+            ansi16:
+            [
+                0x383A42, 0xE45649, 0x50A14F, 0xC18301, 0x0184BC, 0xA626A4, 0x0997B3, 0xFAFAFA,
+                0x4F525D, 0xDF6C75, 0x98C379, 0xE4C07A, 0x61AFEF, 0xC577DD, 0x56B5C1, 0xFFFFFF,
+            ]), IsLight: true),
+        new("gruvbox-dark", "Gruvbox Dunkel", new TerminalPalette(
+            foreground: 0xEBDBB2, background: 0x282828, cursor: 0xEBDBB2, selection: 0x504945,
+            ansi16:
+            [
+                0x282828, 0xCC241D, 0x98971A, 0xD79921, 0x458588, 0xB16286, 0x689D6A, 0xA89984,
+                0x928374, 0xFB4934, 0xB8BB26, 0xFABD2F, 0x83A598, 0xD3869B, 0x8EC07C, 0xEBDBB2,
+            ])),
+        new("nord", "Nord", new TerminalPalette(
+            foreground: 0xD8DEE9, background: 0x2E3440, cursor: 0xD8DEE9, selection: 0x434C5E,
+            ansi16:
+            [
+                0x3B4252, 0xBF616A, 0xA3BE8C, 0xEBCB8B, 0x81A1C1, 0xB48EAD, 0x88C0D0, 0xE5E9F0,
+                0x4C566A, 0xBF616A, 0xA3BE8C, 0xEBCB8B, 0x81A1C1, 0xB48EAD, 0x8FBCBB, 0xECEFF4,
+            ])),
+        new("tango-dark", "Tango Dunkel", new TerminalPalette(
+            foreground: 0xD3D7CF, background: 0x000000, cursor: 0xFFFFFF, selection: 0x3465A4,
+            ansi16:
+            [
+                0x000000, 0xCC0000, 0x4E9A06, 0xC4A000, 0x3465A4, 0x75507B, 0x06989A, 0xD3D7CF,
+                0x555753, 0xEF2929, 0x8AE234, 0xFCE94F, 0x729FCF, 0xAD7FA8, 0x34E2E2, 0xEEEEEC,
+            ])),
+        new("tango-light", "Tango Hell", new TerminalPalette(
+            foreground: 0x555753, background: 0xFFFFFF, cursor: 0x000000, selection: 0xB5D0F0,
+            ansi16:
+            [
+                0x000000, 0xCC0000, 0x4E9A06, 0xC4A000, 0x3465A4, 0x75507B, 0x06989A, 0xD3D7CF,
+                0x555753, 0xEF2929, 0x8AE234, 0xFCE94F, 0x729FCF, 0xAD7FA8, 0x34E2E2, 0xEEEEEC,
+            ]), IsLight: true),
     ];
+
 
     public static Theme Find(string? key) => All.FirstOrDefault(t => t.Key == key) ?? All[0];
 }
+
+/// <summary>Reaktion auf das Glockenzeichen (BEL).</summary>
+public enum TerminalBellMode { Off, Visual, Sound, Both }

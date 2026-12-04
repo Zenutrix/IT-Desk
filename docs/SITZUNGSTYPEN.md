@@ -7,8 +7,8 @@
 | Typ | Umsetzung | Hinweise |
 |---|---|---|
 | RDP | eingebettet (IronRDP) oder extern (mstsc / FreeRDP) | NLA/TLS, Zertifikatsprüfung (TOFU), dynamische Größe, Text-Zwischenablage (Windows); extern pro Sitzung oder über das Kontextmenü |
-| SSH | eingebettet (eigenes Terminal) | Schlüssel aus Bibliothek, Agent (OpenSSH/Pageant), Jump-Host, Port-Weiterleitung, OTP, Hervorhebung |
-| SFTP | eingebettet (Dateibrowser-Tab) | aus jeder SSH-Sitzung („Dateien“) oder Kontextmenü |
+| SSH | eingebettet (eigenes Terminal) | Schlüssel aus Bibliothek oder Datei (mit Passphrase), Agent (OpenSSH/Pageant/`SSH_AUTH_SOCK`), mehrere Jump-Hosts, Port-Weiterleitung mit Status im Tab, OTP, Hervorhebung pro Sitzung/Ordner, Terminal-Darstellung pro Sitzung |
+| SFTP | eingebettet (Dateibrowser-Tab) | aus jeder SSH-Sitzung („Dateien“) oder Kontextmenü; Ordner hoch-/herunterladen, Rechte ändern |
 | Web | Standardbrowser, Favicon | eingebettet (WebView) geplant |
 | VNC | extern (TightVNC, TigerVNC, RealVNC, UltraVNC) | Passwort per Zwischenablage |
 | TeamViewer | extern (`-i ID`, sonst URI) | Passwort per Zwischenablage |
@@ -27,6 +27,16 @@
 | HiDPI | Der Desktop wird in geräteunabhängigen Pixeln angefordert und hochskaliert; die Übergabe des Skalierungsfaktors an den Server fehlt noch. |
 | Ohne Display Control | Ältere Server ohne dynamische Größe: Bild wird verkleinert; beim nächsten Verbinden passt die Größe wieder. |
 | Ton, Laufwerke, Drucker, Smartcard, Multi-Monitor | Noch nicht umgesetzt. |
+
+### SSH – offene Punkte
+
+| Punkt | Stand |
+|---|---|
+| Agent-Weiterleitung (`ssh -A`) | Nicht umgesetzt: SSH.NET bietet keine öffentliche Schnittstelle für Kanal-Anfragen (`auth-agent-req@openssh.com`) und eingehende Agent-Kanäle. |
+| Externes Terminal | „In externem Terminal öffnen“ übergibt nur Host, Port und Benutzer – keine Jump-Hosts, Schlüsseldatei oder Weiterleitungen. |
+| Passphrase von Standardschlüsseln | Passwortgeschützte Schlüssel aus `~/.ssh` werden übersprungen; als Schlüsseldatei eingetragen wird die Passphrase abgefragt. |
+| Glocke mit Ton | Nur unter Windows (Systemton); macOS/Linux blinken nur. |
+| SFTP | Kein Fortsetzen abgebrochener Übertragungen, keine Warteschlange für mehrere Übertragungen gleichzeitig. |
 
 ## Kandidaten
 

@@ -22,20 +22,68 @@
                 </StackPanel>
             </Grid>
         </Border>
-        <!-- Dateien (SFTP) mit denselben Anmeldedaten -->
-        <Button DockPanel.Dock="Top" HorizontalAlignment="Right" Margin="0,4,8,-30" ZIndex="1" Padding="8,3" FontSize="11" CornerRadius="5"
-                Command="{Binding OpenFilesCommand}" ToolTip.Tip="Dateibrowser (SFTP) für diese Verbindung öffnen" Opacity="0.75">
-            <StackPanel Orientation="Horizontal" Spacing="5">
-                <c:IconPath Data="{x:Static c:Icons.Folder}" Width="12" Height="12" />
-                <TextBlock Text="Dateien" />
-            </StackPanel>
-        </Button>
+        <!-- Weiterleitungen (Status) und Dateien (SFTP) mit denselben Anmeldedaten -->
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" Margin="0,4,8,-30" ZIndex="1">
+            <Button Padding="8,3" FontSize="11" CornerRadius="5" Opacity="0.75"
+                    ToolTip.Tip="Port-Weiterleitungen dieser Verbindung (Status, weitere hinzufügen)">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                    <Ellipse Width="7" Height="7" Fill="{Binding ForwardBrush}" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding ForwardSummary}" />
+                </StackPanel>
+                <Button.Flyout>
+                    <Flyout Placement="BottomEdgeAlignedRight">
+                        <StackPanel Width="420" Spacing="8">
+                            <TextBlock Text="Port-Weiterleitungen" FontWeight="SemiBold" />
+                            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding !Forwards.Count}"
+                                       Text="Keine aktiven Weiterleitungen. Dauerhafte Weiterleitungen legst du unter Sitzung bearbeiten → SSH an." />
+                            <ItemsControl ItemsSource="{Binding Forwards}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:ForwardRow">
+                                        <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,0,0,6" ToolTip.Tip="{Binding ToolTip}">
+                                            <Ellipse Width="8" Height="8" Fill="{Binding StateBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                            <StackPanel Grid.Column="1">
+                                                <TextBlock Text="{Binding Text}" FontFamily="{x:Static c:TerminalFonts.Default}" FontSize="12" />
+                                                <TextBlock Classes="muted" Text="{Binding StateText}" FontSize="11" TextTrimming="CharacterEllipsis" />
+                                            </StackPanel>
+                                            <Button Grid.Column="2" Padding="6" ToolTip.Tip="Weiterleitung beenden"
+                                                    Command="{Binding $parent[ItemsControl].((vm:SshTabViewModel)DataContext).RemoveForwardCommand}"
+                                                    CommandParameter="{Binding}">
+                                                <c:IconPath Data="{x:Static c:Icons.Delete}" Width="13" Height="13" />
+                                            </Button>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Grid ColumnDefinitions="*,Auto" IsEnabled="{Binding !IsOffline}">
+                                <TextBox Text="{Binding NewForwardSpec}" PlaceholderText="-L 8080:intern:80  ·  -R 9000:localhost:22  ·  -D 1080"
+                                         FontFamily="{x:Static c:TerminalFonts.Default}" FontSize="12">
+                                    <TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding AddForwardCommand}" /></TextBox.KeyBindings>
+                                </TextBox>
+                                <Button Grid.Column="1" Margin="6,0,0,0" Content="Starten" Command="{Binding AddForwardCommand}" />
+                            </Grid>
+                            <TextBlock Text="{Binding ForwardError}" IsVisible="{Binding ForwardError, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                       Foreground="{x:Static c:Palette.Error}" FontSize="12" TextWrapping="Wrap" />
+                            <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap"
+                                       Text="Hier gestartete Weiterleitungen gelten nur bis zum Trennen." />
+                        </StackPanel>
+                    </Flyout>
+                </Button.Flyout>
+            </Button>
+            <Button Padding="8,3" FontSize="11" CornerRadius="5"
+                    Command="{Binding OpenFilesCommand}" ToolTip.Tip="Dateibrowser (SFTP) für diese Verbindung öffnen" Opacity="0.75">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                    <c:IconPath Data="{x:Static c:Icons.Folder}" Width="12" Height="12" />
+                    <TextBlock Text="Dateien" />
+                </StackPanel>
+            </Button>
+        </StackPanel>
         <Border DockPanel.Dock="Top" Height="2" IsVisible="{Binding IsConnecting}">
             <ProgressBar IsIndeterminate="True" MinHeight="2" Height="2" Background="Transparent" />
         </Border>
 
         <c:TerminalView x:Name="First" Connection="{Binding}" Palette="{Binding Palette}" Highlighter="{Binding Highlighter}"
                         TerminalFontFamily="{Binding FontFamily}" TerminalFontSize="{Binding FontSize, Mode=TwoWay}"
-                        CopyOnSelect="{Binding CopyOnSelect}" />
+                        CopyOnSelect="{Binding CopyOnSelect}" CursorStyle="{Binding CursorStyle}"
+                        CursorBlink="{Binding CursorBlink}" BellMode="{Binding BellMode}" />
     </DockPanel>
 </UserControl>

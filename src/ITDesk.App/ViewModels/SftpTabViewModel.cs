@@ -80,7 +80,7 @@ public sealed partial class SftpTabViewModel : TabViewModel
     [ObservableProperty] public partial string StatusText { get; set; } = "";
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(DownloadCommand), nameof(DeleteCommand), nameof(RenameCommand))]
+    [NotifyCanExecuteChangedFor(nameof(DownloadCommand), nameof(DeleteCommand), nameof(RenameCommand), nameof(ChangePermissionsCommand))]
     [NotifyPropertyChangedFor(nameof(HasSelection))]
     public partial SftpRow? Selected { get; set; }
 
@@ -102,6 +102,7 @@ public sealed partial class SftpTabViewModel : TabViewModel
     [ObservableProperty] public partial string NameInput { get; set; } = "";
     [ObservableProperty] public partial string NamingLabel { get; set; } = "";
     private RemoteFile? _renaming;
+    private bool _editingMode;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(DeleteText))]
@@ -150,7 +151,7 @@ public sealed partial class SftpTabViewModel : TabViewModel
                 await NavigateAsync(string.IsNullOrEmpty(CurrentPath) ? session.HomeDirectory : CurrentPath);
                 return;
             }
-            catch (SshConnectException ex) when (ex.Kind == SshErrorKind.Authentication && attempt < 3 && !_disposed)
+            catch (SshConnectException ex) when (ex.Kind == SshErrorKind.Authentication && ex.JumpHost is null && attempt < 3 && !_disposed)
             {
                 session.Dispose();
                 var message = _password is null ? "Bitte Passwort eingeben." : "Anmeldung fehlgeschlagen – bitte erneut versuchen.";
@@ -196,6 +197,13 @@ public sealed partial class SftpTabViewModel : TabViewModel
             if (!prompt.Echo && OtpCode is not null && Totp.LooksLikeOtpPrompt(prompt.Prompt) &&
                 prompt.Host == _template.Host.Trim().Trim('[', ']') && await OtpCode() is { } code)
                 return code;
+
+            // Rückfrage eines Jump-Hosts: nicht mit den Anmeldedaten des Ziels verwechseln.
+            if (prompt.Host != _template.Host.Trim().Trim('[', ']'))
+            {
+                var hopDlg = new PromptDialogViewModel($"Jump-Host {prompt.Host}", prompt.Instruction, prompt.Prompt, prompt.Echo);
+                return await Main.ShowDialogAsync(hopDlg) ? hopDlg.Answer : null;
+            }
 
             if (!prompt.Echo && _password is null && prompt.Prompt.Contains("pass", StringComparison.OrdinalIgnoreCase))
             {
@@ -275,7 +283,25 @@ public sealed partial class SftpTabViewModel : TabViewModel
     private async Task DownloadAsync(SftpRow row)
     {
         if (_session is not { } s || IsTransferring || Main.Host is null) return;
-        if (row.File.IsDirectory) { StatusText = "Ordner können nicht als Ganzes heruntergeladen werden – bitte einzelne Dateien wählen."; return; }
+        if (row.File.IsDirectory)
+        {
+            if (row.File.IsSymlink) { StatusText = "Verlinkte Ordner werden nicht heruntergeladen."; return; }
+            var folder = await Main.Host.PickFolderAsync($"Zielordner für „{row.Name}“ wählen");
+            if (folder is null) return;
+            var localDir = Path.Combine(folder, RemotePath.SafeLocalName(row.Name));
+            if (Directory.Exists(localDir))
+            {
+                var confirm = new ConfirmDialogViewModel("Ordner zusammenführen?", $"„{localDir}“ existiert bereits. Vorhandene Dateien gleichen Namens werden ersetzt.", "Fortfahren", danger: true);
+                if (!await Main.ShowDialogAsync(confirm)) return;
+            }
+            long total;
+            try { total = await s.RemoteSizeAsync(row.File.FullPath); }
+            catch (Exception ex) { HandleError(ex, "Ordner kann nicht gelesen werden"); return; }
+            await RunTransferAsync($"Lade Ordner {row.Name} herunter", total,
+                (p, ct) => s.DownloadDirectoryAsync(row.File.FullPath, localDir, p, ct),
+                $"Ordner „{row.Name}“ gespeichert unter {localDir}");
+            return;
+        }
 
         var target = await Main.Host.PickDownloadTargetAsync(RemotePath.SafeLocalName(row.Name));
         if (target is null) return;
@@ -299,11 +325,23 @@ public sealed partial class SftpTabViewModel : TabViewModel
         var done = 0;
         foreach (var path in paths)
         {
-            if (Directory.Exists(path)) { StatusText = $"Ordner „{Path.GetFileName(path)}“ übersprungen – nur Dateien werden hochgeladen."; continue; }
-            if (!File.Exists(path)) continue;
-            var name = Path.GetFileName(path);
+            var name = Path.GetFileName(path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
             if (!RemotePath.IsValidName(name)) continue;
             var remote = RemotePath.Combine(CurrentPath, name);
+            if (Directory.Exists(path))
+            {
+                if (Items.Any(i => i.Name == name))
+                {
+                    var merge = new ConfirmDialogViewModel("Ordner zusammenführen?", $"„{name}“ existiert bereits in {CurrentPath}. Inhalte hochladen und gleichnamige Dateien ersetzen?", "Hochladen", danger: true);
+                    if (!await Main.ShowDialogAsync(merge)) continue;
+                }
+                var dirOk = await RunTransferAsync($"Lade Ordner {name} hoch", SftpSession.LocalSize(path),
+                    (p, ct) => s.UploadDirectoryAsync(path, remote, p, ct), null);
+                if (!dirOk) break;
+                done++;
+                continue;
+            }
+            if (!File.Exists(path)) continue;
             if (Items.Any(i => i.Name == name))
             {
                 var confirm = new ConfirmDialogViewModel("Datei ersetzen?", $"„{name}“ existiert bereits in {CurrentPath}. Ersetzen?", "Ersetzen", danger: true);
@@ -315,7 +353,7 @@ public sealed partial class SftpTabViewModel : TabViewModel
             done++;
         }
         await NavigateAsync(CurrentPath);
-        if (done > 0) StatusText = done == 1 ? "1 Datei hochgeladen." : $"{done} Dateien hochgeladen.";
+        if (done > 0) StatusText = done == 1 ? "1 Element hochgeladen." : $"{done} Elemente hochgeladen.";
     }
 
     private async Task<bool> RunTransferAsync(string text, long total, Func<IProgress<long>, CancellationToken, Task> work, string? doneText)
@@ -363,6 +401,7 @@ public sealed partial class SftpTabViewModel : TabViewModel
     private void NewFolder()
     {
         _renaming = null;
+        _editingMode = false;
         NamingLabel = "Neuer Ordner:";
         NameInput = "";
         IsNaming = true;
@@ -373,8 +412,21 @@ public sealed partial class SftpTabViewModel : TabViewModel
     {
         if (Selected is null) return;
         _renaming = Selected.File;
+        _editingMode = false;
         NamingLabel = "Umbenennen in:";
         NameInput = Selected.Name;
+        IsNaming = true;
+    }
+
+    /// <summary>Rechte ändern (chmod): oktal oder im ls-Format.</summary>
+    [RelayCommand(CanExecute = nameof(CanTransferSelected))]
+    private void ChangePermissions()
+    {
+        if (Selected is null || Selected.File.IsSymlink) { StatusText = "Rechte von Links werden nicht geändert."; return; }
+        _renaming = Selected.File;
+        _editingMode = true;
+        NamingLabel = $"Rechte für „{Selected.Name}“ (z. B. 644 oder rw-r--r--):";
+        NameInput = RemotePath.ToOctal(Selected.File.Permissions);
         IsNaming = true;
     }
 
@@ -385,6 +437,20 @@ public sealed partial class SftpTabViewModel : TabViewModel
     private async Task ApplyNaming()
     {
         if (_session is not { } s) return;
+        if (_editingMode && _renaming is { } target)
+        {
+            if (!RemotePath.TryParseMode(NameInput, out var mode)) { StatusText = "Ungültige Rechte – bitte z. B. 644, 0755 oder rwxr-xr-x eingeben."; return; }
+            try
+            {
+                await s.ChangePermissionsAsync(target.FullPath, mode);
+                StatusText = $"Rechte von „{target.Name}“ auf {Convert.ToString(mode, 8).PadLeft(3, '0')} gesetzt.";
+                IsNaming = false;
+                await NavigateAsync(CurrentPath);
+                Selected = Items.FirstOrDefault(i => i.Name == target.Name);
+            }
+            catch (Exception ex) { HandleError(ex, "Rechte ändern fehlgeschlagen"); }
+            return;
+        }
         var name = NameInput.Trim();
         if (!RemotePath.IsValidName(name)) { StatusText = "Ungültiger Name (keine „/“, nicht „.“ oder „..“)."; return; }
         try

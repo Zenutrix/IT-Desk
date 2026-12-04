@@ -25,7 +25,7 @@
                     <TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding GoToPathCommand}" /></TextBox.KeyBindings>
                 </TextBox>
                 <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
-                    <Button Command="{Binding UploadCommand}" CornerRadius="6" Padding="10,6" ToolTip.Tip="Dateien in diesen Ordner hochladen (oder per Drag &amp; Drop)">
+                    <Button Command="{Binding UploadCommand}" CornerRadius="6" Padding="10,6" ToolTip.Tip="Dateien in diesen Ordner hochladen (Dateien und Ordner auch per Drag &amp; Drop)">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <c:IconPath Data="{x:Static c:Icons.Upload}" Width="14" Height="14" />
                             <TextBlock Text="Hochladen" />
@@ -95,6 +95,7 @@
                 <ContextMenu>
                     <MenuItem Header="Herunterladen …" Command="{Binding DownloadCommand}" />
                     <MenuItem Header="Umbenennen" Command="{Binding RenameCommand}" InputGesture="F2" />
+                    <MenuItem Header="Rechte ändern …" Command="{Binding ChangePermissionsCommand}" />
                     <MenuItem Header="Pfad kopieren" Command="{Binding CopyPathCommand}" />
                     <Separator />
                     <MenuItem Header="Neuer Ordner" Command="{Binding NewFolderCommand}" />

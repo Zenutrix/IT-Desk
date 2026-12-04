@@ -69,15 +69,19 @@ dotnet run --project tools/DemoData
 - **VNC, TeamViewer, AnyDesk** als Sitzungstypen. Sie starten die installierten Clients, Passwörter nie über die Kommandozeile.
 - **SSH für Fortgeschrittene**:
   - Schlüsselbibliothek in der Datenquelle für alle Benutzer (Extras → SSH-Schlüssel: importieren, einfügen, Ed25519 erzeugen, öffentlichen Schlüssel kopieren).
-  - SSH-Agent (OpenSSH-Agent und Pageant), Jump-Host.
-  - Port-Weiterleitungen: lokal, entfernt und dynamisch (SOCKS).
+  - Pro Sitzung zusätzlich eine Schlüsseldatei auf dem Rechner (OpenSSH, PEM, PuTTY-PPK; Ed25519, ECDSA, RSA). Die Passphrase wird beim Verbinden abgefragt und nur bis zum Programmende gemerkt.
+  - SSH-Agent: unter Windows OpenSSH-Agent und Pageant (oder eine Named Pipe aus `SSH_AUTH_SOCK`), unter macOS/Linux `SSH_AUTH_SOCK`.
+  - Jump-Hosts: einer oder mehrere hintereinander (wie ProxyJump), als Verweis auf eine andere SSH-Sitzung oder direkt als `benutzer@host:port`. Jump-Hosts der gewählten Sitzungen werden mitgenommen.
+  - Port-Weiterleitungen: lokal, entfernt und dynamisch (SOCKS). Der Tab zeigt den Zustand jeder Weiterleitung; weitere lassen sich während der Sitzung im OpenSSH-Stil starten (`-L 8080:intern:80`, `-D 1080`).
 - **SFTP-Dateibrowser** als Tab:
   - Öffnen über „Dateien“ im SSH-Tab oder über das Kontextmenü.
-  - Hoch- und Herunterladen (auch per Drag & Drop), Ordner anlegen, umbenennen, löschen.
-- **Terminal-Einstellungen** (Extras): Schriftart, Größe, sechs Farbschemata, Verlauf, Kopieren beim Markieren; mit Live-Vorschau.
+  - Hoch- und Herunterladen (auch per Drag & Drop), ganze Ordner hoch- und herunterladen, Ordner anlegen, umbenennen, löschen, Rechte ändern (chmod).
+- **Terminal-Einstellungen** (Extras): Schriftart, Größe, zwölf Farbschemata (hell und dunkel), Cursorform und Blinken, Verlauf, Glocke (Aufblinken/Ton), Kopieren beim Markieren; mit Live-Vorschau.
+  - Pro Sitzung abweichend einstellbar (Sitzung bearbeiten → SSH → Terminal); jede Angabe einzeln oder „wie global“.
 - **Syntax-Hervorhebung** (Extras → Syntax-Hervorhebung):
   - Regelsets „Für alle“ liegen in der Datenquelle, „Persönlich“ nur lokal.
   - Ein Set ist Standard; pro SSH-Sitzung wählbar: Standard, Keine oder ein bestimmtes Set.
+  - Auch pro Ordner: Sitzungen mit „Standard“ übernehmen das Set des nächsten Ordners darüber (z. B. ein Switch-Set für den Ordner „Netzwerk“).
   - Vorlagen für Netzwerkgeräte und Linux-Logs.
 - **Updates**:
   - Signierte Release-Manifeste (Ed25519), Hintergrund-Download mit SHA-256-Prüfung, Installation beim Beenden.

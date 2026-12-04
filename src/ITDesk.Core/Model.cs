@@ -61,6 +61,10 @@ public sealed class Folder : ItemBase
 {
     public Guid? ParentId { get; set; }
 
+    /// <summary>Hervorhebung für SSH-Sitzungen in diesem Ordner (und Unterordnern), die selbst „Standard“ verwenden.</summary>
+    public HighlightMode HighlightMode { get; set; }
+    public Guid? HighlightSetId { get; set; }
+
     public Folder Clone() => (Folder)MemberwiseClone();
 }
 
@@ -110,10 +114,18 @@ public sealed class Entry : ItemBase
     public HighlightMode HighlightMode { get; set; }
     public Guid? HighlightSetId { get; set; }
 
+    /// <summary>Schlüsseldatei und mehrere Jump-Hosts (null = nichts davon).</summary>
+    public SshExtras? SshExtras { get; set; }
+
+    /// <summary>Abweichende Terminal-Darstellung für diese Sitzung (null = globale Einstellung).</summary>
+    public TerminalProfile? TerminalOverride { get; set; }
+
     public Entry Clone()
     {
         var c = (Entry)MemberwiseClone();
         c.PortForwards = PortForwards.ConvertAll(p => p.Clone());
+        c.SshExtras = SshExtras?.Clone();
+        c.TerminalOverride = TerminalOverride?.Clone();
         return c;
     }
 

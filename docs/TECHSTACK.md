@@ -171,7 +171,7 @@ Erster Start: Assistent „Neue `.itdesk`-Datei anlegen“ oder „Mit PostgreSQ
 3. `ITDesk.Crypto` + `.itdesk`-Dateiformat inkl. Tests.
 4. ~~UI-Grundgerüst: Ordnerbaum, Tabs, Sitzungseditor~~ ✅
 5. ~~Eingebettetes SSH-Terminal in Tabs~~ ✅ – eigener Emulator (`ITDesk.Terminal`), Rendering per GlyphRun im festen Raster, Host-Key-Prüfung (TOFU, Warnung bei Änderung), Passwort/keyboard-interactive/Standardschlüssel aus `~/.ssh`.
-   Offen: Schlüsseldateien pro Sitzung, SSH-Agent, Port-Forwarding, Jump-Hosts, SFTP, Terminal-Einstellungen (Schrift, Farbschema),
-   **Syntax-Hervorhebung** im Terminal (optional, eigene Regeln mit Farbe/Fettdruck – z. B. für Switch-Ausgaben wie `up`/`down`, Fehler, IP-Adressen, Interfaces).
+   Inzwischen ✅: Schlüsselbibliothek und Schlüsseldateien pro Sitzung (Passphrase, Ed25519/ECDSA/RSA), SSH-Agent (OpenSSH-Agent/Pageant, `SSH_AUTH_SOCK`), Jump-Host-Ketten (ProxyJump über lokale Tunnel), Port-Weiterleitungen (lokal/entfernt/SOCKS, Status im Tab), SFTP-Dateibrowser, Terminal-Einstellungen (Schrift, Farbschemata hell/dunkel, Cursor, Verlauf, Glocke – global und pro Sitzung), Syntax-Hervorhebung (Regelsets pro Sitzung und Ordner).
+   Offen: Agent-Weiterleitung (SSH.NET hat dafür keine öffentliche API), Jump-Hosts/Weiterleitungen beim externen Terminal; Details in [SITZUNGSTYPEN.md](SITZUNGSTYPEN.md).
 6. ~~Navigation & Sitzungseditor überarbeiten~~ ✅ – wählbare Symbole und Farben für Ordner und Sitzungen (Standard immer zuerst), Online-/Offline-Anzeige der Datenquelle, neuer Editor mit Live-Vorschau.
 7. Update- und Datenbank-Versionierung nach [UPDATES.md](UPDATES.md).

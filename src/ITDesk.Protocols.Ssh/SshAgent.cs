@@ -31,7 +31,7 @@ public static partial class SshAgent
         try
         {
             using var s = Connect();
-            return s is null ? null : OperatingSystem.IsWindows() ? (_lastSource ?? "SSH-Agent") : "SSH_AUTH_SOCK";
+            return s is null ? null : OperatingSystem.IsWindows() || ConnectOverride is not null ? (_lastSource ?? "SSH-Agent") : "SSH_AUTH_SOCK";
         }
         catch (Exception) { return null; }
     }
@@ -45,20 +45,43 @@ public static partial class SshAgent
         {
             using var stream = Connect();
             if (stream is null) return [];
-            var reply = Request(stream, [RequestIdentities]);
-            if (reply.Length == 0 || reply[0] != IdentitiesAnswer) return [];
-            var r = new Reader(reply.AsSpan(1).ToArray());
-            var n = r.UInt32();
-            var list = new List<Identity>();
-            for (var i = 0; i < n && i < 100; i++)
-            {
-                var blob = r.Bytes();
-                var comment = Encoding.UTF8.GetString(r.Bytes());
-                list.Add(new Identity(blob, comment, KeyTypeOf(blob)));
-            }
-            return list;
+            return ParseIdentities(Request(stream, [RequestIdentities]));
         }
         catch (Exception) { return []; }
+    }
+
+    /// <summary>Antwort auf SSH_AGENTC_REQUEST_IDENTITIES lesen (draft-miller-ssh-agent, Abschnitt 4.4).</summary>
+    internal static IReadOnlyList<Identity> ParseIdentities(byte[] reply)
+    {
+        if (reply.Length == 0 || reply[0] != IdentitiesAnswer) return [];
+        var r = new Reader(reply.AsSpan(1).ToArray());
+        var n = r.UInt32();
+        var list = new List<Identity>();
+        for (var i = 0; i < n && i < 100; i++)
+        {
+            var blob = r.Bytes();
+            var comment = Encoding.UTF8.GetString(r.Bytes());
+            list.Add(new Identity(blob, comment, KeyTypeOf(blob)));
+        }
+        return list;
+    }
+
+    /// <summary>SSH_AGENTC_SIGN_REQUEST zusammensetzen.</summary>
+    internal static byte[] BuildSignRequest(byte[] publicKey, byte[] data, uint flags)
+    {
+        var w = new Writer();
+        w.Byte(SignRequest);
+        w.Bytes(publicKey);
+        w.Bytes(data);
+        w.UInt32(flags);
+        return w.ToArray();
+    }
+
+    /// <summary>SSH_AGENT_SIGN_RESPONSE lesen: liefert „string format + string blob“ – genau das erwartet SSH.NET.</summary>
+    internal static byte[] ParseSignResponse(byte[] reply)
+    {
+        if (reply.Length == 0 || reply[0] != SignResponse) throw new InvalidOperationException("Der SSH-Agent hat das Signieren abgelehnt.");
+        return new Reader(reply.AsSpan(1).ToArray()).Bytes();
     }
 
     /// <summary>Agent-Schlüssel als Quelle für die Public-Key-Anmeldung von SSH.NET.</summary>
@@ -92,15 +115,7 @@ public static partial class SshAgent
         public override byte[] Sign(byte[] data)
         {
             using var stream = Connect() ?? throw new InvalidOperationException("SSH-Agent nicht erreichbar.");
-            var w = new Writer();
-            w.Byte(SignRequest);
-            w.Bytes(publicKey);
-            w.Bytes(data);
-            w.UInt32(flags);
-            var reply = Request(stream, w.ToArray());
-            if (reply.Length == 0 || reply[0] != SignResponse) throw new InvalidOperationException("Der SSH-Agent hat das Signieren abgelehnt.");
-            // Antwort: string signature (= string format + string blob) – genau das erwartet SSH.NET.
-            return new Reader(reply.AsSpan(1).ToArray()).Bytes();
+            return ParseSignResponse(Request(stream, BuildSignRequest(publicKey, data, flags)));
         }
 
         public override bool VerifySignature(byte[] data, byte[] signature) => false;
@@ -108,8 +123,12 @@ public static partial class SshAgent
 
     // ---- Transport ----
 
+    /// <summary>Nur für Tests: eigener Transport statt Named Pipe bzw. Socket.</summary>
+    internal static Func<Stream?>? ConnectOverride { get; set; }
+
     private static Stream? Connect()
     {
+        if (ConnectOverride is { } over) return over();
         if (OperatingSystem.IsWindows())
         {
             foreach (var (pipe, label) in WindowsPipes())
@@ -143,9 +162,25 @@ public static partial class SshAgent
 
     private static IEnumerable<(string Pipe, string Label)> WindowsPipes()
     {
+        // Eigener Agent über SSH_AUTH_SOCK (z. B. „\\.\pipe\1password-agent“) hat Vorrang.
+        if (PipeFromEnvironment(Environment.GetEnvironmentVariable("SSH_AUTH_SOCK")) is { } custom) yield return (custom, "SSH_AUTH_SOCK");
         if (PageantPipeName() is { } pageant) yield return (pageant, "Pageant");
         yield return ("openssh-ssh-agent", "OpenSSH-Agent");
     }
+
+    /// <summary>Pipe-Name aus „\\.\pipe\name“ bzw. „//./pipe/name“; null, wenn es keine Named Pipe ist.</summary>
+    internal static string? PipeFromEnvironment(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        var v = value.Trim().Replace('/', '\\');
+        const string prefix = @"\\.\pipe\";
+        if (!v.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return null;
+        var name = v[prefix.Length..];
+        return name.Length is > 0 and < 256 && !name.Contains('\\') ? name : null;
+    }
+
+    /// <summary>Eine Anfrage an den Agent (Längenpräfix + Nachricht) – für Tests sichtbar.</summary>
+    internal static byte[] RequestFor(Stream stream, byte[] message) => Request(stream, message);
 
     private static byte[] Request(Stream stream, byte[] message)
     {

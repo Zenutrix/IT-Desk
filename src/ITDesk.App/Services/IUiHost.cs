@@ -12,6 +12,9 @@ public interface IUiHost
     /// <summary>Speicherort für eine heruntergeladene Datei (beliebiger Typ).</summary>
     Task<string?> PickDownloadTargetAsync(string suggestedName);
 
+    /// <summary>Lokalen Ordner auswählen (z. B. als Ziel für einen Ordner-Download); null = abgebrochen.</summary>
+    Task<string?> PickFolderAsync(string title) => Task.FromResult<string?>(null);
+
     /// <summary>Mehrere Dateien auswählen (z. B. zum Hochladen).</summary>
     Task<IReadOnlyList<string>> PickFilesAsync(string title);
     Task SetClipboardTextAsync(string? text);

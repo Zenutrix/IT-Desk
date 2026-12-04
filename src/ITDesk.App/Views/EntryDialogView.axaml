@@ -3,6 +3,7 @@
              xmlns:vm="using:ITDesk.App.ViewModels"
              xmlns:c="using:ITDesk.App.Controls"
              xmlns:core="using:ITDesk.Core"
+             xmlns:v="using:ITDesk.App.Views"
              x:Class="ITDesk.App.Views.EntryDialogView"
              x:DataType="vm:EntryDialogViewModel"
              Width="900" Height="580">
@@ -241,10 +242,6 @@
                         </Grid>
                         <CheckBox Content="Schlüssel aus dem SSH-Agent verwenden (Pageant / OpenSSH-Agent)" IsChecked="{Binding UseAgent}" Margin="140,-6,0,0" />
                         <Grid ColumnDefinitions="140,*">
-                            <TextBlock Classes="rowLabel" Text="Jump-Host" />
-                            <ComboBox Grid.Column="1" ItemsSource="{Binding JumpHostOptions}" SelectedItem="{Binding SelectedJumpHost}" HorizontalAlignment="Stretch" MaxDropDownHeight="360" />
-                        </Grid>
-                        <Grid ColumnDefinitions="140,*">
                             <TextBlock Classes="rowLabel" Text="Hervorhebung" />
                             <ComboBox Grid.Column="1" ItemsSource="{Binding HighlightOptions}" SelectedItem="{Binding SelectedHighlight}" HorizontalAlignment="Stretch" />
                         </Grid>
@@ -277,6 +274,9 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
+
+                        <!-- Schlüsseldatei, Jump-Hosts, Terminal-Darstellung -->
+                        <v:SshExtrasEditorView DataContext="{Binding SshExtras}" />
                     </StackPanel>
 
                     <!-- Darstellung -->

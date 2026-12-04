@@ -37,6 +37,35 @@ public static class RemotePath
         return name is "" or "." or ".." ? "download" : name;
     }
 
+    /// <summary>Rechte lesen: oktal („755“, „0644“) oder im ls-Format („rwxr-xr-x“, auch mit Typzeichen davor).</summary>
+    public static bool TryParseMode(string? text, out short mode)
+    {
+        mode = 0;
+        var s = (text ?? "").Trim();
+        if (s.Length is 3 or 4 && s.All(c => c is >= '0' and <= '7'))
+        {
+            var v = Convert.ToInt32(s, 8);
+            if (v > 0x1FF) return false; // Sonderbits (setuid usw.) bewusst nicht
+            mode = (short)v;
+            return true;
+        }
+        if (s.Length == 10) s = s[1..];
+        if (s.Length != 9) return false;
+        const string rwx = "rwxrwxrwx";
+        var m = 0;
+        for (var i = 0; i < 9; i++)
+        {
+            if (s[i] == rwx[i]) m |= 1 << (8 - i);
+            else if (s[i] != '-') return false;
+        }
+        mode = (short)m;
+        return true;
+    }
+
+    /// <summary>„rwxr-xr-x“ bzw. „drwxr-xr-x“ → „755“.</summary>
+    public static string ToOctal(string permissions) =>
+        TryParseMode(permissions, out var m) ? Convert.ToString(m, 8).PadLeft(3, '0') : "";
+
     /// <summary>Rechte im ls-Format, z. B. „drwxr-xr-x“.</summary>
     public static string FormatPermissions(bool dir, bool link, int mode)
     {
@@ -143,6 +172,88 @@ public sealed class SftpSession : SshConnectionBase
     }
 
     public Task CreateDirectoryAsync(string path, CancellationToken ct = default) => Client.CreateDirectoryAsync(path, ct);
+
+    /// <summary>Rechte setzen (chmod), z. B. 0644.</summary>
+    public Task ChangePermissionsAsync(string path, short mode, CancellationToken ct = default) =>
+        Task.Run(() => Client.ChangePermissions(path, mode), ct);
+
+    /// <summary>Lokalen Ordner samt Inhalt hochladen (Verknüpfungen/Links werden übersprungen). Fortschritt in Bytes über alles.</summary>
+    public async Task UploadDirectoryAsync(string localDir, string remoteDir, IProgress<long>? progress, CancellationToken ct)
+    {
+        long done = 0;
+        await UploadDirCore(new DirectoryInfo(localDir), remoteDir).ConfigureAwait(false);
+
+        async Task UploadDirCore(DirectoryInfo dir, string remote)
+        {
+            if (!await Client.ExistsAsync(remote, ct).ConfigureAwait(false)) await Client.CreateDirectoryAsync(remote, ct).ConfigureAwait(false);
+            foreach (var item in dir.EnumerateFileSystemInfos())
+            {
+                ct.ThrowIfCancellationRequested();
+                if (item.LinkTarget is not null || (item.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                if (!RemotePath.IsValidName(item.Name)) continue;
+                var target = RemotePath.Combine(remote, item.Name);
+                if (item is DirectoryInfo sub) await UploadDirCore(sub, target).ConfigureAwait(false);
+                else
+                {
+                    var start = done;
+                    await UploadAsync(item.FullName, target, new Progress<long>(n => progress?.Report(start + n)), ct).ConfigureAwait(false);
+                    done = start + ((FileInfo)item).Length;
+                    progress?.Report(done);
+                }
+            }
+        }
+    }
+
+    /// <summary>Gesamtgröße eines lokalen Ordners (für den Fortschritt).</summary>
+    public static long LocalSize(string dir)
+    {
+        long total = 0;
+        foreach (var f in new DirectoryInfo(dir).EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }))
+            total += f.Length;
+        return total;
+    }
+
+    /// <summary>Entfernten Ordner samt Inhalt in einen lokalen Ordner laden (Links werden nicht verfolgt). Liefert die Zahl der Dateien.</summary>
+    public async Task<int> DownloadDirectoryAsync(string remoteDir, string localDir, IProgress<long>? progress, CancellationToken ct)
+    {
+        long done = 0;
+        var count = 0;
+        await DownloadDirCore(remoteDir, localDir, 0).ConfigureAwait(false);
+        return count;
+
+        async Task DownloadDirCore(string remote, string local, int depth)
+        {
+            if (depth > 64) throw new IOException("Verzeichnisstruktur zu tief.");
+            Directory.CreateDirectory(local);
+            foreach (var f in await ListAsync(remote, ct).ConfigureAwait(false))
+            {
+                ct.ThrowIfCancellationRequested();
+                if (f.IsSymlink) continue;
+                var target = Path.Combine(local, RemotePath.SafeLocalName(f.Name));
+                if (f.IsDirectory) await DownloadDirCore(f.FullPath, target, depth + 1).ConfigureAwait(false);
+                else
+                {
+                    var start = done;
+                    await DownloadAsync(f.FullPath, target, new Progress<long>(n => progress?.Report(start + n)), ct).ConfigureAwait(false);
+                    done = start + f.Size;
+                    count++;
+                    progress?.Report(done);
+                }
+            }
+        }
+    }
+
+    /// <summary>Gesamtgröße eines entfernten Ordners (ohne Links).</summary>
+    public async Task<long> RemoteSizeAsync(string remoteDir, CancellationToken ct = default)
+    {
+        long total = 0;
+        foreach (var f in await ListAsync(remoteDir, ct).ConfigureAwait(false))
+        {
+            if (f.IsSymlink) continue;
+            total += f.IsDirectory ? await RemoteSizeAsync(f.FullPath, ct).ConfigureAwait(false) : f.Size;
+        }
+        return total;
+    }
 
     public Task RenameAsync(string from, string to, CancellationToken ct = default) => Client.RenameFileAsync(from, to, ct);
 

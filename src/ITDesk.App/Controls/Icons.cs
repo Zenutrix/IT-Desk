@@ -14,8 +14,14 @@ public static class Icons
     public static readonly Geometry Rdp = P("M3,4.5 H21 V16 H3 Z M8.5,20 H15.5 M12,16 V20");
     public static readonly Geometry Ssh = P("M3,4.5 H21 V19.5 H3 Z M7,9.5 L10,12 L7,14.5 M12,15 H16.5");
     public static readonly Geometry Web = P("M12,3 A9,9 0 1 1 11.99,3 Z M3,12 H21 M12,3 C8.5,6.5 8.5,17.5 12,21 M12,3 C15.5,6.5 15.5,17.5 12,21");
-    // VNC: Bildschirm mit Mauszeiger; Fernwartung (TeamViewer/AnyDesk): zwei Bildschirme mit Pfeil
-    public static readonly Geometry Vnc = P("M3,4.5 H21 V16 H3 Z M8.5,20 H15.5 M12,16 V20 M10,7.5 L10,13 L11.6,11.6 L12.8,14 L13.8,13.5 L12.6,11.1 L14.6,11 Z");
+    // Eigene Symbole statt Herstellerlogos (Markenrecht); unterscheidbar über Form und Typfarbe.
+    /// <summary>VNC: Bildschirm mit Auge (Bildschirm eines anderen Rechners ansehen und steuern).</summary>
+    public static readonly Geometry Vnc = P("M3,4.5 H21 V16 H3 Z M8.5,20 H15.5 M12,16 V20 M6.5,10.25 C8.8,7.2 15.2,7.2 17.5,10.25 C15.2,13.3 8.8,13.3 6.5,10.25 Z M13.4,10.25 A1.4,1.4 0 1 1 13.39,10.25 Z");
+    /// <summary>TeamViewer: abgerundetes Feld mit Pfeilen in beide Richtungen (Fernwartung hin und zurück).</summary>
+    public static readonly Geometry TeamViewer = P("M6.5,3 H17.5 A3.5,3.5 0 0 1 21,6.5 V17.5 A3.5,3.5 0 0 1 17.5,21 H6.5 A3.5,3.5 0 0 1 3,17.5 V6.5 A3.5,3.5 0 0 1 6.5,3 Z M7,9.5 H16.5 M14,7 L16.5,9.5 L14,12 M17,14.5 H7.5 M10,12 L7.5,14.5 L10,17");
+    /// <summary>AnyDesk: Bildschirm mit Blitz (schnelle Fernwartung).</summary>
+    public static readonly Geometry AnyDesk = P("M3,4.5 H21 V16 H3 Z M8.5,20 H15.5 M12,16 V20 M13.2,6.5 L9.8,10.8 H12.3 L11,14.3 L14.4,9.7 H11.9 Z");
+    /// <summary>Allgemeine Fernwartung: zwei Bildschirme mit Pfeilen.</summary>
     public static readonly Geometry RemoteSupport = P("M2.5,5 H11 V11.5 H2.5 Z M13,12.5 H21.5 V19 H13 Z M5,15 V17.5 H9.5 M8,16 L9.5,17.5 L8,19 M19,9 V6.5 H14.5 M16,5 L14.5,6.5 L16,8");
     /// <summary>Einmalcode (Stoppuhr).</summary>
     public static readonly Geometry Otp = P("M12,7.5 A6.75,6.75 0 1 1 11.99,7.5 Z M12,11 V14.5 L14.3,15.8 M9.5,3 H14.5 M12,3 V7.5 M18.2,6.3 L19.6,7.7");
@@ -87,8 +93,8 @@ public static class Icons
         ConnectionType.Ssh => Ssh,
         ConnectionType.Web => Web,
         ConnectionType.Vnc => Vnc,
-        ConnectionType.TeamViewer => RemoteSupport,
-        ConnectionType.AnyDesk => RemoteSupport,
+        ConnectionType.TeamViewer => TeamViewer,
+        ConnectionType.AnyDesk => AnyDesk,
         _ => File,
     };
 

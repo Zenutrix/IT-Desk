@@ -180,7 +180,7 @@ public sealed class ServerDataSource : IDataSource
             throw new DataSourceException("Bitte nicht mit einem Administratorkonto des Datenbankservers anmelden, sondern mit dem eigenen IT-Desk-Benutzer (z. B. dem bei der Einrichtung angelegten Administrator).");
 
         var info = await SchemaInfo.ReadAsync(conn, null, ct);
-        if (info.CheckClient(db.ClientSchema) is { } tooOld) throw new DataSourceException(tooOld);
+        if (info.ClientTooOld(db.ClientSchema) is { } tooOld) throw tooOld;
         if (info.SchemaVersion < db.CurrentSchema)
             throw new DataSourceSetupException("Die Datenbank hat einen älteren Schema-Stand. Bitte „Server einrichten“ mit dem Einrichtungskonto ausführen, um sie zu aktualisieren.");
 
@@ -429,7 +429,11 @@ public sealed class ServerDataSource : IDataSource
             """))
         await using (var r = await cmd.ExecuteReaderAsync(ct))
         {
-            if (!await r.ReadAsync(ct)) throw new DataSourceException("Der Team-Schlüssel fehlt in der Datenbank.");
+            if (!await r.ReadAsync(ct))
+            {
+                await r.DisposeAsync();
+                await ThrowVaultMissingAsync(conn, tx, ct);
+            }
             if (r.IsDBNull(2))
             {
                 lock (_cacheLock) _cache.Clear();
@@ -468,6 +472,17 @@ public sealed class ServerDataSource : IDataSource
             lock (_cacheLock) SaveKeysLocked();
         }
         if (roleChanged) StateChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// Team-Schlüssel nicht lesbar: Wurde die Datenbank inzwischen migriert, blendet die Row-Level-Security für diese
+    /// (veraltete) Version alles aus. Dann klar „bitte aktualisieren“ melden statt „Schlüssel fehlt“.
+    /// </summary>
+    private async Task ThrowVaultMissingAsync(DbConnection conn, DbTransaction tx, CancellationToken ct)
+    {
+        var info = await SchemaInfo.ReadAsync(conn, tx, ct);
+        if (info.ClientTooOld(_db.ClientSchema) is { } tooOld) throw tooOld;
+        throw new DataSourceException("Der Team-Schlüssel fehlt in der Datenbank.");
     }
 
     private void SwapVault(Vault vault, int generation, byte[] wrapped, byte[] check)

@@ -55,6 +55,12 @@ public abstract class ItemBase
 
     /// <summary>Gewählte Farbe (Schlüssel aus der Farbpalette der Oberfläche); null = Standard.</summary>
     public string? Color { get; set; }
+
+    /// <summary>
+    /// Felder aus dem verschlüsselten Datensatz, die diese Programmversion nicht kennt (von einer neueren Version geschrieben).
+    /// Sie werden beim Speichern unverändert mitgeschrieben, damit sie nicht verloren gehen (siehe docs/UPDATES.md).
+    /// </summary>
+    public IReadOnlyDictionary<string, System.Text.Json.JsonElement>? UnknownFields { get; set; }
 }
 
 public sealed class Folder : ItemBase

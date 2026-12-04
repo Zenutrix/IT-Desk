@@ -78,5 +78,15 @@ public sealed class ConflictException(string message) : Exception(message);
 /// <summary>Server-Datenquelle: Verbindung, Anmeldung oder Berechtigung fehlgeschlagen (Meldung ist für Benutzer formuliert).</summary>
 public class DataSourceException(string message, Exception? inner = null) : Exception(message, inner);
 
+/// <summary>
+/// Die Datenquelle (Datei oder Team-Datenbank) verlangt eine neuere IT-Desk-Version. Die Oberfläche bietet dann direkt
+/// die Update-Suche an.
+/// </summary>
+public sealed class ClientTooOldException(string message, string? requiredVersion = null) : DataSourceException(message)
+{
+    /// <summary>Mindestens nötige Programmversion, falls bekannt (z. B. „1.4.0“).</summary>
+    public string? RequiredVersion { get; } = requiredVersion;
+}
+
 /// <summary>Datei ist keine gültige IT-Desk-Datei.</summary>
 public sealed class InvalidDataSourceException(string message) : Exception(message);

@@ -189,6 +189,30 @@ public partial class MainViewModel : ViewModelBase
     /// <summary>Beim Beenden: geprüftes Update installieren (falls gewünscht).</summary>
     public void OnExit() => _updates.ApplyOnExit();
 
+    /// <summary>Datei oder Team-Datenbank verlangt eine neuere Programmversion: Update direkt anbieten.</summary>
+    private async Task OfferUpdateAsync(ClientTooOldException tooOld)
+    {
+        UpdateNotice ??= tooOld.RequiredVersion is { } v ? $"IT-Desk {v} erforderlich" : "Neuere IT-Desk-Version erforderlich";
+        if (!UpdateService.IsConfigured || _updates.Policy.UpdatesDisabled)
+        {
+            StatusText = _updates.Policy.UpdatesDisabled
+                ? tooOld.Message.Replace(" (Hilfe → Nach Updates suchen)", "", StringComparison.Ordinal) + " Updates verteilt deine IT."
+                : tooOld.Message;
+            return;
+        }
+        if (_updates.Staged is { } staged)
+        {
+            InstallUpdateOnExit = staged.Kind is AssetKind.Msi or AssetKind.Installer;
+            StatusText = $"{tooOld.Message} Update {staged.Version} ist bereits geladen – bitte IT-Desk neu starten.";
+            return;
+        }
+        var text = tooOld.Message + Environment.NewLine + Environment.NewLine + "Jetzt nach Updates suchen? Ein gefundenes Update wird im Hintergrund geladen, geprüft und beim Beenden installiert.";
+        if (await ShowDialogAsync(new ConfirmDialogViewModel("Update erforderlich", text, "Nach Updates suchen", danger: false)))
+            await CheckForUpdatesAsync(silent: false);
+        else
+            StatusText = tooOld.Message;
+    }
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsClosed), nameof(WindowTitle))]
     [NotifyCanExecuteChangedFor(nameof(LockCommand), nameof(NewFolderCommand), nameof(NewEntryCommand), nameof(NewItemCommand))]
@@ -493,6 +517,7 @@ public partial class MainViewModel : ViewModelBase
                 return;
             }
             catch (WrongPasswordException) { CredentialStore.Forget(path); /* Passwort geändert → normal fragen */ }
+            catch (ClientTooOldException ex) { await OfferUpdateAsync(ex); return; }
             catch (Exception ex) { StatusText = ex.Message; }
         }
 
@@ -509,6 +534,7 @@ public partial class MainViewModel : ViewModelBase
         }
 
         ItDeskFile? opened = null;
+        ClientTooOldException? tooOld = null;
         PasswordDialogViewModel? dlg = null;
         dlg = PasswordDialogViewModel.ForUnlock(path, async pw =>
         {
@@ -518,11 +544,16 @@ public partial class MainViewModel : ViewModelBase
                 return null;
             }
             catch (WrongPasswordException) { return "Falsches Master-Passwort."; }
+            catch (ClientTooOldException ex) { tooOld = ex; return ex.Message; }
             catch (Exception ex) { return ex.Message; }
         });
 
         dlg.RememberPassword = CredentialStore.Has(path);
-        if (!await ShowDialogAsync(dlg) || opened is null) return;
+        if (!await ShowDialogAsync(dlg) || opened is null)
+        {
+            if (tooOld is not null) await OfferUpdateAsync(tooOld);
+            return;
+        }
         if (dlg.RememberPassword && dlg.CanRemember) CredentialStore.Set(path, dlg.Password);
         else CredentialStore.Forget(path);
         dlg.Password = "";
@@ -771,6 +802,7 @@ public partial class MainViewModel : ViewModelBase
                 return;
             }
             catch (WrongPasswordException) { CredentialStore.Forget(preset.ToLocation()); rememberedError = "Das gemerkte Passwort passt nicht mehr – bitte neu eingeben."; }
+            catch (ClientTooOldException ex) { await OfferUpdateAsync(ex); return; }
             catch (Exception ex) { rememberedError = ex.Message; }
         }
 
@@ -778,6 +810,11 @@ public partial class MainViewModel : ViewModelBase
         if (await ShowDialogAsync(dlg) && dlg.Opened is { } opened)
         {
             await AttachServerAsync(opened);
+            return;
+        }
+        if (dlg.UpdateRequired is { } tooOld)
+        {
+            await OfferUpdateAsync(tooOld);
             return;
         }
         // Kein verschachtelter Dialog: erst schließen, dann den Assistenten öffnen.

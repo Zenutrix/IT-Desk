@@ -452,7 +452,7 @@ public sealed class ItDeskFile : IDataSource
         if (cmd.ExecuteScalar() is not byte[] raw) return;
         var text = System.Text.Encoding.UTF8.GetString(raw);
         if (ITDesk.Core.Updates.AppVersion.TryParse(text, out var min) && client < min)
-            throw new InvalidDataSourceException($"Diese Datei erfordert IT-Desk {min} oder neuer (installiert: {client}). Bitte IT-Desk aktualisieren (Hilfe → Nach Updates suchen).");
+            throw new ClientTooOldException($"Diese Datei erfordert IT-Desk {min} oder neuer (installiert: {client}). Bitte IT-Desk aktualisieren (Hilfe → Nach Updates suchen).", min.ToString());
     }
 
     public Task DeleteEntryAsync(Guid entryId, CancellationToken ct = default)

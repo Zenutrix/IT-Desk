@@ -101,6 +101,8 @@ public sealed class RecordCodec(Vault vault, string user)
             PortForwards = entry.PortForwards is { Count: > 0 } pf ? pf.Where(IsValid).Take(50).ToList() : null,
             HighlightMode = entry.HighlightMode,
             HighlightSetId = entry.HighlightMode == HighlightMode.Set ? entry.HighlightSetId : null,
+            Options = EntryOptions.Sanitize(entry.Options),
+            Extra = DecodeUnknownFields(entry.UnknownFields),
         }, PayloadJsonContext.Default.EntryPayload, EntryPurpose(entry.Id));
     }
 
@@ -123,7 +125,23 @@ public sealed class RecordCodec(Vault vault, string user)
             PortForwards = p.PortForwards ?? [],
             HighlightMode = p.HighlightMode,
             HighlightSetId = p.HighlightSetId,
+            Options = EntryOptions.Sanitize(p.Options) ?? [],
+            UnknownFields = p.Extra is { Count: > 0 } extra ? JsonSerializer.Serialize(extra, PayloadJsonContext.Default.DictionaryStringJsonElement) : null,
         };
+    }
+
+    /// <summary>Unbekannte Felder (aus neueren Versionen) wieder einsetzen; Namen bekannter Felder werden nie überschrieben.</summary>
+    private static Dictionary<string, JsonElement>? DecodeUnknownFields(string? json)
+    {
+        if (string.IsNullOrEmpty(json)) return null;
+        try
+        {
+            var extra = JsonSerializer.Deserialize(json, PayloadJsonContext.Default.DictionaryStringJsonElement);
+            if (extra is null) return null;
+            foreach (var known in PayloadJsonContext.Default.EntryPayload.Properties) extra.Remove(known.Name);
+            return extra.Count == 0 ? null : extra;
+        }
+        catch (JsonException) { return null; }
     }
 
     /// <summary>Passwort bzw. OTP verschlüsseln; null bei „entfernen“/leer.</summary>

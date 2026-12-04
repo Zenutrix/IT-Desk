@@ -1,10 +1,10 @@
 namespace ITDesk.Core;
 
-/// <summary>Fernwartungs-IDs (TeamViewer, AnyDesk) prüfen und vereinheitlichen.</summary>
+/// <summary>Fernwartungs-IDs (TeamViewer, AnyDesk, RustDesk) prüfen und vereinheitlichen.</summary>
 public static class RemoteId
 {
     /// <summary>
-    /// TeamViewer: 9–10 Ziffern (Leerzeichen erlaubt, werden entfernt).
+    /// TeamViewer, RustDesk: 9–10 Ziffern (Leerzeichen erlaubt, werden entfernt).
     /// AnyDesk: 9–10 Ziffern oder Alias wie „name@ad“ (Kleinbuchstaben, Ziffern, . _ -).
     /// </summary>
     public static string? Normalize(ConnectionType type, string? input)

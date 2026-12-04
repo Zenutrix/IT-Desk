@@ -370,6 +370,24 @@ public partial class MainViewModel : ViewModelBase
 
     private bool _sessionsConfirmed;
 
+    /// <summary>Datei → Datenquellen verwalten …: Liste ordnen, öffnen, entfernen, Passwörter vergessen, hinzufügen.</summary>
+    [RelayCommand]
+    private async Task ManageSources()
+    {
+        var dlg = new DataSourcesDialogViewModel(_settings, _source?.Location);
+        await ShowDialogAsync(dlg);
+        RefreshSources();
+        // Kein verschachtelter Dialog: der gewählte Schritt läuft erst nach dem Schließen.
+        switch (dlg.Action)
+        {
+            case DataSourcesAction.Open when dlg.ActionPath is { } path: await SwitchSource(path); break;
+            case DataSourcesAction.AddFile: await OpenFile(); break;
+            case DataSourcesAction.NewFile: await NewFile(); break;
+            case DataSourcesAction.AddServer: await ConnectServerAsync(null); break;
+            case DataSourcesAction.SetupServer: await SetupServerAsync(null); break;
+        }
+    }
+
     /// <summary>Datenquelle aus der Liste nehmen (Datei bzw. Datenbank bleiben erhalten, gemerktes Passwort wird gelöscht).</summary>
     [RelayCommand]
     private void RemoveSource(string location)

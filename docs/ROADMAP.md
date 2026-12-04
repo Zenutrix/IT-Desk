@@ -1,0 +1,86 @@
+# Roadmap
+
+Was IT-Desk heute kann, was offen ist und was als Nächstes geplant ist. Stand: 4. Dezember 2026.
+Technische Hintergründe stehen in [TECHSTACK.md](TECHSTACK.md), die Sitzungstypen im Detail in [SITZUNGSTYPEN.md](SITZUNGSTYPEN.md).
+
+---
+
+## Umgesetzt
+
+### Datenquellen und Team
+
+- **Lokale `.itdesk`-Datei:** vollständig verschlüsselt (Argon2id + XChaCha20-Poly1305).
+- **Team-Server mit PostgreSQL 14–18 oder SQL Server 2016 SP1–2025:**
+  - Ende-zu-Ende-verschlüsselt.
+  - Eigenes Konto pro Benutzer, Rollen Nur lesen / Bearbeiten / Administrator.
+  - **Ordnerberechtigungen**, serverseitig durchgesetzt.
+  - **Protokoll-Ansicht** für Administratoren.
+  - Lokale Kopie für den Offline-Betrieb mit Abgleich und Konflikt-Kopien.
+- **Startassistent:** Datenquelle wählen (Lokal, PostgreSQL, SQL Server). Datenbank in einem Schritt einrichten oder ein Skript für den DBA erzeugen.
+- Mehrere Datenquellen gleichzeitig mit Umschalter. Passwort auf Wunsch gemerkt (Windows: DPAPI).
+
+### Sitzungen
+
+- **RDP eingebettet** (IronRDP):
+  - NLA mit Kerberos oder NTLM, Verbindungsbroker, HiDPI.
+  - Windows-Taste und Alt+Tab, Ton, Laufwerke, Smartcard.
+  - Was IronRDP nicht kann, z. B. RD-Gateway, Drucker oder mehrere Monitore, startet automatisch extern über mstsc oder FreeRDP.
+- **SSH eingebettet** mit eigenem Terminal:
+  - Schlüsselbibliothek, Agent, Jump-Host-Ketten.
+  - Port-Weiterleitungen mit Status, SFTP-Dateibrowser.
+  - Terminal-Darstellung pro Sitzung, Hervorhebungsregeln.
+- **Weitere Typen:** Web, VNC, TeamViewer, AnyDesk, Einmalcodes (TOTP), Passwort-Generator.
+
+### Auslieferung
+
+- Signiertes Update-Manifest.
+- Velopack-Installer für Windows: pro Benutzer, Delta-Updates, Rückfall.
+- Versionssperre für Team-Datenbanken mit Update-Aufforderung.
+- CI mit Tests und Performance-Budget.
+
+---
+
+## In Arbeit
+
+| Thema | Stand |
+|---|---|
+| Neue Eintragstypen | Telnet, seriell, PowerShell/WinRM, Zugangsdaten, Notizen, FTP/SCP, iDRAC/iLO, VM-Konsolen, externe Starter, VPN vor der Sitzung, Web eingebettet (WebView). Siehe [SITZUNGSTYPEN.md](SITZUNGSTYPEN.md#kandidaten). |
+
+---
+
+## Offen
+
+### Hohe Priorität
+
+| Punkt | Warum offen / nächster Schritt |
+|---|---|
+| **Test der Oberfläche** | RDP gegen echte Server (Kerberos, Gateway, Broker), Ordnerberechtigungen und Protokoll, SSH-Agent und Jump-Hosts, Installer-Update von Ende zu Ende. Macht der Benutzer selbst. |
+| **Installationsgröße** | 78,8 MiB statt der geplanten < 60 MiB. Haupttreiber: das Programm selbst (48 MB), die RDP-Bibliothek (9 MB) und die Grafikbibliotheken (16 MB). Mögliche Wege: Treiber nur bei Bedarf laden, Trimmen prüfen, Budget neu festlegen. Bis dahin schlägt der CI-Budget-Job fehl. |
+| **Authenticode-Signatur** | Damit Windows SmartScreen den Installer nicht blockiert. Braucht ein Code-Signing-Zertifikat. |
+
+### Mittlere Priorität
+
+| Punkt | Warum offen / nächster Schritt |
+|---|---|
+| SQL Server mit Windows-/AD-Anmeldung | Der persönliche Schlüssel jedes Benutzers ist mit seinem Datenbank-Passwort geschützt. Bei Windows-Anmeldung fehlt dieses Passwort. Lösungsweg (eigenes Schlüssel-Passwort oder DPAPI-gebundener Schlüssel) ist in [SQLSERVER-SETUP.md](SQLSERVER-SETUP.md) beschrieben. |
+| Hash-Kette im Protokoll | Manipulationssicheres Audit-Log. |
+| Offline-Kopie nur lesend bei zu alter Version | Heute öffnet IT-Desk die Kopie dann gar nicht. |
+| Velopack für macOS und Linux, MSI für Verteilung per Gruppenrichtlinie | Windows-Installer ist fertig. |
+| SSH-Agent-Weiterleitung (`ssh -A`) | SSH.NET hat dafür keine öffentliche Schnittstelle. Braucht einen Beitrag zu SSH.NET oder eine eigene Kanal-Implementierung. |
+| Externes SSH-Terminal mit Jump-Hosts und Weiterleitungen | Heute werden nur Host, Port und Benutzer übergeben. |
+| RDP: Umleitung nur mit Routing-Token | IronRDP kann das Token nicht mitsenden. Diese Fälle starten extern. |
+
+### Niedrige Priorität / bei Bedarf
+
+| Punkt | Bemerkung |
+|---|---|
+| RDP-Zwischenablage auf macOS/Linux | IronRDP liefert nur ein Windows-Backend. Extern über FreeRDP möglich. |
+| RDP-Drucker und mehrere Monitore eingebettet | IronRDP unterstützt es nicht. Extern möglich. |
+| SFTP: abgebrochene Übertragungen fortsetzen, Warteschlange | |
+| Plugin-Schnittstelle | Für eigene Sitzungstypen und Integrationen. |
+| GPU-Rendering mit weniger RAM | Mit GPU 143 MB im Leerlauf, davon ~95 MB Grafiktreiber. Standard bleibt Software-Rendering (47 MB). |
+
+### Bewusst nicht geplant
+
+- Import aus RDM, Royal TS oder mRemoteNG.
+- Web- oder Electron-Oberfläche.

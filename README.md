@@ -11,7 +11,7 @@
 C# / .NET 10 · Avalonia 12 · Native AOT · Dapper · IronRDP · SSH.NET · NSec (libsodium)
 Details: [docs/TECHSTACK.md](docs/TECHSTACK.md) · Vergleich: [docs/VERGLEICH-TECHSTACK.md](docs/VERGLEICH-TECHSTACK.md) · Messungen: [docs/MESSUNGEN.md](docs/MESSUNGEN.md)
 Updates & Releases: [docs/RELEASES.md](docs/RELEASES.md) · Konzept: [docs/UPDATES.md](docs/UPDATES.md) · Sitzungstypen: [docs/SITZUNGSTYPEN.md](docs/SITZUNGSTYPEN.md)
-Team-Server einrichten: [docs/SERVER-SETUP.md](docs/SERVER-SETUP.md)
+Team-Server einrichten: [PostgreSQL](docs/SERVER-SETUP.md) · [SQL Server](docs/SQLSERVER-SETUP.md) · Was geplant ist: [docs/ROADMAP.md](docs/ROADMAP.md)
 
 ## Entwickeln
 

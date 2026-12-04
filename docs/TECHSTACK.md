@@ -154,6 +154,8 @@ Erster Start: Assistent „Neue `.itdesk`-Datei anlegen“ oder „Mit PostgreSQ
 
 ## 7. Roadmap
 
+Aktueller Stand und Planung: [ROADMAP.md](ROADMAP.md). Die Phasen unten sind die ursprüngliche Einteilung.
+
 | Phase | Inhalt |
 |---|---|
 | **0 – Fundament** | Solution-Struktur, Avalonia-Gerüst, CI, `.itdesk`-Datei, Vault/Crypto, Ordnerbaum + Sitzungs-CRUD |

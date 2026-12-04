@@ -89,6 +89,13 @@ internal sealed class LocalCache : IDisposable
         set => SetText("last_xmin", value);
     }
 
+    /// <summary>Ordner, die der Benutzer wegen einer Ordnerberechtigung nur lesen darf (Stand des letzten Abrufs).</summary>
+    public HashSet<Guid> ReadOnlyFolders
+    {
+        get => GetText("acl_readonly") is { Length: > 0 } t ? t.Split(',').Select(Guid.Parse).ToHashSet() : [];
+        set => SetText("acl_readonly", string.Join(',', value));
+    }
+
     public CachedKeys? ReadKeys()
     {
         var pub = GetMeta("public_key");

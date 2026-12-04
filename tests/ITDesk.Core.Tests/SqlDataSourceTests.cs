@@ -78,6 +78,8 @@ public class SqlDataSourceTests
     [SqlFact] public Task Changes_From_Others_Raise_RemoteChanged() => ServerScenarios.Changes_From_Others_Raise_RemoteChanged(Create);
     [SqlFact] public Task Offline_Copy_Writes_And_Reconnect() => ServerScenarios.Offline_Copy_Writes_And_Reconnect(Create);
     [SqlFact] public Task Offline_Conflict_Keeps_Copy() => ServerScenarios.Offline_Conflict_Keeps_Copy(Create);
+    [SqlFact] public Task Folder_Acl_Restricts_Inherits_And_Is_Enforced_By_Server() => ServerScenarios.Folder_Acl_Restricts_Inherits_And_Is_Enforced_By_Server(Create);
+    [SqlFact] public Task Audit_Log_Filter_And_Paging() => ServerScenarios.Audit_Log_Filter_And_Paging(Create);
 
     [Fact]
     public void Script_Contains_No_Password()
@@ -107,7 +109,7 @@ public class SqlDataSourceTests
     [Fact]
     public void Migration_Batches_Split_On_Go()
     {
-        var m = Assert.Single(SqlSchema.Migrations);
+        var m = SqlSchema.Migrations[0];
         var batches = m.Batches.ToList();
         Assert.True(batches.Count > 10);
         Assert.All(batches, b => Assert.DoesNotMatch(@"(?m)^\s*GO\s*$", b));

@@ -47,6 +47,8 @@ public sealed class ServerDataSource : IDataSource
     private DataSourceState _state;
     private int _syncQueued;
     private string? _lastMarker; // pro Instanz: eine zweite Instanz mit derselben lokalen Kopie hat ihren eigenen Stand
+    private HashSet<Guid> _readOnlyFolders;  // Ordnerberechtigung „nur lesen“ (Aufrufer hält _cacheLock)
+    private bool _forceFull;                 // Sichtbarkeit hat sich geändert (z. B. Rolle) → nächster Abruf vollständig
     private string? _lastNotice;
     private bool _disposed;
 
@@ -64,6 +66,7 @@ public sealed class ServerDataSource : IDataSource
         _check = keys.Check;
         _state = state;
         _lastMarker = cache.SyncMarker;
+        _readOnlyFolders = cache.ReadOnlyFolders;
         Role = keys.Role;
         UserDisplayName = keys.DisplayName;
         MustChangePassword = keys.MustChangePassword;
@@ -467,7 +470,11 @@ public sealed class ServerDataSource : IDataSource
         {
             lock (_cacheLock) SaveKeysLocked();
         }
-        if (roleChanged) StateChanged?.Invoke();
+        if (roleChanged)
+        {
+            _forceFull = true; // Administratoren sehen alle Ordner, andere evtl. nicht → Kopie vollständig neu abgleichen
+            StateChanged?.Invoke();
+        }
     }
 
     private void SwapVault(Vault vault, int generation, byte[] wrapped, byte[] check)
@@ -611,6 +618,21 @@ public sealed class ServerDataSource : IDataSource
         }
     }
 
+    /// <summary>Ordnerberechtigung „nur lesen“ früh und verständlich melden (der Server lehnt es ohnehin ab). Aufrufer hält <see cref="_cacheLock"/>.</summary>
+    private void RequireWritableFolder(Guid? folderId)
+    {
+        if (folderId is { } id && _readOnlyFolders.Contains(id))
+            throw new DataSourceException($"Im Ordner „{NameOf(_cache.Get(LocalCache.Folders, id)) ?? "?"}“ hast du nur Leserechte (Ordnerberechtigung).");
+    }
+
+    /// <summary>Darf der Benutzer im Ordner ändern (Rolle und Ordnerberechtigung)? <c>null</c> = oberste Ebene.</summary>
+    public bool CanEditIn(Guid? folderId)
+    {
+        if (!CanEdit) return false;
+        if (folderId is null) return true;
+        lock (_cacheLock) return !_readOnlyFolders.Contains(folderId.Value);
+    }
+
     /// <summary>Lokalen Stand prüfen: Die Oberfläche darf nur auf dem aktuellen Stand der Kopie aufbauen.</summary>
     private CacheRow? CheckFresh(string table, Guid id, long version, string name)
     {
@@ -629,6 +651,8 @@ public sealed class ServerDataSource : IDataSource
             await WriteAsync(() =>
             {
                 var prev = folder.Version;
+                RequireWritableFolder(folder.Id);
+                RequireWritableFolder(folder.ParentId);
                 CheckFresh(LocalCache.Folders, folder.Id, prev, folder.Name);
                 _codec.Touch(folder);
                 return [(new CacheRow(LocalCache.Folders, folder.Id, folder.ParentId, null, folder.Version, folder.UpdatedAt, false,
@@ -645,8 +669,11 @@ public sealed class ServerDataSource : IDataSource
     public Task DeleteFolderAsync(Guid folderId, CancellationToken ct = default) =>
         WriteAsync(() =>
         {
-            // Sitzungen zuerst, dann Unterordner von innen nach außen, der Ordner selbst zuletzt.
+            // Der Ordner selbst zuerst (der Server löscht beim Übertragen alles darunter mit und prüft dabei die
+            // Ordnerberechtigungen), dann Unterordner von außen nach innen, zuletzt die Sitzungen. Lehnt der Server den Ordner
+            // ab, werden die übrigen Löschungen darunter ebenfalls verworfen (siehe PushAsync) – nichts wird halb gelöscht.
             var (folders, entries) = _cache.Subtree(folderId);
+            foreach (var f in folders) RequireWritableFolder(f.Id);
             var parents = folders.ToDictionary(f => f.Id, f => f.Parent);
             int Depth(Guid id)
             {
@@ -655,7 +682,7 @@ public sealed class ServerDataSource : IDataSource
                 return id == folderId ? -1 : d;
             }
             var list = new List<(CacheRow, long)>();
-            foreach (var row in entries.Concat(folders.OrderByDescending(f => Depth(f.Id))))
+            foreach (var row in folders.OrderBy(f => Depth(f.Id)).Concat(entries))
                 if (Tombstone(row) is { } t) list.Add(t);
             return list;
         }, ct);
@@ -671,6 +698,8 @@ public sealed class ServerDataSource : IDataSource
             {
                 var prev = entry.Version;
                 var cached = CheckFresh(LocalCache.Entries, entry.Id, prev, entry.Name);
+                RequireWritableFolder(entry.FolderId);
+                RequireWritableFolder(cached?.Parent);
                 _codec.Touch(entry);
                 var secret = password.Kind switch
                 {
@@ -697,7 +726,12 @@ public sealed class ServerDataSource : IDataSource
     }
 
     public Task DeleteEntryAsync(Guid entryId, CancellationToken ct = default) =>
-        WriteAsync(() => _cache.Get(LocalCache.Entries, entryId) is { Deleted: false } row && Tombstone(row) is { } t ? [t] : [], ct);
+        WriteAsync(() =>
+        {
+            if (_cache.Get(LocalCache.Entries, entryId) is not { Deleted: false } row) return [];
+            RequireWritableFolder(row.Parent);
+            return Tombstone(row) is { } t ? [t] : [];
+        }, ct);
 
     public async Task SaveSshKeyAsync(SshKey key, SshKeySecret? secret, CancellationToken ct = default)
     {
@@ -888,8 +922,15 @@ public sealed class ServerDataSource : IDataSource
             await EnsureCurrentKeyAsync(conn, tx, ct); // erst danach laden: nach einem Schlüsselwechsel ist die Kopie umgeschlüsselt
             List<PendingRow> pending;
             lock (_cacheLock) pending = _cache.Pending();
+            var refusedFolders = new Dictionary<Guid, Exception>(); // abgelehnte Ordner-Löschungen
             foreach (var p in pending)
             {
+                if (p.Row.Deleted && refusedFolders.Count > 0 && RefusedAncestor(p.Row, refusedFolders) is { } refused)
+                {
+                    // Liegt unter einem Ordner, dessen Löschung der Server abgelehnt hat → mit verwerfen.
+                    rejected.Add((p, await FetchRowAsync(conn, tx, p.Row.Table, p.Row.Id, ct), refused));
+                    continue;
+                }
                 await tx.SaveAsync("row", ct);
                 try
                 {
@@ -909,6 +950,7 @@ public sealed class ServerDataSource : IDataSource
                 {
                     await tx.RollbackAsync("row", ct);
                     rejected.Add((p, await FetchRowAsync(conn, tx, p.Row.Table, p.Row.Id, ct), ex));
+                    if (p.Row.Table == LocalCache.Folders && p.Row.Deleted) refusedFolders[p.Row.Id] = ex;
                 }
             }
             await tx.CommitAsync(ct);
@@ -958,6 +1000,21 @@ public sealed class ServerDataSource : IDataSource
         return (changes, error, copies);
     }
 
+    /// <summary>Fehler des nächsten abgelehnten Ordners oberhalb dieser Zeile (laut lokaler Kopie), sonst null.</summary>
+    private Exception? RefusedAncestor(CacheRow row, Dictionary<Guid, Exception> refused)
+    {
+        lock (_cacheLock)
+        {
+            var parent = row.Parent;
+            for (var depth = 0; parent is { } id && depth < 1000; depth++)
+            {
+                if (refused.TryGetValue(id, out var ex)) return ex;
+                parent = _cache.Get(LocalCache.Folders, id)?.Parent;
+            }
+            return null;
+        }
+    }
+
     private async Task<bool> PushRowAsync(DbConnection conn, DbTransaction tx, PendingRow p, CancellationToken ct)
     {
         var r = p.Row;
@@ -994,14 +1051,23 @@ public sealed class ServerDataSource : IDataSource
     private async Task<int> PullAsync(DbConnection conn, CancellationToken ct)
     {
         var rows = new List<CacheRow>();
+        var readOnly = new HashSet<Guid>();
         string marker;
         string? since;
+        long stamp;
         await using (var tx = await conn.BeginTransactionAsync(_db.SnapshotIsolation, ct))
         {
             // Marke zuerst: Alles mit Marke ≥ diesem Wert war im Schnappschuss evtl. noch nicht sichtbar → nächstes Mal erneut holen.
             marker = await _db.SyncMarkerAsync(conn, tx, ct);
             await EnsureCurrentKeyAsync(conn, tx, ct);
-            since = _lastMarker;
+            // Ordnerberechtigungen: Hat sich die Sichtbarkeit verschoben (Stand acl_state), vollständig abrufen – nur so
+            // verschwinden nicht mehr sichtbare Ordner und Sitzungen aus der lokalen Kopie.
+            stamp = await ServerBackend.ScalarAsync<long>(conn, tx, "SELECT stamp FROM itdesk.acl_state WHERE id = 1", ct);
+            var (lastStamp, lastMarker) = SplitMarker(_lastMarker);
+            since = _forceFull || lastStamp != stamp ? null : lastMarker;
+            await using (var ro = ServerBackend.Command(conn, tx, _db.ReadOnlyFoldersSql))
+            await using (var rr = await ro.ExecuteReaderAsync(ct))
+                while (await rr.ReadAsync(ct)) readOnly.Add(rr.GetGuid(0));
             foreach (var table in (string[])[LocalCache.Folders, LocalCache.Entries, LocalCache.Objects])
             {
                 await using var cmd = ServerBackend.Command(conn, tx, _db.SelectRowsSql(table) + (since is null ? " WHERE deleted = @f" : " WHERE " + _db.ChangedSinceSql));
@@ -1021,11 +1087,27 @@ public sealed class ServerDataSource : IDataSource
         lock (_cacheLock)
         {
             var changed = _cache.ApplyFromServer(rows, full: since is null);
-            _cache.SyncMarker = _lastMarker = marker;
+            _cache.SyncMarker = _lastMarker = $"{stamp}@{marker}";
+            _forceFull = false;
+            if (!readOnly.SetEquals(_readOnlyFolders))
+            {
+                _readOnlyFolders = readOnly;
+                _cache.ReadOnlyFolders = readOnly;
+                changed++;
+            }
             // Inkrementell zählt jede gemeldete Zeile: Eine zweite Instanz mit derselben lokalen Kopie hat sie evtl. schon eingetragen,
             // die Oberfläche dieser Instanz muss trotzdem neu laden.
             return since is null ? changed : rows.Count;
         }
+    }
+
+    /// <summary>Gespeicherte Marke „ACL-Stand@Abgleich-Marke“ zerlegen (ältere Kopien ohne ACL-Stand → vollständiger Abruf).</summary>
+    private static (long? Stamp, string? Marker) SplitMarker(string? stored)
+    {
+        if (stored is null) return (null, null);
+        var at = stored.IndexOf('@');
+        return at > 0 && long.TryParse(stored.AsSpan(0, at), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var s)
+            ? (s, stored[(at + 1)..]) : (null, null);
     }
 
     private static CacheRow ReadCacheRow(string table, DbDataReader r) => new(
@@ -1319,6 +1401,166 @@ public sealed class ServerDataSource : IDataSource
         finally
         {
             _gate.Release();
+        }
+    }
+
+    // ───────────────────────────── Ordnerberechtigungen ─────────────────────────────
+
+    /// <summary>Alle eingeschränkten Ordner mit ihren Mitgliedern (nur Administratoren).</summary>
+    public Task<IReadOnlyList<FolderAcl>> GetFolderAclsAsync(CancellationToken ct = default)
+    {
+        RequireAdmin();
+        return RunAsync<IReadOnlyList<FolderAcl>>(Mode.Read, async (conn, tx) =>
+        {
+            var map = new Dictionary<Guid, (DateTimeOffset At, string By, List<FolderAclMember> Members)>();
+            await using var cmd = ServerBackend.Command(conn, tx, """
+                SELECT a.folder_id, a.updated_at, a.updated_by, m.login, m.can_edit
+                FROM itdesk.acl_folders a LEFT JOIN itdesk.acl_members m ON m.folder_id = a.folder_id
+                ORDER BY a.folder_id, m.login
+                """);
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct))
+            {
+                var id = r.GetGuid(0);
+                if (!map.TryGetValue(id, out var acl))
+                    map[id] = acl = (r.GetFieldValue<DateTimeOffset>(1), r.GetString(2), []);
+                if (!r.IsDBNull(3)) acl.Members.Add(new FolderAclMember(r.GetString(3), r.GetBoolean(4)));
+            }
+            return map.Select(kv => new FolderAcl(kv.Key, kv.Value.Members, kv.Value.At, kv.Value.By)).ToList();
+        }, ct);
+    }
+
+    /// <summary>
+    /// Ordner einschränken (<paramref name="members"/>; leer = nur Administratoren) oder die Einschränkung aufheben
+    /// (<c>null</c>). Wirkt auf den Ordner und alles darunter; die Clients der Betroffenen gleichen danach vollständig ab.
+    /// </summary>
+    public Task SetFolderAclAsync(Guid folderId, IReadOnlyList<FolderAclMember>? members, CancellationToken ct = default)
+    {
+        RequireAdmin();
+        if (members is not null && members.Select(m => m.Login).Distinct().Count() != members.Count)
+            throw new ArgumentException("Jeder Benutzer darf nur einmal eingetragen sein.");
+        return RunAsync(Mode.Write, async (conn, tx) =>
+        {
+            await using (var del = ServerBackend.Command(conn, tx, "DELETE FROM itdesk.acl_members WHERE folder_id = @f"))
+            {
+                ServerBackend.Add(del, "f", folderId, DbType.Guid);
+                await del.ExecuteNonQueryAsync(ct);
+            }
+            if (members is null)
+            {
+                await using var cmd = ServerBackend.Command(conn, tx, "DELETE FROM itdesk.acl_folders WHERE folder_id = @f");
+                ServerBackend.Add(cmd, "f", folderId, DbType.Guid);
+                await cmd.ExecuteNonQueryAsync(ct);
+                return;
+            }
+            await using (var upd = ServerBackend.Command(conn, tx,
+                $"UPDATE itdesk.acl_folders SET updated_at = {_db.Now}, updated_by = {_db.CurrentUser} WHERE folder_id = @f"))
+            {
+                ServerBackend.Add(upd, "f", folderId, DbType.Guid);
+                if (await upd.ExecuteNonQueryAsync(ct) == 0)
+                {
+                    await using var ins = ServerBackend.Command(conn, tx, "INSERT INTO itdesk.acl_folders(folder_id) VALUES (@f)");
+                    ServerBackend.Add(ins, "f", folderId, DbType.Guid);
+                    await ins.ExecuteNonQueryAsync(ct);
+                }
+            }
+            foreach (var m in members)
+            {
+                await using var ins = ServerBackend.Command(conn, tx, "INSERT INTO itdesk.acl_members(folder_id, login, can_edit) VALUES (@f, @l, @e)");
+                ServerBackend.Add(ins, "f", folderId, DbType.Guid);
+                ServerBackend.Add(ins, "l", m.Login, DbType.String);
+                ServerBackend.Add(ins, "e", m.CanEdit, DbType.Boolean);
+                await ins.ExecuteNonQueryAsync(ct);
+            }
+        }, ct);
+    }
+
+    // ───────────────────────────── Protokoll ─────────────────────────────
+
+    /// <summary>Änderungsprotokoll (neueste zuerst) mit Filter und Seiten (nur Administratoren).</summary>
+    public Task<AuditPage> GetAuditAsync(AuditQuery query, CancellationToken ct = default)
+    {
+        RequireAdmin();
+        return RunAsync(Mode.Read, async (conn, tx) =>
+        {
+            var where = new List<string>();
+            void Bind(DbCommand cmd)
+            {
+                if (query.Login is { Length: > 0 }) ServerBackend.Add(cmd, "login", query.Login, DbType.String);
+                if (query.Item is { Length: > 0 }) ServerBackend.Add(cmd, "item", query.Item, DbType.String);
+                if (query.From is { } from) ServerBackend.Add(cmd, "from", from.ToUniversalTime(), DbType.DateTimeOffset);
+                if (query.To is { } to) ServerBackend.Add(cmd, "to", to.ToUniversalTime(), DbType.DateTimeOffset);
+                for (var i = 0; i < (query.Tables?.Count ?? 0); i++) ServerBackend.Add(cmd, "t" + i, query.Tables![i], DbType.String);
+            }
+            if (query.Login is { Length: > 0 }) where.Add("login = @login");
+            if (query.Item is { Length: > 0 }) where.Add("item = @item");
+            if (query.From is not null) where.Add("at >= @from");
+            if (query.To is not null) where.Add("at < @to");
+            if (query.Tables is { Count: > 0 } tables) where.Add($"tbl IN ({string.Join(", ", tables.Select((_, i) => "@t" + i))})");
+            var filter = where.Count == 0 ? "" : " WHERE " + string.Join(" AND ", where);
+
+            long total;
+            await using (var count = ServerBackend.Command(conn, tx, "SELECT COUNT(*) FROM itdesk.audit" + filter))
+            {
+                Bind(count);
+                total = Convert.ToInt64(await count.ExecuteScalarAsync(ct), System.Globalization.CultureInfo.InvariantCulture);
+            }
+
+            var list = new List<AuditRecord>();
+            await using var cmd = ServerBackend.Command(conn, tx,
+                "SELECT id, at, login, tbl, item, op, version FROM itdesk.audit" + filter
+                + " ORDER BY id DESC OFFSET @off ROWS FETCH NEXT @lim ROWS ONLY");
+            Bind(cmd);
+            ServerBackend.Add(cmd, "off", Math.Max(0, query.Offset), DbType.Int32);
+            ServerBackend.Add(cmd, "lim", Math.Clamp(query.Limit, 1, 1000), DbType.Int32);
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct))
+                list.Add(new AuditRecord(r.GetInt64(0), r.GetFieldValue<DateTimeOffset>(1), r.GetString(2), r.GetString(3), r.GetString(4),
+                    r.GetString(5), r.IsDBNull(6) ? null : r.GetInt64(6)));
+            return new AuditPage(list, total);
+        }, ct);
+    }
+
+    /// <summary>Alle Konten, die im Protokoll vorkommen (für den Filter; nur Administratoren).</summary>
+    public Task<IReadOnlyList<string>> GetAuditLoginsAsync(CancellationToken ct = default)
+    {
+        RequireAdmin();
+        return RunAsync<IReadOnlyList<string>>(Mode.Read, async (conn, tx) =>
+        {
+            var list = new List<string>();
+            await using var cmd = ServerBackend.Command(conn, tx, "SELECT DISTINCT login FROM itdesk.audit ORDER BY login");
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct)) list.Add(r.GetString(0));
+            return list;
+        }, ct);
+    }
+
+    /// <summary>
+    /// Lesbarer Name des betroffenen Datensatzes einer Protokollzeile – aus der lokalen Kopie entschlüsselt (der Server kennt nur IDs).
+    /// Gelöschte oder unbekannte Datensätze erscheinen mit ihrer ID.
+    /// </summary>
+    public string DescribeAuditItem(AuditRecord record)
+    {
+        string Folder(string id) => Guid.TryParse(id, out var g) ? Name(LocalCache.Folders, g) ?? id : id;
+        string? Name(string table, Guid id)
+        {
+            lock (_cacheLock)
+            {
+                if (_disposed) return null;
+                return NameOf(_cache.Get(table, id));
+            }
+        }
+        switch (record.Table)
+        {
+            case LocalCache.Folders or LocalCache.Entries or LocalCache.Objects when Guid.TryParse(record.Item, out var id):
+                return Name(record.Table, id) ?? record.Item;
+            case "acl_folders":
+                return Folder(record.Item);
+            case "acl_members":
+                var space = record.Item.IndexOf(' ');
+                return space > 0 ? $"{Folder(record.Item[..space])} – {record.Item[(space + 1)..]}" : Folder(record.Item);
+            default:
+                return record.Item;
         }
     }
 

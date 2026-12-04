@@ -140,6 +140,9 @@ public sealed class SqlBackend : ServerBackend
         WHERE id IN (SELECT id FROM @sub) AND id <> @id AND deleted = 0;
         """;
 
+    public override string ReadOnlyFoldersSql =>
+        "SELECT id FROM itdesk.fn_acl_denied(1) EXCEPT SELECT id FROM itdesk.fn_acl_denied(0)";
+
     public override IsolationLevel SnapshotIsolation => IsolationLevel.Snapshot;
 
     // ---- Sperren und Abgleich ----
@@ -253,7 +256,7 @@ internal static class SqlErrors
             2627 or 2601 => new ConflictException("Der Datensatz wurde gleichzeitig von jemand anderem angelegt. Die Ansicht wird neu geladen."),
             15118 or 15116 or 15115 or 15114 => new DataSourceException("Das Passwort erfüllt die Kennwortrichtlinie des SQL Servers nicht (Länge bzw. Groß-/Kleinbuchstaben, Ziffern, Sonderzeichen).", ex),
             15151 => new DataSourceException("Das Konto existiert in der Datenbank nicht.", ex),
-            33504 => new DataSourceException("Der Server hat die Änderung abgelehnt (Versionssperre). Bitte IT-Desk aktualisieren.", ex),
+            33504 => new DataSourceException("Der Server hat die Änderung abgelehnt: Für diesen Ordner (oder einen Unterordner darin) fehlen dir die Rechte (Ordnerberechtigungen) – oder diese IT-Desk-Version ist für die Datenbank zu alt.", ex),
             3952 => new DataSourceSetupException("In der Datenbank ist die Snapshot-Isolation nicht eingeschaltet. Bitte „Server einrichten“ erneut ausführen (oder ALLOW_SNAPSHOT_ISOLATION ON setzen)."),
             1205 => new ConflictException("Die Änderung kollidierte mit einer gleichzeitigen Änderung. Bitte noch einmal versuchen."),
             _ when IsConnectionProblem(se) => new DataSourceException($"Der Datenbankserver {target} ist nicht erreichbar.", ex),

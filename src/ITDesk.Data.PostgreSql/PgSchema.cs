@@ -13,10 +13,10 @@ namespace ITDesk.Data.PostgreSql;
 public static class PgSchema
 {
     /// <summary>Schema-Stand, den dieses Programm erwartet und anlegen kann.</summary>
-    public const int CurrentVersion = 2;
+    public const int CurrentVersion = 3;
 
     /// <summary>Schema-Stand, den dieser Client dem Server meldet (Versionssperre per Row-Level-Security).</summary>
-    public const int ClientSchema = 2;
+    public const int ClientSchema = 3;
 
     /// <summary>Mindestversion des Programms für Datenbanken mit diesem Schema (Contract-Phase, docs/UPDATES.md).</summary>
     public const string MinAppVersion = "0.1.0";
@@ -51,7 +51,7 @@ public static class PgSchema
         public string Checksum => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Template.ReplaceLineEndings("\n"))))[..16];
     }
 
-    internal static readonly Migration[] Migrations = [new(1, Migration1), new(2, Migration2)];
+    internal static readonly Migration[] Migrations = [new(1, Migration1), new(2, Migration2), new(3, Migration3)];
 
     /// <summary>SQL einer Migration mit eingesetzten Rollen- und Datenbanknamen.</summary>
     internal static string Render(string template, string database, RoleNames roles) => template
@@ -459,5 +459,119 @@ public static class PgSchema
         CREATE TRIGGER trg_folders_txid BEFORE INSERT OR UPDATE ON itdesk.folders FOR EACH ROW EXECUTE FUNCTION itdesk.stamp_txid();
         CREATE TRIGGER trg_entries_txid BEFORE INSERT OR UPDATE ON itdesk.entries FOR EACH ROW EXECUTE FUNCTION itdesk.stamp_txid();
         CREATE TRIGGER trg_objects_txid BEFORE INSERT OR UPDATE ON itdesk.objects FOR EACH ROW EXECUTE FUNCTION itdesk.stamp_txid();
+        """;
+
+    // ───────────────────────────── Migration 3 ─────────────────────────────
+    // Ordner-Berechtigungen (ACL). Ein eingeschränkter Ordner (acl_folders) ist samt allem darunter nur für die eingetragenen
+    // Benutzer (acl_members) sichtbar, wahlweise nur lesend; Administratoren sehen immer alles. Ohne Eintrag gelten die Rollen.
+    // Durchgesetzt per Row-Level-Security (zusätzliche, einschränkende Richtlinien). acl_state.stamp zählt jede Änderung, die die
+    // Sichtbarkeit verschieben kann (ACL, Verschieben von Ordnern/Sitzungen) – Clients holen dann vollständig neu ab, damit
+    // nicht mehr sichtbare Zeilen aus der lokalen Kopie verschwinden. Ältere Clients kennen das nicht und werden gesperrt.
+
+    private const string Migration3 = """
+        CREATE TABLE itdesk.acl_folders(
+          folder_id uuid PRIMARY KEY,
+          updated_at timestamptz NOT NULL DEFAULT now(),
+          updated_by text NOT NULL DEFAULT session_user);
+
+        CREATE TABLE itdesk.acl_members(
+          folder_id uuid NOT NULL REFERENCES itdesk.acl_folders(folder_id) ON DELETE CASCADE,
+          login text NOT NULL REFERENCES itdesk.users(login) ON DELETE CASCADE,
+          can_edit boolean NOT NULL DEFAULT true,
+          PRIMARY KEY (folder_id, login));
+        CREATE INDEX ix_acl_members_login ON itdesk.acl_members(login);
+
+        CREATE TABLE itdesk.acl_state(
+          id int PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+          stamp bigint NOT NULL);
+        INSERT INTO itdesk.acl_state(stamp) VALUES (1);
+
+        -- Ordner (samt Unterordnern), die der angemeldete Benutzer nicht sehen (p_write = false) bzw. nicht ändern
+        -- (p_write = true) darf. Läuft als Eigentümer, sieht also den ganzen Baum. Für Administratoren leer.
+        CREATE FUNCTION itdesk.acl_denied(p_write boolean) RETURNS SETOF uuid
+          LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $f$
+          WITH RECURSIVE d(id) AS (
+            SELECT a.folder_id FROM itdesk.acl_folders a
+            WHERE NOT itdesk.is_admin() AND NOT EXISTS (
+              SELECT 1 FROM itdesk.acl_members m
+              WHERE m.folder_id = a.folder_id AND m.login = session_user AND (m.can_edit OR NOT p_write))
+            UNION
+            SELECT f.id FROM itdesk.folders f JOIN d ON f.parent_id = d.id)
+          SELECT id FROM d
+        $f$;
+
+        -- Ordner löschen nur, wenn darunter nichts liegt, was der Benutzer nicht ändern darf (sonst bliebe es verwaist zurück).
+        CREATE FUNCTION itdesk.acl_delete_ok(p_id uuid) RETURNS boolean
+          LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $f$
+          SELECT itdesk.is_admin() OR NOT EXISTS (SELECT 1 FROM itdesk.acl_folders LIMIT 1) OR NOT EXISTS (
+            WITH RECURSIVE sub(id) AS (
+              SELECT p_id UNION SELECT f.id FROM itdesk.folders f JOIN sub ON f.parent_id = sub.id)
+            SELECT 1 FROM sub JOIN itdesk.folders f ON f.id = sub.id
+            WHERE NOT f.deleted AND sub.id <> p_id AND sub.id IN (SELECT itdesk.acl_denied(true)))
+        $f$;
+
+        CREATE FUNCTION itdesk.bump_acl() RETURNS trigger
+          LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $f$
+        BEGIN
+          IF TG_TABLE_NAME IN ('acl_folders', 'acl_members') OR EXISTS (SELECT 1 FROM itdesk.acl_folders LIMIT 1) THEN
+            UPDATE itdesk.acl_state SET stamp = stamp + 1 WHERE id = 1;
+            PERFORM pg_notify('itdesk_changes', '');
+          END IF;
+          RETURN NULL;
+        END
+        $f$;
+
+        CREATE FUNCTION itdesk.track_acl() RETURNS trigger
+          LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $f$
+        BEGIN
+          IF TG_OP = 'DELETE' THEN
+            INSERT INTO itdesk.audit(tbl, item, op)
+              VALUES (TG_TABLE_NAME, OLD.folder_id::text || coalesce(' ' || (to_jsonb(OLD) ->> 'login'), ''), 'DELETE');
+          ELSE
+            INSERT INTO itdesk.audit(tbl, item, op)
+              VALUES (TG_TABLE_NAME, NEW.folder_id::text || coalesce(' ' || (to_jsonb(NEW) ->> 'login'), ''), TG_OP);
+          END IF;
+          RETURN NULL;
+        END
+        $f$;
+
+        REVOKE ALL ON FUNCTION itdesk.acl_denied(boolean), itdesk.acl_delete_ok(uuid), itdesk.bump_acl(), itdesk.track_acl() FROM PUBLIC;
+        GRANT EXECUTE ON FUNCTION itdesk.acl_denied(boolean), itdesk.acl_delete_ok(uuid) TO {{READONLY}};
+
+        CREATE TRIGGER trg_acl_folders_bump AFTER INSERT OR UPDATE OR DELETE ON itdesk.acl_folders FOR EACH STATEMENT EXECUTE FUNCTION itdesk.bump_acl();
+        CREATE TRIGGER trg_acl_members_bump AFTER INSERT OR UPDATE OR DELETE ON itdesk.acl_members FOR EACH STATEMENT EXECUTE FUNCTION itdesk.bump_acl();
+        CREATE TRIGGER trg_acl_folders_audit AFTER INSERT OR UPDATE OR DELETE ON itdesk.acl_folders FOR EACH ROW EXECUTE FUNCTION itdesk.track_acl();
+        CREATE TRIGGER trg_acl_members_audit AFTER INSERT OR UPDATE OR DELETE ON itdesk.acl_members FOR EACH ROW EXECUTE FUNCTION itdesk.track_acl();
+        CREATE TRIGGER trg_folders_move AFTER UPDATE OF parent_id ON itdesk.folders FOR EACH ROW
+          WHEN (OLD.parent_id IS DISTINCT FROM NEW.parent_id) EXECUTE FUNCTION itdesk.bump_acl();
+        CREATE TRIGGER trg_entries_move AFTER UPDATE OF folder_id ON itdesk.entries FOR EACH ROW
+          WHEN (OLD.folder_id IS DISTINCT FROM NEW.folder_id) EXECUTE FUNCTION itdesk.bump_acl();
+
+        GRANT SELECT ON itdesk.acl_state TO {{READONLY}};
+        GRANT SELECT, INSERT, UPDATE, DELETE ON itdesk.acl_folders, itdesk.acl_members TO {{ADMIN}};
+
+        -- Einschränkende Richtlinien (werden mit p_client UND-verknüpft).
+        CREATE POLICY p_acl_select ON itdesk.folders AS RESTRICTIVE FOR SELECT
+          USING (id NOT IN (SELECT itdesk.acl_denied(false)));
+        CREATE POLICY p_acl_insert ON itdesk.folders AS RESTRICTIVE FOR INSERT
+          WITH CHECK (parent_id IS NULL OR parent_id NOT IN (SELECT itdesk.acl_denied(true)));
+        CREATE POLICY p_acl_update ON itdesk.folders AS RESTRICTIVE FOR UPDATE
+          USING (id NOT IN (SELECT itdesk.acl_denied(true)))
+          WITH CHECK ((parent_id IS NULL OR parent_id NOT IN (SELECT itdesk.acl_denied(true))) AND (NOT deleted OR itdesk.acl_delete_ok(id)));
+        CREATE POLICY p_acl_delete ON itdesk.folders AS RESTRICTIVE FOR DELETE
+          USING (id NOT IN (SELECT itdesk.acl_denied(true)));
+
+        CREATE POLICY p_acl_select ON itdesk.entries AS RESTRICTIVE FOR SELECT
+          USING (folder_id IS NULL OR folder_id NOT IN (SELECT itdesk.acl_denied(false)));
+        CREATE POLICY p_acl_insert ON itdesk.entries AS RESTRICTIVE FOR INSERT
+          WITH CHECK (folder_id IS NULL OR folder_id NOT IN (SELECT itdesk.acl_denied(true)));
+        CREATE POLICY p_acl_update ON itdesk.entries AS RESTRICTIVE FOR UPDATE
+          USING (folder_id IS NULL OR folder_id NOT IN (SELECT itdesk.acl_denied(true)))
+          WITH CHECK (folder_id IS NULL OR folder_id NOT IN (SELECT itdesk.acl_denied(true)));
+        CREATE POLICY p_acl_delete ON itdesk.entries AS RESTRICTIVE FOR DELETE
+          USING (folder_id IS NULL OR folder_id NOT IN (SELECT itdesk.acl_denied(true)));
+
+        -- Clients vor Schema-Stand 3 kennen die Berechtigungen nicht (lokale Kopie würde verborgene Ordner behalten).
+        UPDATE itdesk.schema_info SET min_client_schema = 3 WHERE id = 1;
         """;
 }

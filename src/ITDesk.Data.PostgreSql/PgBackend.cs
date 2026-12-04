@@ -92,6 +92,9 @@ public sealed class PgBackend : ServerBackend
         WHERE id IN (SELECT id FROM sub) AND id <> @id AND NOT deleted
         """;
 
+    public override string ReadOnlyFoldersSql =>
+        "SELECT d FROM itdesk.acl_denied(true) d EXCEPT SELECT d FROM itdesk.acl_denied(false) d";
+
     public override IsolationLevel SnapshotIsolation => IsolationLevel.RepeatableRead;
 
     // ---- Sperren und Abgleich ----

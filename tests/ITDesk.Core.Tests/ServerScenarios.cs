@@ -167,6 +167,7 @@ public static class ServerScenarios
             await ds.SaveFolderAsync(new Folder { Name = "Daten" });
 
         Assert.Equal(0L, await server.CountFoldersAsync(admin, AdminPw, 0));
+        Assert.Equal(0L, await server.CountFoldersAsync(admin, AdminPw, server.ClientSchema - 1)); // vor den Ordnerberechtigungen
         Assert.Equal(1L, await server.CountFoldersAsync(admin, AdminPw, server.ClientSchema));
     }
 
@@ -292,5 +293,153 @@ public static class ServerScenarios
 
         await b.SyncNowAsync();
         Assert.Equal(2, (await b.GetEntriesAsync()).Count);
+    }
+
+    public static async Task Folder_Acl_Restricts_Inherits_And_Is_Enforced_By_Server(Func<ITestServer> create)
+    {
+        var (server, admin) = await SetUpAsync(create);
+        await using var _ = server;
+        await using var adminDs = await ServerDataSource.OpenAsync(server.As(admin), AdminPw);
+
+        // Kunden ─┬─ Kunde A ── Intern  (Sitzung „A-Server“)
+        //         └─ Kunde B            (Sitzung „B-Server“)
+        var kunden = new Folder { Name = "Kunden" };
+        var a = new Folder { Name = "Kunde A", ParentId = kunden.Id };
+        var aSub = new Folder { Name = "Intern", ParentId = a.Id };
+        var b = new Folder { Name = "Kunde B", ParentId = kunden.Id };
+        foreach (var f in (Folder[])[kunden, a, aSub, b]) await adminDs.SaveFolderAsync(f);
+        var aEntry = new Entry { Name = "A-Server", FolderId = aSub.Id, Type = ConnectionType.Ssh, Host = "a" };
+        var bEntry = new Entry { Name = "B-Server", FolderId = b.Id, Type = ConnectionType.Ssh, Host = "b" };
+        await adminDs.SaveEntryAsync(aEntry, PasswordChange.Set("a-pw"));
+        await adminDs.SaveEntryAsync(bEntry, PasswordChange.Set("b-pw"));
+
+        var anna = server.Login("anna");
+        var bert = server.Login("bert");
+        await adminDs.CreateUserAsync(anna, null, ServerRole.User, "Start-Anna-1");
+        await adminDs.CreateUserAsync(bert, null, ServerRole.User, "Start-Bert-1");
+        await using var annaDs = await ServerDataSource.OpenAsync(server.As(anna), "Start-Anna-1");
+        await using var bertDs = await ServerDataSource.OpenAsync(server.As(bert), "Start-Bert-1");
+        Assert.Equal(4, (await bertDs.GetFoldersAsync()).Count); // ohne Berechtigung: Rolle gilt, alles sichtbar
+        Assert.Equal(4L, await server.CountFoldersAsync(bert, "Start-Bert-1", server.ClientSchema));
+
+        // „Kunde A nur für Anna“, „Kunde B“: Anna nur lesen, Bert bearbeiten.
+        await adminDs.SetFolderAclAsync(a.Id, [new FolderAclMember(anna, CanEdit: true)]);
+        await adminDs.SetFolderAclAsync(b.Id, [new FolderAclMember(anna, CanEdit: false), new FolderAclMember(bert, CanEdit: true)]);
+        var acls = await adminDs.GetFolderAclsAsync();
+        Assert.Equal(2, acls.Count);
+        Assert.Equal(2, acls.Single(x => x.FolderId == b.Id).Members.Count);
+
+        // Bert: Kunde A samt Unterordner und Sitzung verschwinden (auch aus der lokalen Kopie), Server liefert sie nicht.
+        await bertDs.SyncNowAsync();
+        Assert.Equal(["Kunde B", "Kunden"], (await bertDs.GetFoldersAsync()).Select(f => f.Name).Order());
+        Assert.Equal("B-Server", Assert.Single(await bertDs.GetEntriesAsync()).Name);
+        Assert.Null(await bertDs.GetPasswordAsync(aEntry.Id));
+        Assert.Equal(2L, await server.CountFoldersAsync(bert, "Start-Bert-1", server.ClientSchema));
+        Assert.True(bertDs.CanEditIn(b.Id));
+
+        // Anna: sieht alles, darf in Kunde B aber nur lesen – der Client meldet es, der Server lehnt es auch ab.
+        await annaDs.SyncNowAsync();
+        Assert.Equal(4, (await annaDs.GetFoldersAsync()).Count);
+        Assert.False(annaDs.CanEditIn(b.Id));
+        Assert.True(annaDs.CanEditIn(a.Id));
+        var annaB = (await annaDs.GetEntriesAsync()).Single(e => e.Id == bEntry.Id);
+        annaB.Notes = "von Anna";
+        await Assert.ThrowsAsync<DataSourceException>(() => annaDs.SaveEntryAsync(annaB, PasswordChange.Keep));
+        await Assert.ThrowsAsync<DataSourceException>(() => annaDs.SaveFolderAsync(new Folder { Name = "x", ParentId = b.Id }));
+
+        // Vererbung auch für Neues: Annas neuer Ordner in Kunde A bleibt für Bert unsichtbar.
+        var annaNew = new Folder { Name = "Neu von Anna", ParentId = a.Id };
+        await annaDs.SaveFolderAsync(annaNew);
+        await bertDs.SyncNowAsync();
+        Assert.DoesNotContain(await bertDs.GetFoldersAsync(), f => f.Id == annaNew.Id);
+
+        // Bert darf „Kunden“ nicht löschen: darin liegt Kunde A, den er nicht sieht (er bliebe sonst verwaist zurück).
+        await Assert.ThrowsAsync<DataSourceException>(() => bertDs.DeleteFolderAsync(kunden.Id));
+        await adminDs.SyncNowAsync();
+        Assert.Contains(await adminDs.GetFoldersAsync(), f => f.Id == kunden.Id);
+        Assert.Contains(await adminDs.GetFoldersAsync(), f => f.Id == a.Id);
+
+        // Verschieben in einen eingeschränkten Ordner nimmt die Sitzung bei Bert aus der lokalen Kopie.
+        await adminDs.SyncNowAsync();
+        var moved = (await adminDs.GetEntriesAsync()).Single(e => e.Id == bEntry.Id);
+        moved.FolderId = a.Id;
+        await adminDs.SaveEntryAsync(moved, PasswordChange.Keep);
+        await bertDs.SyncNowAsync();
+        Assert.Empty(await bertDs.GetEntriesAsync());
+
+        // Einschränkung aufheben → Bert sieht Kunde A wieder.
+        await adminDs.SetFolderAclAsync(a.Id, null);
+        await bertDs.SyncNowAsync();
+        Assert.Equal(5, (await bertDs.GetFoldersAsync()).Count);
+        Assert.Equal("a-pw", await bertDs.GetPasswordAsync(aEntry.Id));
+
+        // Leere Mitgliederliste = nur Administratoren; Rollenwechsel zum Admin zeigt wieder alles.
+        await adminDs.SetFolderAclAsync(a.Id, []);
+        await bertDs.SyncNowAsync();
+        Assert.Equal(2, (await bertDs.GetFoldersAsync()).Count);
+        await adminDs.SetUserRoleAsync(bert, ServerRole.Admin);
+        await bertDs.SyncNowAsync();
+        Assert.Equal(5, (await bertDs.GetFoldersAsync()).Count);
+
+        // Benutzer entfernen nimmt ihn aus den Berechtigungen; der Ordner bleibt eingeschränkt (nicht plötzlich offen).
+        await adminDs.RemoveUserAsync(anna);
+        var remaining = (await adminDs.GetFolderAclsAsync()).Single(x => x.FolderId == b.Id);
+        Assert.Equal(bert, Assert.Single(remaining.Members).Login);
+
+        // Nicht-Administratoren dürfen Berechtigungen nicht ändern – auch nicht direkt am Client vorbei.
+        await adminDs.SetUserRoleAsync(bert, ServerRole.User);
+        await bertDs.SyncNowAsync();
+        await Assert.ThrowsAsync<DataSourceException>(() => bertDs.SetFolderAclAsync(b.Id, null));
+    }
+
+    public static async Task Audit_Log_Filter_And_Paging(Func<ITestServer> create)
+    {
+        var (server, admin) = await SetUpAsync(create);
+        await using var _ = server;
+        await using var adminDs = await ServerDataSource.OpenAsync(server.As(admin), AdminPw);
+        var folder = new Folder { Name = "Protokoll-Ordner" };
+        await adminDs.SaveFolderAsync(folder);
+        var entry = new Entry { Name = "Protokoll-Server", FolderId = folder.Id, Type = ConnectionType.Ssh, Host = "p" };
+        await adminDs.SaveEntryAsync(entry, PasswordChange.Keep);
+        entry.Notes = "geändert";
+        await adminDs.SaveEntryAsync(entry, PasswordChange.Keep);
+        var anna = server.Login("anna");
+        await adminDs.CreateUserAsync(anna, null, ServerRole.User, "Start-Anna-1");
+        await adminDs.SetFolderAclAsync(folder.Id, [new FolderAclMember(anna, true)]);
+        await using (var annaDs = await ServerDataSource.OpenAsync(server.As(anna), "Start-Anna-1"))
+        {
+            await annaDs.SaveEntryAsync(new Entry { Name = "Von Anna", FolderId = folder.Id, Type = ConnectionType.Ssh, Host = "x" }, PasswordChange.Keep);
+            await Assert.ThrowsAsync<DataSourceException>(() => annaDs.GetAuditAsync(new AuditQuery()));
+        }
+        await adminDs.SyncNowAsync();
+
+        var all = await adminDs.GetAuditAsync(new AuditQuery());
+        Assert.True(all.Total >= 7);
+        Assert.Equal(all.Total, all.Records.Count);
+        Assert.True(all.Records.Zip(all.Records.Skip(1)).All(p => p.First.Id > p.Second.Id)); // neueste zuerst
+
+        var byAnna = await adminDs.GetAuditAsync(new AuditQuery(Login: anna));
+        Assert.Equal(1, byAnna.Total);
+        Assert.Equal("Von Anna", adminDs.DescribeAuditItem(Assert.Single(byAnna.Records)));
+        Assert.Contains(await adminDs.GetAuditLoginsAsync(), l => l == anna);
+
+        var entries = await adminDs.GetAuditAsync(new AuditQuery(Tables: ["entries"], Item: entry.Id.ToString()));
+        Assert.Equal(["UPDATE", "INSERT"], entries.Records.Select(r => r.Operation));
+        Assert.Equal("Protokoll-Server", adminDs.DescribeAuditItem(entries.Records[0]));
+
+        var acl = await adminDs.GetAuditAsync(new AuditQuery(Tables: ["acl_folders", "acl_members"]));
+        Assert.Equal(2, acl.Total);
+        Assert.Contains(acl.Records, r => adminDs.DescribeAuditItem(r) == $"Protokoll-Ordner – {anna}");
+
+        var page1 = await adminDs.GetAuditAsync(new AuditQuery(Limit: 2));
+        var page2 = await adminDs.GetAuditAsync(new AuditQuery(Offset: 2, Limit: 2));
+        Assert.Equal(all.Total, page1.Total);
+        Assert.Equal(all.Records.Skip(2).Take(2).Select(r => r.Id), page2.Records.Select(r => r.Id));
+        Assert.Equal(2, page1.Records.Count);
+
+        var future = await adminDs.GetAuditAsync(new AuditQuery(From: DateTimeOffset.UtcNow.AddHours(1)));
+        Assert.Equal(0, future.Total);
+        var past = await adminDs.GetAuditAsync(new AuditQuery(To: DateTimeOffset.UtcNow.AddHours(1), From: DateTimeOffset.UtcNow.AddHours(-1)));
+        Assert.Equal(all.Total, past.Total);
     }
 }

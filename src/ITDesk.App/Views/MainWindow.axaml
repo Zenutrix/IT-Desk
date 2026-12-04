@@ -53,6 +53,8 @@
         <DataTemplate DataType="vm:ServerSetupDialogViewModel"><v:ServerSetupDialogView /></DataTemplate>
         <DataTemplate DataType="vm:ChangePasswordDialogViewModel"><v:ChangePasswordDialogView /></DataTemplate>
         <DataTemplate DataType="vm:ServerUsersDialogViewModel"><v:ServerUsersDialogView /></DataTemplate>
+        <DataTemplate DataType="vm:FolderAclDialogViewModel"><v:FolderAclDialogView /></DataTemplate>
+        <DataTemplate DataType="vm:AuditLogDialogViewModel"><v:AuditLogDialogView /></DataTemplate>
         <DataTemplate DataType="vm:WelcomeDialogViewModel"><v:WelcomeDialogView /></DataTemplate>
         <DataTemplate DataType="vm:DataSourcesDialogViewModel"><v:DataSourcesDialogView /></DataTemplate>
     </Window.DataTemplates>
@@ -118,6 +120,7 @@
                             <MenuItem Header="SSH-Schlüssel …" Command="{Binding ManageSshKeysCommand}" />
                             <Separator IsVisible="{Binding IsServerSource}" />
                             <MenuItem Header="Benutzer &amp; Rechte …" Command="{Binding ManageServerUsersCommand}" IsVisible="{Binding IsServerAdmin}" />
+                            <MenuItem Header="Protokoll …" Command="{Binding ShowAuditLogCommand}" IsVisible="{Binding IsServerAdmin}" />
                             <MenuItem Header="Passwort ändern …" Command="{Binding ChangeServerPasswordCommand}" IsVisible="{Binding IsServerSource}" />
                             <MenuItem Header="Jetzt abgleichen" Command="{Binding SyncServerCommand}" IsVisible="{Binding IsServerSource}" />
                         </MenuItem>
@@ -539,6 +542,8 @@
                                         <Separator />
                                         <MenuItem Header="Bearbeiten" Command="{Binding EditCommand}" InputGesture="F2" />
                                         <MenuItem Header="Löschen" Command="{Binding DeleteCommand}" InputGesture="Delete" />
+                                        <Separator IsVisible="{Binding CanEditFolderPermissions}" />
+                                        <MenuItem Header="Berechtigungen …" Command="{Binding FolderPermissionsCommand}" IsVisible="{Binding CanEditFolderPermissions}" />
                                     </ContextMenu>
                                 </TreeView.ContextMenu>
                             </TreeView>

@@ -59,6 +59,8 @@ Die Developer-Edition ist **nur für Entwicklung und Tests** lizenziert, nicht f
   - Tabellen für den verschlüsselten Datenbestand, die Benutzer und das Protokoll.
   - Rollen `itdesk_readonly`, `itdesk_user` und `itdesk_admin`.
   - Row-Level-Security und gespeicherten Prozeduren für die Benutzerverwaltung.
+  - Tabellen für die Ordnerberechtigungen (`acl_folders`, `acl_members`, `acl_state`) und `folder_tree`, eine Kopie der reinen
+    Ordnerstruktur (IDs, Eltern-IDs) für die Prüffunktionen der Security Policy.
 
 Inhalte wie Hosts, Benutzernamen und Passwörter der Sitzungen landen **nur verschlüsselt** auf dem Server.
 Der Datenbank-Administrator sieht Ordnernamen und Struktur ebenfalls nur verschlüsselt.
@@ -69,7 +71,8 @@ Der Datenbank-Administrator sieht Ordnernamen und Struktur ebenfalls nur verschl
 
 ### Gemischte Authentifizierung
 
-IT-Desk meldet sich mit Benutzername und Passwort an. Windows-Anmeldung wird nicht verwendet.
+IT-Desk meldet sich mit Benutzername und Passwort an. Windows-Anmeldung wird (noch) nicht verwendet, siehe
+[Windows-Anmeldung und AD-Gruppen](#windows-anmeldung-und-ad-gruppen).
 Im SQL Server Management Studio (SSMS):
 
 1. Rechtsklick auf den Server → **Eigenschaften** → **Sicherheit**.
@@ -167,6 +170,53 @@ Benutzer verwaltet ein IT-Desk-Administrator in **Extras → Benutzer & Rechte �
 
 Die Rechte werden **auf dem Server** durchgesetzt: Rollen, Row-Level-Security und Prozeduren mit geprüften Rechten.
 Eine manipulierte IT-Desk-Version kann sie nicht umgehen.
+
+### Ordnerberechtigungen
+
+Administratoren können einzelne Ordner auf bestimmte Benutzer beschränken, z. B. „Kunde A nur für Anna“:
+Rechtsklick auf den Ordner → **Berechtigungen …**.
+
+- **Alle Benutzer** (Standard): Es gilt die Rolle jedes Benutzers.
+- **Nur ausgewählte Benutzer**: Nur die angehakten Benutzer sehen den Ordner. Pro Benutzer lässt sich „darf ändern“ abwählen, dann nur lesen und verbinden. Die Rolle „Nur lesen“ bleibt immer nur lesen.
+- Niemand angehakt bedeutet: nur Administratoren. Administratoren sehen immer alles.
+- Die Einschränkung gilt für den Ordner **und alles darin**, auch für später angelegte Unterordner und Sitzungen. Ist ein übergeordneter Ordner ebenfalls eingeschränkt, gelten beide.
+- Wer einen Ordner nicht sehen darf, bekommt ihn vom Server gar nicht geliefert; er verschwindet auch aus seiner lokalen Kopie.
+- Einen Ordner, in dem etwas liegt, das der Benutzer nicht ändern darf, kann er nicht löschen.
+- Wird ein Benutzer entfernt, verschwindet er aus allen Berechtigungen. Der Ordner bleibt eingeschränkt und wird nicht plötzlich für alle sichtbar.
+
+**Wichtig zur Verschlüsselung:** Alle Benutzer einer Datenquelle teilen sich einen Team-Schlüssel. Die Ordnerberechtigung wird vom
+**Server** durchgesetzt, nicht durch eigene Schlüssel pro Ordner. Ein Benutzer, der zusätzlich direkten Zugriff auf die Datenbank
+oder eine Sicherung hätte, könnte die Inhalte mit seinem Schlüssel also entschlüsseln. Gehören Daten so getrennt, dass das nicht
+passieren darf, eine **eigene Datenquelle** (eigene Datenbank) dafür anlegen. Was jemand vor der Einschränkung schon gesehen hat,
+kann er sich gemerkt haben – bei Bedarf die betroffenen Passwörter ändern.
+
+### Protokoll
+
+**Extras → Protokoll …** (nur Administratoren) zeigt, wer wann was geändert hat: Sitzungen, Ordner, Bibliothek, Benutzer und
+Berechtigungen, neueste zuerst, 100 Einträge pro Seite. Filter nach Benutzer, Bereich und Zeitraum.
+
+- Die Einträge schreibt der Server selbst (Trigger), sie lassen sich vom Client nicht unterdrücken.
+- Der Server kennt nur IDs. Die Namen ergänzt IT-Desk aus der lokalen Kopie; für gelöschte Einträge steht dort die ID.
+- Das Protokoll wächst unbegrenzt. Wer alte Einträge entfernen will, löscht sie mit dem Einrichtungskonto direkt aus `itdesk.audit`.
+
+Technisch ersetzt Schema-Stand 2 die Filter- und Block-Prädikate der Security Policy `itdesk.p_client` für `folders` und `entries`
+(Funktionen `itdesk.fn_folder_*`, `itdesk.fn_entry_*`, `itdesk.fn_acl_denied`). Weil ein Prädikat die eigene, gefilterte Tabelle
+nicht lesen darf, prüfen sie gegen `itdesk.folder_tree` (nur IDs und Eltern-IDs, per Trigger gepflegt, für Benutzer nicht lesbar).
+Ältere IT-Desk-Versionen werden mit Schema-Stand 2 ausgesperrt; deshalb zuerst alle Clients aktualisieren, dann die Datenbank.
+
+### Windows-Anmeldung und AD-Gruppen
+
+Noch nicht umgesetzt. Der Grund ist die Ende-zu-Ende-Verschlüsselung: Der persönliche Schlüssel jedes Benutzers ist mit seinem
+Passwort geschützt. Bei Windows-Anmeldung gibt es kein Passwort, das IT-Desk sieht. Geplant ist:
+
+- Datenbankbenutzer `CREATE USER [DOMÄNE\anna]` bzw. für eine AD-Gruppe `CREATE USER [DOMÄNE\IT-Admins]` (eigenständige
+  Datenbank, kein Server-Login), Mitglied in `itdesk_user` bzw. `itdesk_admin`; Verbindung mit `Integrated Security`.
+- Ein eigenes **Schlüsselpasswort** schützt den persönlichen Schlüssel (statt des Datenbank-Passworts).
+- Bei AD-Gruppen meldet sich ein Mitglied beim ersten Mal selbst an und legt sein Schlüsselpaar an; ein Administrator gibt ihm
+  danach den Team-Schlüssel frei (er kann ihn nur für einen ihm bekannten öffentlichen Schlüssel verpacken).
+- Die Zuordnung Windows-Konto → IT-Desk-Benutzer kommt in eine eigene Spalte; die RLS-Prüfungen nutzen sie statt `USER_NAME()`.
+
+Das lässt sich mit dem Docker-Testserver (Linux, ohne Domäne) nicht prüfen und wird deshalb erst mit einer Testdomäne umgesetzt.
 
 ---
 

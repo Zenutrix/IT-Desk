@@ -15,10 +15,10 @@ namespace ITDesk.Data.SqlServer;
 public static partial class SqlSchema
 {
     /// <summary>Schema-Stand, den dieses Programm erwartet und anlegen kann.</summary>
-    public const int CurrentVersion = 1;
+    public const int CurrentVersion = 2;
 
     /// <summary>Schema-Stand, den dieser Client dem Server meldet (Versionssperre per Row-Level-Security).</summary>
-    public const int ClientSchema = 1;
+    public const int ClientSchema = 2;
 
     /// <summary>Mindestversion des Programms für Datenbanken mit diesem Schema.</summary>
     public const string MinAppVersion = "0.1.0";
@@ -41,7 +41,7 @@ public static partial class SqlSchema
     [GeneratedRegex(@"^\s*GO\s*$", RegexOptions.Multiline)]
     private static partial Regex GoRegex();
 
-    internal static readonly Migration[] Migrations = [new(1, Migration1.Replace("{{MIN_APP_VERSION}}", MinAppVersion))];
+    internal static readonly Migration[] Migrations = [new(1, Migration1.Replace("{{MIN_APP_VERSION}}", MinAppVersion)), new(2, Migration2)];
 
     /// <summary>Spielt fehlende Migrationen ein (mit Sperre, damit zwei Clients nicht gleichzeitig migrieren).</summary>
     internal static async Task MigrateAsync(SqlConnection conn, IProgress<string>? progress, CancellationToken ct)
@@ -452,5 +452,163 @@ public static partial class SqlSchema
         GRANT EXECUTE ON itdesk.admin_set_role TO itdesk_admin;
         GRANT EXECUTE ON itdesk.admin_set_password TO itdesk_admin;
         GRANT EXECUTE ON itdesk.admin_drop_login TO itdesk_admin;
+        """;
+
+    // ───────────────────────────── Migration 2 ─────────────────────────────
+    // Ordner-Berechtigungen (ACL). Ein eingeschränkter Ordner (acl_folders) ist samt allem darunter nur für die eingetragenen
+    // Benutzer (acl_members) sichtbar, wahlweise nur lesend; Administratoren sehen immer alles. Ohne Eintrag gelten die Rollen.
+    // Durchgesetzt über die Security Policy (Filter- und Block-Prädikate ersetzen die bisherigen von p_client). acl_state.stamp
+    // zählt jede Änderung, die die Sichtbarkeit verschieben kann (ACL, Verschieben) – Clients holen dann vollständig neu ab.
+    // Ältere Clients kennen das nicht und werden über min_client_schema gesperrt.
+
+    private const string Migration2 = """
+        CREATE TABLE itdesk.acl_folders(
+          folder_id uniqueidentifier NOT NULL CONSTRAINT pk_acl_folders PRIMARY KEY,
+          updated_at datetimeoffset NOT NULL DEFAULT SYSDATETIMEOFFSET(),
+          updated_by nvarchar(128) NOT NULL DEFAULT USER_NAME());
+
+        CREATE TABLE itdesk.acl_members(
+          folder_id uniqueidentifier NOT NULL
+            CONSTRAINT fk_acl_members_folder REFERENCES itdesk.acl_folders(folder_id) ON DELETE CASCADE,
+          login nvarchar(64) NOT NULL
+            CONSTRAINT fk_acl_members_user REFERENCES itdesk.users(login) ON DELETE CASCADE,
+          can_edit bit NOT NULL DEFAULT 1,
+          CONSTRAINT pk_acl_members PRIMARY KEY (folder_id, login));
+        CREATE INDEX ix_acl_members_login ON itdesk.acl_members(login);
+
+        -- rowversion: Änderungen bewegen @@DBTS, darauf achten die Clients (Abfrage alle paar Sekunden).
+        CREATE TABLE itdesk.acl_state(
+          id int NOT NULL CONSTRAINT pk_acl_state PRIMARY KEY DEFAULT 1 CONSTRAINT ck_acl_state_id CHECK (id = 1),
+          stamp bigint NOT NULL,
+          rv rowversion NOT NULL);
+        INSERT INTO itdesk.acl_state(stamp) VALUES (1);
+
+        -- Ordnerstruktur ohne Inhalte und ohne Filter für die Prädikate: Ein Prädikat darf die eigene, gefilterte Tabelle nicht
+        -- lesen (SQL Server meldet sonst eine Selbstreferenz). Kein Recht für Benutzer, gepflegt per Trigger.
+        CREATE TABLE itdesk.folder_tree(
+          id uniqueidentifier NOT NULL CONSTRAINT pk_folder_tree PRIMARY KEY,
+          parent_id uniqueidentifier NULL,
+          deleted bit NOT NULL);
+        CREATE INDEX ix_folder_tree_parent ON itdesk.folder_tree(parent_id);
+
+        -- Protokolleinträge für Berechtigungen nennen Ordner und Benutzer.
+        ALTER TABLE itdesk.audit ALTER COLUMN item nvarchar(200) NOT NULL;
+        GO
+        ALTER SECURITY POLICY itdesk.p_client WITH (STATE = OFF);
+        INSERT INTO itdesk.folder_tree(id, parent_id, deleted) SELECT id, parent_id, deleted FROM itdesk.folders;
+        ALTER SECURITY POLICY itdesk.p_client WITH (STATE = ON);
+        GO
+        CREATE TRIGGER itdesk.trg_folders_tree ON itdesk.folders AFTER INSERT, UPDATE, DELETE AS
+        BEGIN
+          SET NOCOUNT ON;
+          DELETE t FROM itdesk.folder_tree t JOIN deleted d ON d.id = t.id WHERE NOT EXISTS (SELECT 1 FROM inserted i WHERE i.id = d.id);
+          UPDATE t SET parent_id = i.parent_id, deleted = i.deleted FROM itdesk.folder_tree t JOIN inserted i ON i.id = t.id;
+          INSERT INTO itdesk.folder_tree(id, parent_id, deleted)
+          SELECT i.id, i.parent_id, i.deleted FROM inserted i WHERE NOT EXISTS (SELECT 1 FROM itdesk.folder_tree t WHERE t.id = i.id);
+        END
+        GO
+        -- Ordner (samt Unterordnern), die der angemeldete Benutzer nicht sehen (@write = 0) bzw. nicht ändern (@write = 1)
+        -- darf (Baum aus folder_tree). Für Administratoren leer.
+        CREATE FUNCTION itdesk.fn_acl_denied(@write bit) RETURNS TABLE WITH SCHEMABINDING AS RETURN
+          WITH d(id, depth) AS (
+            SELECT a.folder_id, 0 FROM itdesk.acl_folders a
+            WHERE ISNULL(IS_MEMBER(N'itdesk_admin'), 0) = 0 AND ISNULL(IS_MEMBER(N'db_owner'), 0) = 0
+              AND NOT EXISTS (SELECT 1 FROM itdesk.acl_members m
+                WHERE m.folder_id = a.folder_id AND m.login = USER_NAME() COLLATE DATABASE_DEFAULT AND (m.can_edit = 1 OR @write = 0))
+            UNION ALL
+            SELECT f.id, d.depth + 1 FROM itdesk.folder_tree f JOIN d ON f.parent_id = d.id WHERE d.depth < 90)
+          SELECT DISTINCT id FROM d;
+        GO
+        -- Ordner löschen nur, wenn darunter nichts liegt, was der Benutzer nicht ändern darf (sonst bliebe es verwaist zurück).
+        CREATE FUNCTION itdesk.fn_acl_delete_blocked(@id uniqueidentifier) RETURNS TABLE WITH SCHEMABINDING AS RETURN
+          WITH sub(id, depth) AS (
+            SELECT f.id, 1 FROM itdesk.folder_tree f WHERE f.parent_id = @id
+            UNION ALL
+            SELECT f.id, s.depth + 1 FROM itdesk.folder_tree f JOIN sub s ON f.parent_id = s.id WHERE s.depth < 90)
+          SELECT 1 AS blocked FROM sub JOIN itdesk.folder_tree f ON f.id = sub.id
+          WHERE f.deleted = 0 AND EXISTS (SELECT 1 FROM itdesk.fn_acl_denied(1) d WHERE d.id = sub.id);
+        GO
+        CREATE FUNCTION itdesk.fn_folder_read(@id uniqueidentifier) RETURNS TABLE WITH SCHEMABINDING AS RETURN
+          SELECT 1 AS ok FROM itdesk.schema_info s
+          WHERE s.id = 1 AND TRY_CAST(SESSION_CONTEXT(N'itdesk.client_schema') AS int) >= s.min_client_schema
+            AND NOT EXISTS (SELECT 1 FROM itdesk.fn_acl_denied(0) d WHERE d.id = @id);
+        GO
+        CREATE FUNCTION itdesk.fn_folder_change(@id uniqueidentifier) RETURNS TABLE WITH SCHEMABINDING AS RETURN
+          SELECT 1 AS ok FROM itdesk.schema_info s
+          WHERE s.id = 1 AND TRY_CAST(SESSION_CONTEXT(N'itdesk.client_schema') AS int) >= s.min_client_schema
+            AND NOT EXISTS (SELECT 1 FROM itdesk.fn_acl_denied(1) d WHERE d.id = @id);
+        GO
+        CREATE FUNCTION itdesk.fn_folder_write(@id uniqueidentifier, @parent uniqueidentifier, @deleted bit) RETURNS TABLE WITH SCHEMABINDING AS RETURN
+          SELECT 1 AS ok FROM itdesk.schema_info s
+          WHERE s.id = 1 AND TRY_CAST(SESSION_CONTEXT(N'itdesk.client_schema') AS int) >= s.min_client_schema
+            AND NOT EXISTS (SELECT 1 FROM itdesk.fn_acl_denied(1) d WHERE d.id = @id OR d.id = @parent)
+            AND (@deleted = 0 OR NOT EXISTS (SELECT 1 FROM itdesk.fn_acl_delete_blocked(@id)));
+        GO
+        CREATE FUNCTION itdesk.fn_entry_read(@folder uniqueidentifier) RETURNS TABLE WITH SCHEMABINDING AS RETURN
+          SELECT 1 AS ok FROM itdesk.schema_info s
+          WHERE s.id = 1 AND TRY_CAST(SESSION_CONTEXT(N'itdesk.client_schema') AS int) >= s.min_client_schema
+            AND (@folder IS NULL OR NOT EXISTS (SELECT 1 FROM itdesk.fn_acl_denied(0) d WHERE d.id = @folder));
+        GO
+        CREATE FUNCTION itdesk.fn_entry_write(@folder uniqueidentifier) RETURNS TABLE WITH SCHEMABINDING AS RETURN
+          SELECT 1 AS ok FROM itdesk.schema_info s
+          WHERE s.id = 1 AND TRY_CAST(SESSION_CONTEXT(N'itdesk.client_schema') AS int) >= s.min_client_schema
+            AND (@folder IS NULL OR NOT EXISTS (SELECT 1 FROM itdesk.fn_acl_denied(1) d WHERE d.id = @folder));
+        GO
+        ALTER SECURITY POLICY itdesk.p_client
+          ALTER FILTER PREDICATE itdesk.fn_folder_read(id) ON itdesk.folders,
+          ALTER BLOCK PREDICATE itdesk.fn_folder_write(id, parent_id, deleted) ON itdesk.folders AFTER INSERT,
+          ALTER BLOCK PREDICATE itdesk.fn_folder_write(id, parent_id, deleted) ON itdesk.folders AFTER UPDATE,
+          ADD BLOCK PREDICATE itdesk.fn_folder_change(id) ON itdesk.folders BEFORE UPDATE,
+          ADD BLOCK PREDICATE itdesk.fn_folder_change(id) ON itdesk.folders BEFORE DELETE,
+          ALTER FILTER PREDICATE itdesk.fn_entry_read(folder_id) ON itdesk.entries,
+          ALTER BLOCK PREDICATE itdesk.fn_entry_write(folder_id) ON itdesk.entries AFTER INSERT,
+          ALTER BLOCK PREDICATE itdesk.fn_entry_write(folder_id) ON itdesk.entries AFTER UPDATE,
+          ADD BLOCK PREDICATE itdesk.fn_entry_write(folder_id) ON itdesk.entries BEFORE UPDATE,
+          ADD BLOCK PREDICATE itdesk.fn_entry_write(folder_id) ON itdesk.entries BEFORE DELETE;
+        GO
+        CREATE TRIGGER itdesk.trg_acl_folders_audit ON itdesk.acl_folders AFTER INSERT, UPDATE, DELETE AS
+        BEGIN
+          SET NOCOUNT ON;
+          UPDATE itdesk.acl_state SET stamp = stamp + 1 WHERE id = 1;
+          INSERT INTO itdesk.audit(tbl, item, op)
+          SELECT N'acl_folders', CONVERT(nvarchar(64), COALESCE(i.folder_id, d.folder_id)),
+            CASE WHEN i.folder_id IS NULL THEN N'DELETE' WHEN d.folder_id IS NULL THEN N'INSERT' ELSE N'UPDATE' END
+          FROM inserted i FULL OUTER JOIN deleted d ON i.folder_id = d.folder_id;
+        END
+        GO
+        CREATE TRIGGER itdesk.trg_acl_members_audit ON itdesk.acl_members AFTER INSERT, UPDATE, DELETE AS
+        BEGIN
+          SET NOCOUNT ON;
+          UPDATE itdesk.acl_state SET stamp = stamp + 1 WHERE id = 1;
+          INSERT INTO itdesk.audit(tbl, item, op)
+          SELECT N'acl_members', CONCAT(CONVERT(nvarchar(64), COALESCE(i.folder_id, d.folder_id)), N' ', COALESCE(i.login, d.login)),
+            CASE WHEN i.folder_id IS NULL THEN N'DELETE' WHEN d.folder_id IS NULL THEN N'INSERT' ELSE N'UPDATE' END
+          FROM inserted i FULL OUTER JOIN deleted d ON i.folder_id = d.folder_id AND i.login = d.login;
+        END
+        GO
+        CREATE TRIGGER itdesk.trg_folders_move ON itdesk.folders AFTER UPDATE AS
+        BEGIN
+          SET NOCOUNT ON;
+          IF UPDATE(parent_id) AND EXISTS (SELECT 1 FROM itdesk.acl_folders) AND EXISTS (
+              SELECT 1 FROM inserted i JOIN deleted d ON d.id = i.id
+              WHERE i.parent_id <> d.parent_id OR (i.parent_id IS NULL AND d.parent_id IS NOT NULL) OR (i.parent_id IS NOT NULL AND d.parent_id IS NULL))
+            UPDATE itdesk.acl_state SET stamp = stamp + 1 WHERE id = 1;
+        END
+        GO
+        CREATE TRIGGER itdesk.trg_entries_move ON itdesk.entries AFTER UPDATE AS
+        BEGIN
+          SET NOCOUNT ON;
+          IF UPDATE(folder_id) AND EXISTS (SELECT 1 FROM itdesk.acl_folders) AND EXISTS (
+              SELECT 1 FROM inserted i JOIN deleted d ON d.id = i.id
+              WHERE i.folder_id <> d.folder_id OR (i.folder_id IS NULL AND d.folder_id IS NOT NULL) OR (i.folder_id IS NOT NULL AND d.folder_id IS NULL))
+            UPDATE itdesk.acl_state SET stamp = stamp + 1 WHERE id = 1;
+        END
+        GO
+        GRANT SELECT ON itdesk.acl_state TO itdesk_readonly;
+        GRANT SELECT ON itdesk.fn_acl_denied TO itdesk_readonly;
+        GRANT SELECT, INSERT, UPDATE, DELETE ON itdesk.acl_folders TO itdesk_admin;
+        GRANT SELECT, INSERT, UPDATE, DELETE ON itdesk.acl_members TO itdesk_admin;
+        -- Clients vor Schema-Stand 2 kennen die Berechtigungen nicht (lokale Kopie würde verborgene Ordner behalten).
+        UPDATE itdesk.schema_info SET min_client_schema = 2 WHERE id = 1;
         """;
 }

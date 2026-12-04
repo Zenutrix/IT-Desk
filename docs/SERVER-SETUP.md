@@ -56,6 +56,8 @@ Es gibt drei Rollen:
 
 Die Rechte werden **auf dem Server** durchgesetzt (PostgreSQL-Rollen und Row-Level-Security). Sie gelten auch bei direktem Datenbankzugriff.
 
+Zusätzlich lassen sich einzelne Ordner auf bestimmte Benutzer beschränken ([Ordnerberechtigungen](#ordnerberechtigungen)).
+
 ### Gleichzeitiges Arbeiten
 
 - Änderungen anderer Benutzer erscheinen sofort (LISTEN/NOTIFY).
@@ -74,7 +76,7 @@ Die Rechte werden **auf dem Server** durchgesetzt (PostgreSQL-Rollen und Row-Lev
 
 | Objekt | Zweck |
 |--------|-------|
-| Schema `itdesk` | Tabellen `folders`, `entries`, `objects`, `users`, `vault`, `audit`, `schema_info`, `migrations` |
+| Schema `itdesk` | Tabellen `folders`, `entries`, `objects`, `users`, `vault`, `audit`, `schema_info`, `migrations`, `acl_folders`, `acl_members`, `acl_state` |
 | Gruppenrollen | `itd_<datenbank>_readonly`, `itd_<datenbank>_user`, `itd_<datenbank>_admin` (ohne Login) |
 | Funktionen | `itdesk.admin_*` zur Benutzerverwaltung. Admins brauchen dadurch kein `CREATEROLE`. |
 | Login-Rollen | eine pro IT-Desk-Benutzer, z. B. `anna.muster` |
@@ -295,6 +297,39 @@ Benutzer werden unter **Extras → Benutzer & Rechte …** verwaltet. Das Menü 
 
 > **Kein Generalschlüssel:** Vergessen **alle** Administratoren ihr Passwort und gibt es keinen anderen Benutzer mehr, sind die Daten nicht wiederherstellbar. Lege deshalb mindestens **zwei Administratoren** an.
 
+### Ordnerberechtigungen
+
+Administratoren können einzelne Ordner auf bestimmte Benutzer beschränken, z. B. „Kunde A nur für Anna“:
+Rechtsklick auf den Ordner → **Berechtigungen …**.
+
+- **Alle Benutzer** (Standard): Es gilt die Rolle jedes Benutzers.
+- **Nur ausgewählte Benutzer**: Nur die angehakten Benutzer sehen den Ordner. Pro Benutzer lässt sich „darf ändern“ abwählen, dann nur lesen und verbinden. Die Rolle „Nur lesen“ bleibt immer nur lesen.
+- Niemand angehakt bedeutet: nur Administratoren. Administratoren sehen immer alles.
+- Die Einschränkung gilt für den Ordner **und alles darin**, auch für später angelegte Unterordner und Sitzungen. Ist ein übergeordneter Ordner ebenfalls eingeschränkt, gelten beide.
+- Wer einen Ordner nicht sehen darf, bekommt ihn vom Server gar nicht geliefert; er verschwindet auch aus seiner lokalen Kopie.
+- Einen Ordner, in dem etwas liegt, das der Benutzer nicht ändern darf, kann er nicht löschen.
+- Wird ein Benutzer entfernt, verschwindet er aus allen Berechtigungen. Der Ordner bleibt eingeschränkt und wird nicht plötzlich für alle sichtbar.
+
+**Wichtig zur Verschlüsselung:** Alle Benutzer einer Datenquelle teilen sich einen Team-Schlüssel. Die Ordnerberechtigung wird vom
+**Server** durchgesetzt, nicht durch eigene Schlüssel pro Ordner. Ein Benutzer, der zusätzlich direkten Zugriff auf die Datenbank
+oder eine Sicherung hätte, könnte die Inhalte mit seinem Schlüssel also entschlüsseln. Gehören Daten so getrennt, dass das nicht
+passieren darf, eine **eigene Datenquelle** (eigene Datenbank) dafür anlegen. Was jemand vor der Einschränkung schon gesehen hat,
+kann er sich gemerkt haben – bei Bedarf die betroffenen Passwörter ändern.
+
+### Protokoll
+
+**Extras → Protokoll …** (nur Administratoren) zeigt, wer wann was geändert hat: Sitzungen, Ordner, Bibliothek, Benutzer und
+Berechtigungen, neueste zuerst, 100 Einträge pro Seite. Filter nach Benutzer, Bereich und Zeitraum.
+
+- Die Einträge schreibt der Server selbst (Trigger), sie lassen sich vom Client nicht unterdrücken.
+- Der Server kennt nur IDs. Die Namen ergänzt IT-Desk aus der lokalen Kopie; für gelöschte Einträge steht dort die ID.
+- Das Protokoll wächst unbegrenzt. Wer alte Einträge entfernen will, löscht sie mit dem Einrichtungskonto direkt aus `itdesk.audit`.
+
+Technisch: Tabellen `itdesk.acl_folders` (eingeschränkte Ordner) und `itdesk.acl_members` (Benutzer, `can_edit`), zusätzliche
+**einschränkende** RLS-Richtlinien auf `folders` und `entries` über die Funktion `itdesk.acl_denied()`. Jede Änderung, die die
+Sichtbarkeit verschiebt (Berechtigung, Verschieben von Ordnern oder Sitzungen), erhöht `itdesk.acl_state.stamp`; die Clients
+holen dann einmal vollständig neu ab.
+
 ---
 
 ## 8. Sicherung und Wiederherstellung
@@ -324,6 +359,8 @@ pg_restore -h db01 -U postgres -d itdesk itdesk-2026-12-01.dump
 - Eingespielt werden sie mit **Datei → Server einrichten …** und dem Einrichtungskonto. Für ein reines Update die Passwortfelder des Administrators leer lassen.
 - Verbinden sich normale Benutzer mit einer älteren Datenbank, weist IT-Desk darauf hin und bietet „Server einrichten“ an.
 - Schema-Stand 2 ergänzt die Spalte `txid` (Abgleich für die lokale Kopie). Ein Update ist dafür nötig; Daten bleiben unverändert.
+- Schema-Stand 3 bringt die [Ordnerberechtigungen](#ordnerberechtigungen). Ältere IT-Desk-Versionen werden danach **ausgesperrt**
+  (sie würden verborgene Ordner in ihrer lokalen Kopie behalten). Deshalb zuerst alle Clients aktualisieren, dann die Datenbank.
 
 Ältere Programmversionen werden ausgesperrt, sobald die Datenbank eine neuere verlangt:
 

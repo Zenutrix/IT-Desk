@@ -17,6 +17,8 @@ internal static class PgErrors
         _ => false,
     };
 
+    internal const string AclDenied = "Der Server hat die Änderung abgelehnt: Für diesen Ordner (oder einen Unterordner darin) fehlen dir die Rechte (Ordnerberechtigungen).";
+
     public static Exception Translate(Exception ex, ServerProfile profile)
     {
         if (ex is DataSourceException or WrongPasswordException or ConflictException or OperationCanceledException or ArgumentException)
@@ -32,7 +34,9 @@ internal static class PgErrors
                     "3D000" => new ServerNotSetUpException($"Die Datenbank „{profile.Database}“ existiert auf {target} nicht."),
                     "42501" => new DataSourceException(pe.MessageText.StartsWith("permission denied", StringComparison.OrdinalIgnoreCase)
                         ? "Dafür fehlen die Rechte (Rolle „Nur lesen“ oder kein Administrator)."
-                        : pe.MessageText, ex),
+                        : pe.MessageText.Contains("row-level security", StringComparison.OrdinalIgnoreCase)
+                            ? AclDenied
+                            : pe.MessageText, ex),
                     "22023" or "42710" or "P0001" => new DataSourceException(pe.MessageText, ex),
                     "23505" when pe.TableName == "users" => new DataSourceException("Diesen Benutzer gibt es bereits.", ex),
                     "23505" => new ConflictException("Der Datensatz wurde gleichzeitig von jemand anderem angelegt. Die Ansicht wird neu geladen."),

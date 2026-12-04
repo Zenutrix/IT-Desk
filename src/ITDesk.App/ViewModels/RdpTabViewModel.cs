@@ -24,6 +24,7 @@ public sealed partial class RdpTabViewModel : TabViewModel, IRdpHost
     private CancellationTokenSource? _cts;
     private readonly TaskCompletionSource _sizeKnown = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _viewWidth = 1280, _viewHeight = 800;
+    private double _viewScale = 1.0;
     private bool _disposed;
 
     public RdpTabViewModel(MainViewModel main, Guid? entryId, string name, string host, int port, string? username, string? domain, string? password)
@@ -40,6 +41,12 @@ public sealed partial class RdpTabViewModel : TabViewModel, IRdpHost
     }
 
     public Guid? EntryId => _entryId;
+
+    /// <summary>Ton, Laufwerke, Smartcard, Systemtasten usw. aus der Sitzung.</summary>
+    public RdpExtras Extras { get; init; } = RdpExtras.Default;
+
+    /// <summary>Windows-Taste und Alt+Tab per Tastatur-Hook an den Server (nur Windows).</summary>
+    public bool CaptureSystemKeys => Extras.SystemKeys && OperatingSystem.IsWindows();
     public override Geometry Icon => Icons.Rdp;
     public override IBrush IconBrush => Icons.RdpBrush;
     public override bool HasState => true;
@@ -82,7 +89,8 @@ public sealed partial class RdpTabViewModel : TabViewModel, IRdpHost
 
     // ───────────────────────────── Verbinden ─────────────────────────────
 
-    public async Task StartAsync()
+    /// <param name="hostOverride">Anderer Server (Umleitung durch den Verbindungsbroker während der Sitzung).</param>
+    public async Task StartAsync(string? hostOverride = null)
     {
         if (_disposed || State == SessionState.Connecting) return;
 
@@ -115,7 +123,14 @@ public sealed partial class RdpTabViewModel : TabViewModel, IRdpHost
             session.Closed += error => Dispatcher.UIThread.Post(() => OnClosed(session, error));
             try
             {
-                var options = new RdpConnectOptions(_host, _port, _username, _domain, _password) { Width = _viewWidth, Height = _viewHeight };
+                // HiDPI: Desktop in physischen Pixeln anfordern und dem Server die Skalierung melden.
+                var options = new RdpConnectOptions(hostOverride ?? _host, hostOverride is null ? _port : 3389, _username, _domain, _password)
+                {
+                    Width = (int)Math.Round(_viewWidth * _viewScale),
+                    Height = (int)Math.Round(_viewHeight * _viewScale),
+                    ScaleFactor = RdpHelpers.ScalePercent(_viewScale),
+                    Extras = Extras,
+                };
                 await session.ConnectAsync(options, _cts.Token);
                 if (_disposed)
                 {
@@ -124,11 +139,22 @@ public sealed partial class RdpTabViewModel : TabViewModel, IRdpHost
                 }
                 _session = session;
                 State = SessionState.Connected;
-                StatusText = $"Verbunden mit {Target}";
+                var redirected = session.ConnectedHost is { } ch && !string.Equals(ch, RdpHelpers.Unbracket(_host), StringComparison.OrdinalIgnoreCase);
+                StatusText = $"Verbunden mit {Target}"
+                    + (redirected ? $" (umgeleitet auf {session.ConnectedHost})" : "")
+                    + (session.UsedKerberos ? " · Kerberos" : "");
+                Hint = session.AudioWarning;
                 SessionChanged?.Invoke();
                 // Schon wieder beendet, bevor wir übernommen haben?
                 if (session.HasClosed) OnClosed(session, session.CloseError);
-                else if (_viewWidth != session.Width || _viewHeight != session.Height) ViewSizeChanged(_viewWidth, _viewHeight);
+                else if (PhysicalWidth != session.Width || PhysicalHeight != session.Height || session.ScaleFactor != 100)
+                    ViewSizeChanged(_viewWidth, _viewHeight, _viewScale);
+                return;
+            }
+            catch (RdpConnectException ex) when (ex.Kind == RdpErrorKind.NeedsExternal)
+            {
+                session.Dispose();
+                if (!_disposed) await FallBackExternalAsync(ex.Message);
                 return;
             }
             catch (RdpConnectException ex) when (ex.Kind == RdpErrorKind.Authentication && attempt < 3 && !_disposed)
@@ -182,6 +208,19 @@ public sealed partial class RdpTabViewModel : TabViewModel, IRdpHost
     [RelayCommand(CanExecute = nameof(IsConnected))]
     private void SendCtrlAltDel() => _session?.SendCtrlAltDel();
 
+    /// <summary>Eingebettet nicht möglich: automatisch extern (mstsc / FreeRDP) starten.</summary>
+    private async Task FallBackExternalAsync(string reason)
+    {
+        State = SessionState.Failed;
+        if (_entryId is null)
+        {
+            StatusText = $"{reason} Bitte extern verbinden (mstsc / FreeRDP).";
+            return;
+        }
+        StatusText = $"{reason} Die Sitzung wurde extern geöffnet (mstsc / FreeRDP).";
+        await Main.ConnectExternalAsync(_entryId);
+    }
+
     private void Fail(string message)
     {
         State = SessionState.Failed;
@@ -194,6 +233,19 @@ public sealed partial class RdpTabViewModel : TabViewModel, IRdpHost
         _session = null;
         session.Dispose();
         SessionChanged?.Invoke();
+        if (session.RedirectedTo is { } target)
+        {
+            // Verbindungsbroker leitet während der Sitzung um: direkt beim Zielserver neu anmelden.
+            State = SessionState.Disconnected;
+            StatusText = $"Umgeleitet auf {target} …";
+            _ = StartAsync(target);
+            return;
+        }
+        if (session.RedirectFailed)
+        {
+            _ = FallBackExternalAsync("Der Verbindungsbroker leitet so um, dass eingebettet nicht gefolgt werden kann.");
+            return;
+        }
         State = error is null ? SessionState.Disconnected : SessionState.Failed;
         StatusText = error is null
             ? "Sitzung beendet bzw. getrennt – Enter drücken oder „Erneut verbinden“."
@@ -202,14 +254,19 @@ public sealed partial class RdpTabViewModel : TabViewModel, IRdpHost
 
     // ───────────────────────────── Größe ─────────────────────────────
 
-    public void ViewSizeChanged(int width, int height)
+    private int PhysicalWidth => (int)Math.Round(_viewWidth * _viewScale);
+    private int PhysicalHeight => (int)Math.Round(_viewHeight * _viewScale);
+
+    /// <param name="scale">Skalierungsfaktor der Oberfläche (1,0 = 96 DPI).</param>
+    public void ViewSizeChanged(int width, int height, double scale)
     {
         if (width < 50 || height < 50) return;
         _viewWidth = width;
         _viewHeight = height;
+        _viewScale = double.IsFinite(scale) && scale > 0 ? scale : 1.0;
         _sizeKnown.TrySetResult();
         if (_session is not { IsConnected: true } s) return;
-        if (s.Resize(width, height))
+        if (s.Resize(PhysicalWidth, PhysicalHeight, RdpHelpers.ScalePercent(_viewScale)))
         {
             Hint = null;
             return;
@@ -225,7 +282,7 @@ public sealed partial class RdpTabViewModel : TabViewModel, IRdpHost
     {
         await Task.Delay(2000);
         if (_disposed || attempt != _resizeAttempt || !ReferenceEquals(session, _session) || !session.IsConnected) return;
-        Hint = session.Resize(_viewWidth, _viewHeight)
+        Hint = session.Resize(PhysicalWidth, PhysicalHeight, RdpHelpers.ScalePercent(_viewScale))
             ? null
             : "Der Server unterstützt keine dynamische Größenänderung – das Bild wird verkleinert. Nach dem nächsten Verbinden passt die Größe wieder.";
     }

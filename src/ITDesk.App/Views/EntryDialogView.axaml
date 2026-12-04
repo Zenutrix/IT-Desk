@@ -279,6 +279,38 @@
                         </ItemsControl>
                     </StackPanel>
 
+                    <!-- RDP -->
+                    <StackPanel IsVisible="{Binding ShowRdp}" Spacing="14">
+                        <StackPanel Spacing="2">
+                            <TextBlock Classes="sectionTitle" Text="RDP" />
+                            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                                       Text="Gateway, Ton, Umleitungen und Tastatur. Was der eingebettete Tab nicht kann, startet automatisch extern (mstsc / FreeRDP)." />
+                        </StackPanel>
+                        <Grid ColumnDefinitions="140,*">
+                            <TextBlock Classes="rowLabel" Text="RD-Gateway" />
+                            <TextBox Grid.Column="1" Text="{Binding RdpGateway}" PlaceholderText="leer = direkt verbinden, z. B. gateway.example.com oder gateway.example.com:443" />
+                        </Grid>
+                        <Grid ColumnDefinitions="140,*" IsVisible="{Binding HasRdpGateway}">
+                            <TextBlock Classes="rowLabel" Text="Gateway-Benutzer" />
+                            <TextBox Grid.Column="1" Text="{Binding RdpGatewayUsername}" PlaceholderText="leer = Anmeldedaten der Sitzung" />
+                        </Grid>
+                        <TextBlock IsVisible="{Binding HasRdpGateway}" Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="140,-8,0,0"
+                                   Text="Mit eigenem Gateway-Benutzer fragt mstsc bzw. FreeRDP das Gateway-Passwort selbst ab." />
+                        <Grid ColumnDefinitions="140,*">
+                            <TextBlock Classes="rowLabel" Text="Ton" />
+                            <ComboBox Grid.Column="1" ItemsSource="{Binding RdpAudioOptions}" SelectedIndex="{Binding RdpAudioIndex}" HorizontalAlignment="Stretch" />
+                        </Grid>
+                        <StackPanel Spacing="8" Margin="140,0,0,0">
+                            <CheckBox Content="Lokale Laufwerke bereitstellen" IsChecked="{Binding RdpRedirectDrives}" />
+                            <CheckBox Content="Smartcards umleiten" IsChecked="{Binding RdpRedirectSmartCards}" />
+                            <CheckBox Content="Drucker umleiten (nur extern)" IsChecked="{Binding RdpRedirectPrinters}" />
+                            <CheckBox Content="Alle Monitore verwenden (nur extern)" IsChecked="{Binding RdpMultiMonitor}" />
+                            <CheckBox Content="Windows-Taste und Alt+Tab an den Server senden (eingebettet, Windows)" IsChecked="{Binding RdpSystemKeys}" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding RdpExternalNote}" IsVisible="{Binding HasRdpExternalNote}"
+                                   Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="140,0,0,0" />
+                    </StackPanel>
+
                     <!-- Darstellung -->
                     <StackPanel IsVisible="{Binding ShowLook}" Spacing="14">
                         <StackPanel Spacing="2">

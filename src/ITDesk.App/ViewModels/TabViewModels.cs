@@ -96,6 +96,9 @@ public sealed partial class SshTabViewModel : TabViewModel, ITerminalConnection
     [ObservableProperty] public partial double FontSize { get; set; } = 14;
     [ObservableProperty] public partial TextHighlighter? Highlighter { get; set; }
     [ObservableProperty] public partial bool CopyOnSelect { get; set; }
+    [ObservableProperty] public partial CursorShape CursorStyle { get; set; }
+    [ObservableProperty] public partial bool CursorBlink { get; set; }
+    [ObservableProperty] public partial TerminalBellMode BellMode { get; set; } = TerminalBellMode.Visual;
     [ObservableProperty] public partial IBrush Background { get; set; } = new SolidColorBrush(Color.FromUInt32(0xFF000000 | TerminalPalette.Default.Background));
 
     /// <summary>Regelset für die Hervorhebung (bleibt beim Ändern der Einstellungen erhalten).</summary>
@@ -109,9 +112,12 @@ public sealed partial class SshTabViewModel : TabViewModel, ITerminalConnection
         FontFamily = TerminalFonts.WithFallback(s.FontFamily);
         FontSize = Math.Clamp(s.FontSize, 8, 32);
         CopyOnSelect = s.CopyOnSelect;
+        CursorStyle = s.CursorShape;
+        CursorBlink = s.CursorBlink;
+        BellMode = s.BellMode;
         HighlightRules = rules;
         Highlighter = s.HighlightEnabled && rules is { Count: > 0 } ? new TextHighlighter(rules) : null;
-        lock (Terminal.SyncRoot) Terminal.ScrollbackLimit = Math.Clamp(s.Scrollback, 500, 100_000);
+        lock (Terminal.SyncRoot) Terminal.ScrollbackLimit = Math.Clamp(s.Scrollback, TerminalProfile.MinScrollback, TerminalProfile.MaxScrollback);
         Updated?.Invoke();
     }
 
@@ -177,6 +183,7 @@ public sealed partial class SshTabViewModel : TabViewModel, ITerminalConnection
             session.DataReceived += OnData;
             session.Closed += OnClosed;
             session.Info += (text, warn) => Dispatcher.UIThread.Post(() => WriteInfo(text, warn ? "93" : "90"));
+            session.ForwardsChanged += () => Dispatcher.UIThread.Post(RefreshForwards);
             int cols, rows;
             lock (Terminal.SyncRoot) (cols, rows) = (Terminal.Columns, Terminal.Rows);
 
@@ -189,13 +196,14 @@ public sealed partial class SshTabViewModel : TabViewModel, ITerminalConnection
                     return;
                 }
                 _session = session;
+                RefreshForwards();
                 State = SessionState.Connected;
                 StatusText = $"Verbunden mit {Target}";
                 lock (Terminal.SyncRoot) (cols, rows) = (Terminal.Columns, Terminal.Rows);
                 session.Resize(cols, rows);
                 return;
             }
-            catch (SshConnectException ex) when (ex.Kind == SshErrorKind.Authentication && attempt < 3 && !_disposed)
+            catch (SshConnectException ex) when (ex.Kind == SshErrorKind.Authentication && ex.JumpHost is null && attempt < 3 && !_disposed)
             {
                 session.Dispose();
                 var message = _password is null ? "Bitte Passwort eingeben." : "Anmeldung fehlgeschlagen – bitte erneut versuchen.";
@@ -222,6 +230,66 @@ public sealed partial class SshTabViewModel : TabViewModel, ITerminalConnection
                 return;
             }
         }
+    }
+
+    // ───────────────────────────── Port-Weiterleitungen ─────────────────────────────
+
+    /// <summary>Weiterleitungen der laufenden Verbindung mit Zustand (für die Anzeige im Tab).</summary>
+    public System.Collections.ObjectModel.ObservableCollection<ForwardRow> Forwards { get; } = [];
+
+    public bool HasForwards => Forwards.Count > 0 || _template.Forwards.Count > 0;
+
+    /// <summary>Kurzanzeige im Tab, z. B. „2/3 aktiv“.</summary>
+    public string ForwardSummary
+    {
+        get
+        {
+            if (Forwards.Count == 0) return _template.Forwards.Count == 0 ? "Weiterleitungen" : $"{_template.Forwards.Count} inaktiv";
+            var active = Forwards.Count(f => f.Status.State == ForwardState.Active);
+            return $"{active}/{Forwards.Count} aktiv";
+        }
+    }
+
+    public IBrush ForwardBrush =>
+        Forwards.Count == 0 ? DisconnectedBrush
+        : Forwards.Any(f => f.Status.State == ForwardState.Failed) ? FailedBrush
+        : ConnectedBrush;
+
+    /// <summary>Neue Weiterleitung im OpenSSH-Stil („-L 8080:intern:80“, „-D 1080“); gilt bis zum Trennen.</summary>
+    [ObservableProperty]
+    public partial string NewForwardSpec { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string? ForwardError { get; set; }
+
+    private void RefreshForwards()
+    {
+        Forwards.Clear();
+        if (_session is { } s)
+            foreach (var f in s.Forwards) Forwards.Add(new ForwardRow(f));
+        OnPropertyChanged(nameof(HasForwards));
+        OnPropertyChanged(nameof(ForwardSummary));
+        OnPropertyChanged(nameof(ForwardBrush));
+    }
+
+    [RelayCommand]
+    private void AddForward()
+    {
+        ForwardError = null;
+        if (_session is not { } s) { ForwardError = "Nicht verbunden."; return; }
+        if (!PortForwardSpec.TryParse(NewForwardSpec, out var pf, out var err)) { ForwardError = err; return; }
+        var status = s.AddForward(pf!);
+        if (status.State == ForwardState.Failed) ForwardError = status.LastError;
+        else NewForwardSpec = "";
+        RefreshForwards();
+    }
+
+    [RelayCommand]
+    private void RemoveForward(ForwardRow? row)
+    {
+        if (row is null || _session is not { } s) return;
+        s.RemoveForward(row.Status);
+        RefreshForwards();
     }
 
     /// <summary>Markierten Text als Hervorhebungsregel übernehmen.</summary>
@@ -276,6 +344,14 @@ public sealed partial class SshTabViewModel : TabViewModel, ITerminalConnection
                 }
             }
 
+            // Rückfrage eines Jump-Hosts: nicht mit den Anmeldedaten des Ziels verwechseln.
+            var isTarget = prompt.Host == _host.Trim().Trim('[', ']');
+            if (!isTarget)
+            {
+                var hopDlg = new PromptDialogViewModel($"Jump-Host {prompt.Host}", prompt.Instruction, prompt.Prompt, prompt.Echo);
+                return await Main.ShowDialogAsync(hopDlg) ? hopDlg.Answer : null;
+            }
+
             // Passwortabfrage per keyboard-interactive: wie Anmeldedialog behandeln (inkl. „Passwort speichern“).
             if (!prompt.Echo && _password is null && prompt.Prompt.Contains("pass", StringComparison.OrdinalIgnoreCase))
             {
@@ -303,6 +379,7 @@ public sealed partial class SshTabViewModel : TabViewModel, ITerminalConnection
         if (_disposed || _session is null) return;
         _session.Dispose();
         _session = null;
+        RefreshForwards();
         State = error is null ? SessionState.Disconnected : SessionState.Failed;
         StatusText = error is null ? "Verbindung beendet." : $"Verbindung getrennt: {error}";
         WriteInfo(error is null ? "[Verbindung beendet]" : $"[Verbindung getrennt: {error}]", error is null ? "90" : "91");
@@ -347,4 +424,29 @@ public sealed partial class SshTabViewModel : TabViewModel, ITerminalConnection
         _password = null;
         base.Dispose();
     }
+}
+
+/// <summary>Eine Port-Weiterleitung im Tab (Momentaufnahme des Zustands).</summary>
+public sealed class ForwardRow(ForwardStatus status)
+{
+    public ForwardStatus Status { get; } = status;
+    public string Text => Status.Forward.ToString();
+    public string Spec => PortForwardSpec.Format(Status.Forward);
+
+    public string StateText => Status.State switch
+    {
+        ForwardState.Active => Status.Connections switch { 0 => "aktiv", 1 => "aktiv · 1 Verbindung", var n => $"aktiv · {n} Verbindungen" },
+        ForwardState.Failed => $"fehlgeschlagen: {Status.LastError}",
+        ForwardState.Stopped => "beendet",
+        _ => "startet …",
+    };
+
+    public IBrush StateBrush => Status.State switch
+    {
+        ForwardState.Active => Status.LastError is null ? Controls.Palette.Success : Controls.Palette.Pending,
+        ForwardState.Failed => Controls.Palette.Error,
+        _ => Controls.Palette.Neutral,
+    };
+
+    public string? ToolTip => Status.LastError is { } e ? $"Letzter Fehler: {e}" : null;
 }

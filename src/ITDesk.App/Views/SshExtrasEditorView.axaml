@@ -1,0 +1,76 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ITDesk.App.ViewModels"
+             xmlns:c="using:ITDesk.App.Controls"
+             x:Class="ITDesk.App.Views.SshExtrasEditorView"
+             x:DataType="vm:SshExtrasEditorViewModel">
+    <!-- Teil des Sitzungseditors (Bereich SSH): Schlüsseldatei, Jump-Hosts, Terminal-Darstellung -->
+    <StackPanel Spacing="14">
+        <Grid ColumnDefinitions="140,*,Auto">
+            <TextBlock Classes="rowLabel" Text="Schlüsseldatei" />
+            <TextBox Grid.Column="1" Text="{Binding KeyFilePath}" PlaceholderText="optional, z. B. ~/.ssh/id_ed25519 (Passphrase wird beim Verbinden abgefragt)"
+                     ToolTip.Tip="Privater Schlüssel auf diesem Rechner (OpenSSH, PEM oder PuTTY-PPK; Ed25519, ECDSA oder RSA). Der Pfad wird gespeichert, nicht der Schlüssel." />
+            <Button Grid.Column="2" Margin="6,0,0,0" Content="Durchsuchen …" Command="{Binding BrowseKeyFileCommand}" IsVisible="{Binding CanBrowse}" CornerRadius="6" />
+        </Grid>
+
+        <Grid ColumnDefinitions="*,Auto" Margin="0,6,0,0">
+            <StackPanel>
+                <TextBlock Classes="cardTitle" Text="JUMP-HOSTS" VerticalAlignment="Center" />
+                <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                           Text="In dieser Reihenfolge verbunden (wie ProxyJump). Jump-Hosts einer gewählten Sitzung werden mitgenommen." />
+            </StackPanel>
+            <Button Grid.Column="1" Command="{Binding AddHopCommand}" Padding="10,4" CornerRadius="6" VerticalAlignment="Top">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <c:IconPath Data="{x:Static c:Icons.Plus}" Width="13" Height="13" />
+                    <TextBlock Text="Hinzufügen" FontSize="12" />
+                </StackPanel>
+            </Button>
+        </Grid>
+        <TextBlock Classes="muted" FontSize="12" IsVisible="{Binding !Hops.Count}" Text="Direkt verbinden (kein Jump-Host)." />
+        <ItemsControl ItemsSource="{Binding Hops}">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:JumpHopRow">
+                    <Grid ColumnDefinitions="*,*,Auto,Auto" Margin="0,0,0,6">
+                        <ComboBox ItemsSource="{Binding Choices}" SelectedItem="{Binding Selected}" HorizontalAlignment="Stretch" MaxDropDownHeight="360" />
+                        <TextBox Grid.Column="1" Margin="6,0,0,0" Text="{Binding Target}" PlaceholderText="benutzer@host:port"
+                                 IsVisible="{Binding IsDirect}" />
+                        <Button Grid.Column="2" Margin="6,0,0,0" Padding="7" ToolTip.Tip="Nach oben (früher verbinden)"
+                                Command="{Binding $parent[ItemsControl].((vm:SshExtrasEditorViewModel)DataContext).MoveHopUpCommand}"
+                                CommandParameter="{Binding}">
+                            <c:IconPath Data="{x:Static c:Icons.ArrowUp}" Width="14" Height="14" />
+                        </Button>
+                        <Button Grid.Column="3" Margin="6,0,0,0" Padding="7" ToolTip.Tip="Entfernen"
+                                Command="{Binding $parent[ItemsControl].((vm:SshExtrasEditorViewModel)DataContext).RemoveHopCommand}"
+                                CommandParameter="{Binding}">
+                            <c:IconPath Data="{x:Static c:Icons.Delete}" Width="14" Height="14" />
+                        </Button>
+                    </Grid>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <StackPanel Spacing="10" Margin="0,6,0,0">
+            <TextBlock Classes="cardTitle" Text="TERMINAL" />
+            <CheckBox Content="Eigene Darstellung für diese Sitzung (sonst gelten die Terminal-Einstellungen)" IsChecked="{Binding Terminal.IsEnabled}" />
+            <Grid ColumnDefinitions="140,*,16,140,*" RowDefinitions="Auto,Auto,Auto,Auto" IsVisible="{Binding Terminal.IsEnabled}">
+                <TextBlock Classes="rowLabel" Text="Farbschema" />
+                <ComboBox Grid.Column="1" ItemsSource="{Binding Terminal.Themes}" SelectedItem="{Binding Terminal.SelectedTheme}" HorizontalAlignment="Stretch" Margin="0,0,0,8" />
+                <TextBlock Grid.Column="3" Classes="rowLabel" Text="Schriftart" />
+                <ComboBox Grid.Column="4" ItemsSource="{Binding Terminal.Fonts}" SelectedItem="{Binding Terminal.SelectedFont}" HorizontalAlignment="Stretch" MaxDropDownHeight="320" Margin="0,0,0,8" />
+
+                <TextBlock Grid.Row="1" Classes="rowLabel" Text="Schriftgröße" />
+                <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding Terminal.FontSizeText}" PlaceholderText="wie global (8–32)" Margin="0,0,0,8" />
+                <TextBlock Grid.Row="1" Grid.Column="3" Classes="rowLabel" Text="Verlauf (Zeilen)" />
+                <TextBox Grid.Row="1" Grid.Column="4" Text="{Binding Terminal.ScrollbackText}" PlaceholderText="wie global (500–100000)" Margin="0,0,0,8" />
+
+                <TextBlock Grid.Row="2" Classes="rowLabel" Text="Cursor" />
+                <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding Terminal.CursorChoices}" SelectedItem="{Binding Terminal.SelectedCursor}" HorizontalAlignment="Stretch" Margin="0,0,0,8" />
+                <TextBlock Grid.Row="2" Grid.Column="3" Classes="rowLabel" Text="Blinken" />
+                <ComboBox Grid.Row="2" Grid.Column="4" ItemsSource="{Binding Terminal.BlinkChoices}" SelectedItem="{Binding Terminal.SelectedBlink}" HorizontalAlignment="Stretch" Margin="0,0,0,8" />
+
+                <TextBlock Grid.Row="3" Classes="rowLabel" Text="Glocke" />
+                <ComboBox Grid.Row="3" Grid.Column="1" ItemsSource="{Binding Terminal.BellChoices}" SelectedItem="{Binding Terminal.SelectedBell}" HorizontalAlignment="Stretch" />
+            </Grid>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

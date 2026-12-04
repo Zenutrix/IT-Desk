@@ -10,11 +10,11 @@
         <StackPanel Margin="0,0,0,14">
             <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" />
             <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
-                       Text="Gilt für alle SSH-Terminals auf diesem Rechner. Die Einstellungen werden lokal gespeichert, nicht in der Datenquelle." />
+                       Text="Gilt für alle SSH-Terminals auf diesem Rechner. Die Einstellungen werden lokal gespeichert, nicht in der Datenquelle. Einzelne Sitzungen können abweichen (Sitzung bearbeiten → SSH → Terminal)." />
         </StackPanel>
 
         <Border Classes="card">
-            <Grid ColumnDefinitions="130,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto">
+            <Grid ColumnDefinitions="130,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
                 <TextBlock Classes="rowLabel" Text="Schriftart" VerticalAlignment="Center" />
                 <ComboBox Grid.Column="1" ItemsSource="{Binding Fonts}" SelectedItem="{Binding SelectedFont}" HorizontalAlignment="Stretch" MaxDropDownHeight="320" Margin="0,0,0,8">
                     <ComboBox.ItemTemplate>
@@ -51,13 +51,24 @@
 
                 <TextBlock Grid.Row="5" Classes="rowLabel" Text="Auswahl" VerticalAlignment="Center" />
                 <CheckBox Grid.Row="5" Grid.Column="1" IsChecked="{Binding CopyOnSelect}" Content="Markierten Text automatisch kopieren" />
+
+                <TextBlock Grid.Row="6" Classes="rowLabel" Text="Cursor" VerticalAlignment="Center" />
+                <StackPanel Grid.Row="6" Grid.Column="1" Orientation="Horizontal" Spacing="12" Margin="0,8,0,8">
+                    <ComboBox ItemsSource="{Binding CursorChoices}" SelectedItem="{Binding SelectedCursor}" Width="150" />
+                    <CheckBox IsChecked="{Binding CursorBlink}" Content="Blinkt" VerticalAlignment="Center" />
+                </StackPanel>
+
+                <TextBlock Grid.Row="7" Classes="rowLabel" Text="Glocke" VerticalAlignment="Center" />
+                <ComboBox Grid.Row="7" Grid.Column="1" ItemsSource="{Binding BellChoices}" SelectedItem="{Binding SelectedBell}" Width="200"
+                          ToolTip.Tip="Reaktion auf das Glockenzeichen (BEL), z. B. bei Tab-Vervollständigung ohne Treffer" />
             </Grid>
         </Border>
 
         <TextBlock Classes="formLabel" Text="Vorschau" />
         <Border CornerRadius="6" ClipToBounds="True" Height="190" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1">
             <c:TerminalView Connection="{Binding Preview}" Palette="{Binding PreviewPalette}" Highlighter="{Binding PreviewHighlighter}"
-                            TerminalFontFamily="{Binding PreviewFont}" TerminalFontSize="{Binding FontSize}" Focusable="False" />
+                            TerminalFontFamily="{Binding PreviewFont}" TerminalFontSize="{Binding FontSize}" Focusable="False"
+                            CursorStyle="{Binding PreviewCursor}" />
         </Border>
 
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,18,0,0">

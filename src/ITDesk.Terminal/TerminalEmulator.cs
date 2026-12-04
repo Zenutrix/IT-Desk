@@ -77,6 +77,18 @@ public sealed class TerminalEmulator
     public int CursorY { get; private set; }
     public bool CursorVisible { get; private set; } = true;
     public CursorShape CursorShape { get; private set; }
+
+    /// <summary>Cursorform aus den Einstellungen; gilt, solange das Programm keine eigene setzt (DECSCUSR 0 bzw. Reset).</summary>
+    public CursorShape DefaultCursorShape
+    {
+        get;
+        set
+        {
+            if (CursorShape == field) CursorShape = value;
+            field = value;
+            Version++;
+        }
+    }
     public bool ApplicationCursorKeys { get; private set; }
     public bool ApplicationKeypad { get; private set; }
     public bool BracketedPaste { get; private set; }
@@ -324,7 +336,7 @@ public sealed class TerminalEmulator
         {
             if (_intermediates == " " && final == 'q')
             {
-                CursorShape = Param(0, 1) switch { 3 or 4 => CursorShape.Underline, 5 or 6 => CursorShape.Bar, _ => CursorShape.Block };
+                CursorShape = Param(0, 0) switch { 0 => DefaultCursorShape, 3 or 4 => CursorShape.Underline, 5 or 6 => CursorShape.Bar, _ => CursorShape.Block };
             }
             else if (_intermediates == "!" && final == 'p') SoftReset();
             return;
@@ -915,7 +927,7 @@ public sealed class TerminalEmulator
         MouseTracking = MouseTracking.None;
         SgrMouse = false;
         FocusReporting = false;
-        CursorShape = CursorShape.Block;
+        CursorShape = DefaultCursorShape;
         _tabStops = DefaultTabStops(Columns);
         Version++;
     }

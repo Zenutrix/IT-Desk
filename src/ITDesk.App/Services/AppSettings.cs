@@ -116,6 +116,36 @@ public sealed class TerminalSettings
     public int Scrollback { get; set; } = 5000;
     /// <summary>Markierter Text wird automatisch kopiert, Rechtsklick fügt ein (wie PuTTY).</summary>
     public bool CopyOnSelect { get; set; }
+    /// <summary>Glocke (BEL): „Off“, „Visual“, „Sound“ oder „Both“.</summary>
+    public string Bell { get; set; } = "Visual";
+
+    public ITDesk.Core.TerminalProfile ToProfile() => new()
+    {
+        FontFamily = FontFamily, FontSize = FontSize, Theme = Theme, CursorStyle = CursorStyle,
+        CursorBlink = CursorBlink, Scrollback = Scrollback, Bell = Bell,
+    };
+
+    /// <summary>Globale Einstellungen mit der Abweichung einer Sitzung überlagern.</summary>
+    public TerminalSettings WithOverride(ITDesk.Core.TerminalProfile? over)
+    {
+        var m = ITDesk.Core.TerminalProfile.Merge(ToProfile(), over);
+        return new TerminalSettings
+        {
+            FontFamily = m.FontFamily!, FontSize = m.FontSize!.Value, Theme = m.Theme!, CursorStyle = m.CursorStyle!,
+            CursorBlink = m.CursorBlink!.Value, Scrollback = m.Scrollback!.Value, Bell = m.Bell!,
+            HighlightEnabled = HighlightEnabled, CopyOnSelect = CopyOnSelect,
+        };
+    }
+
+    public ITDesk.Terminal.CursorShape CursorShape => CursorStyle switch
+    {
+        "Underline" => ITDesk.Terminal.CursorShape.Underline,
+        "Bar" => ITDesk.Terminal.CursorShape.Bar,
+        _ => ITDesk.Terminal.CursorShape.Block,
+    };
+
+    public ITDesk.Terminal.TerminalBellMode BellMode =>
+        Enum.TryParse<ITDesk.Terminal.TerminalBellMode>(Bell, true, out var b) ? b : ITDesk.Terminal.TerminalBellMode.Visual;
 }
 
 [JsonSourceGenerationOptions(WriteIndented = true, UseStringEnumConverter = true)]

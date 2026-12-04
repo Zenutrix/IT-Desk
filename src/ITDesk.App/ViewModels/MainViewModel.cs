@@ -667,7 +667,10 @@ public partial class MainViewModel : ViewModelBase
     }
 
     private EditorLibrary BuildLibrary() =>
-        new(_sshKeys, [.. _entries.Values.Where(e => e.Type == ConnectionType.Ssh)], _highlightSets);
+        new(_sshKeys, [.. _entries.Values.Where(e => e.Type == ConnectionType.Ssh)], _highlightSets)
+        {
+            PickFile = Host is { } host ? host.PickAnyFileAsync : null,
+        };
 
     [RelayCommand(CanExecute = nameof(CanUseSource))]
     private async Task Lock()
@@ -1038,9 +1041,11 @@ public partial class MainViewModel : ViewModelBase
         if (_source is null) return;
         var options = BuildFolderOptions();
         var dlg = new FolderDialogViewModel(true, "", options, options.First(o => o.Id == CurrentFolderId));
+        dlg.SetHighlight(_highlightSets, HighlightMode.Default, null);
         if (!await ShowDialogAsync(dlg)) return;
 
         var folder = new Folder { Name = dlg.Name.Trim(), ParentId = dlg.SelectedParent.Id, Icon = dlg.SelectedIcon?.Key, Color = dlg.SelectedColor?.Key };
+        dlg.ApplyHighlight(folder);
         await SaveAndRefresh(async () => await _source.SaveFolderAsync(folder), () => _folders[folder.Id] = folder, folder.ParentId, folder.Id);
         StatusText = $"Ordner „{folder.Name}“ angelegt.";
     }
@@ -1075,6 +1080,7 @@ public partial class MainViewModel : ViewModelBase
                 };
                 if (!await ShowDialogAsync(dlg)) return;
                 await SaveAndRefresh(async () => await _source.SaveEntryAsync(copy, dlg.PasswordChange, dlg.OtpChange), () => _entries[copy.Id] = copy, copy.FolderId, copy.Id);
+                ApplyTerminalSettingsToTabs();
                 StatusText = $"Sitzung „{copy.Name}“ gespeichert.";
                 if (dlg.OpenAfterSave && _entries.TryGetValue(copy.Id, out var saved)) await LaunchAsync(saved);
                 break;
@@ -1084,12 +1090,15 @@ public partial class MainViewModel : ViewModelBase
                 var copy = f.Folder.Clone();
                 var options = BuildFolderOptions(exclude: copy.Id);
                 var dlg = new FolderDialogViewModel(false, copy.Name, options, options.FirstOrDefault(o => o.Id == copy.ParentId) ?? FolderOption.Root, copy.Icon, copy.Color);
+                dlg.SetHighlight(_highlightSets, copy.HighlightMode, copy.HighlightSetId);
                 if (!await ShowDialogAsync(dlg)) return;
+                dlg.ApplyHighlight(copy);
                 copy.Name = dlg.Name.Trim();
                 copy.ParentId = dlg.SelectedParent.Id;
                 copy.Icon = dlg.SelectedIcon?.Key;
                 copy.Color = dlg.SelectedColor?.Key;
                 await SaveAndRefresh(async () => await _source.SaveFolderAsync(copy), () => _folders[copy.Id] = copy, copy.ParentId, copy.Id);
+                ApplyTerminalSettingsToTabs();
                 StatusText = $"Ordner „{copy.Name}“ gespeichert.";
                 break;
             }
@@ -1234,7 +1243,7 @@ public partial class MainViewModel : ViewModelBase
         {
             OtpCode = entry.HasOtp ? async () => (await GetOtpCodeAsync(entry.Id))?.Code : null,
         };
-        tab.ApplyTerminalSettings(_settings.Terminal, HighlightRulesFor(entry));
+        tab.ApplyTerminalSettings(TerminalSettingsFor(entry), HighlightRulesFor(entry));
         Tabs.Add(tab);
         SelectedTab = tab;
         StatusText = $"SSH-Sitzung „{entry.Name}“ geöffnet.";
@@ -1289,57 +1298,13 @@ public partial class MainViewModel : ViewModelBase
 
     public bool EntryHasOtp(Guid? entryId) => entryId is { } id && _entries.TryGetValue(id, out var e) && e.HasOtp;
 
-    /// <summary>Optionen inkl. Jump-Host; null, wenn der Jump-Host fehlt.</summary>
-    private async Task<SshConnectOptions?> BuildFullSshOptionsAsync(Entry entry, string? password)
-    {
-        if (!LaunchGuard.IsSafeHost(entry.Host)) { StatusText = "Ungültiger oder fehlender Host."; return null; }
-        var options = await BuildSshOptionsAsync(entry, password);
-        if (entry.JumpHostId is { } jumpId)
-        {
-            if (!_entries.TryGetValue(jumpId, out var jump) || jump.Type != ConnectionType.Ssh || !LaunchGuard.IsSafeHost(jump.Host))
-            {
-                StatusText = "Der Jump-Host der Sitzung existiert nicht mehr oder ist keine SSH-Sitzung.";
-                return null;
-            }
-            var jumpPassword = jump.HasPassword && _source is not null ? await _source.GetPasswordAsync(jump.Id) : null;
-            options = options with { Jump = await BuildSshOptionsAsync(jump, jumpPassword) };
-        }
-        return options;
-    }
-
-    /// <summary>Verbindungsdaten einer SSH-Sitzung inkl. Schlüssel aus der Bibliothek.</summary>
-    private async Task<SshConnectOptions> BuildSshOptionsAsync(Entry entry, string? password)
-    {
-        var keys = new List<SshKeyMaterial>();
-        if (entry.SshKeyId is { } keyId && _source is not null)
-        {
-            if (await _source.GetSshKeySecretAsync(keyId) is { } secret) keys.Add(new SshKeyMaterial(secret.PrivateKey, secret.Passphrase));
-            else StatusText = $"Der SSH-Schlüssel der Sitzung „{entry.Name}“ wurde gelöscht.";
-        }
-        return new SshConnectOptions(entry.Host!, entry.Port ?? 22, entry.Username ?? "", password)
-        {
-            Keys = keys,
-            UseAgent = entry.UseAgent,
-            Forwards = entry.PortForwards,
-        };
-    }
-
-    /// <summary>Hervorhebungsregeln einer Sitzung: eigenes Regelset, Standard-Set oder keine.</summary>
-    private IReadOnlyList<HighlightRule>? HighlightRulesFor(Entry entry) => entry.HighlightMode switch
-    {
-        HighlightMode.Off => null,
-        HighlightMode.Set => _highlightSets.FirstOrDefault(s => s.Id == entry.HighlightSetId)?.Rules,
-        // Standard: persönliches Standard-Set hat Vorrang vor dem gemeinsamen.
-        _ => (_highlightSets.FirstOrDefault(s => s.IsDefault && s.IsPersonal) ?? _highlightSets.FirstOrDefault(s => s.IsDefault))?.Rules,
-    };
-
     /// <summary>Geänderte Terminal-Einstellungen bzw. Regeln auf alle offenen SSH-Tabs anwenden.</summary>
     public void ApplyTerminalSettingsToTabs()
     {
         foreach (var tab in SessionTabs)
         {
             var entry = tab.EntryId is { } id && _entries.TryGetValue(id, out var e) ? e : null;
-            tab.ApplyTerminalSettings(_settings.Terminal, entry is null ? tab.HighlightRules : HighlightRulesFor(entry));
+            tab.ApplyTerminalSettings(TerminalSettingsFor(entry), entry is null ? tab.HighlightRules : HighlightRulesFor(entry));
         }
     }
 

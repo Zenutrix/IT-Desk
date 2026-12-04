@@ -73,6 +73,9 @@ public sealed partial class TerminalSettingsDialogViewModel : DialogViewModel
         HighlightEnabled = current.HighlightEnabled;
         CopyOnSelect = current.CopyOnSelect;
         Scrollback = current.Scrollback;
+        SelectedCursor = CursorChoices[Math.Max(0, Array.IndexOf(TerminalProfile.CursorStyles, current.CursorStyle))];
+        CursorBlink = current.CursorBlink;
+        SelectedBell = BellChoices[Math.Max(0, Array.IndexOf(TerminalProfile.BellModes, current.Bell))];
         UpdatePreview();
     }
 
@@ -88,6 +91,16 @@ public sealed partial class TerminalSettingsDialogViewModel : DialogViewModel
     [ObservableProperty] public partial bool CopyOnSelect { get; set; }
     [ObservableProperty] public partial double Scrollback { get; set; }
 
+    /// <summary>Gleiche Reihenfolge wie <see cref="TerminalProfile.CursorStyles"/> bzw. <see cref="TerminalProfile.BellModes"/>.</summary>
+    public IReadOnlyList<string> CursorChoices { get; } = ["Block", "Unterstrich", "Balken"];
+    public IReadOnlyList<string> BellChoices { get; } = ["Aus", "Aufblinken", "Ton", "Aufblinken und Ton"];
+    [ObservableProperty] public partial string SelectedCursor { get; set; } = "Block";
+    [ObservableProperty] public partial bool CursorBlink { get; set; }
+    [ObservableProperty] public partial string SelectedBell { get; set; } = "Aufblinken";
+    [ObservableProperty] public partial ITDesk.Terminal.CursorShape PreviewCursor { get; set; }
+
+    partial void OnSelectedCursorChanged(string value) => UpdatePreview();
+
     [ObservableProperty] public partial TerminalPalette PreviewPalette { get; set; } = TerminalPalette.Default;
     [ObservableProperty] public partial string PreviewFont { get; set; } = TerminalFonts.Default;
     [ObservableProperty] public partial TextHighlighter? PreviewHighlighter { get; set; }
@@ -101,6 +114,13 @@ public sealed partial class TerminalSettingsDialogViewModel : DialogViewModel
         PreviewPalette = (SelectedTheme ?? TerminalThemes.All[0]).Palette;
         PreviewFont = TerminalFonts.WithFallback(SelectedFont);
         PreviewHighlighter = HighlightEnabled ? new TextHighlighter(_previewRules) : null;
+        PreviewCursor = (ITDesk.Terminal.CursorShape)Math.Max(0, IndexOf(CursorChoices, SelectedCursor));
+    }
+
+    private static int IndexOf(IReadOnlyList<string> list, string? value)
+    {
+        for (var i = 0; i < list.Count; i++) if (list[i] == value) return i;
+        return -1;
     }
 
     public TerminalSettings ToSettings() => new()
@@ -110,7 +130,10 @@ public sealed partial class TerminalSettingsDialogViewModel : DialogViewModel
         Theme = SelectedTheme.Key,
         HighlightEnabled = HighlightEnabled,
         CopyOnSelect = CopyOnSelect,
-        Scrollback = (int)Math.Clamp(Scrollback, 500, 100_000),
+        Scrollback = (int)Math.Clamp(Scrollback, TerminalProfile.MinScrollback, TerminalProfile.MaxScrollback),
+        CursorStyle = TerminalProfile.CursorStyles[Math.Max(0, IndexOf(CursorChoices, SelectedCursor))],
+        CursorBlink = CursorBlink,
+        Bell = TerminalProfile.BellModes[Math.Max(0, IndexOf(BellChoices, SelectedBell))],
     };
 }
 

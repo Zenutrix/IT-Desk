@@ -32,6 +32,11 @@
                         </DataTemplate>
                     </ComboBox.ItemTemplate>
                 </ComboBox>
+
+                <TextBlock Classes="formLabel" Text="Hervorhebung im Terminal" IsVisible="{Binding HasHighlightOptions}" />
+                <ComboBox ItemsSource="{Binding HighlightOptions}" SelectedItem="{Binding SelectedHighlight}" HorizontalAlignment="Stretch"
+                          IsVisible="{Binding HasHighlightOptions}"
+                          ToolTip.Tip="Gilt für SSH-Sitzungen in diesem Ordner und in Unterordnern, die selbst „Standard“ verwenden." />
             </StackPanel>
         </Border>
 

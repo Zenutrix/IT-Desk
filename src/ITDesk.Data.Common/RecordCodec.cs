@@ -56,6 +56,8 @@ public sealed class RecordCodec(Vault vault, string user)
             UpdatedBy = folder.UpdatedBy,
             Icon = Key(folder.Icon),
             Color = Key(folder.Color),
+            HighlightMode = folder.HighlightMode,
+            HighlightSetId = folder.HighlightMode == HighlightMode.Set ? folder.HighlightSetId : null,
         }, PayloadJsonContext.Default.FolderPayload, FolderPurpose(folder.Id));
     }
 
@@ -67,6 +69,7 @@ public sealed class RecordCodec(Vault vault, string user)
             Id = id, ParentId = parentId, Version = version, UpdatedAt = updatedAt,
             Name = p.Name, CreatedAt = p.CreatedAt, CreatedBy = p.CreatedBy, UpdatedBy = p.UpdatedBy,
             Icon = p.Icon, Color = p.Color,
+            HighlightMode = p.HighlightMode, HighlightSetId = p.HighlightSetId,
         };
     }
 
@@ -109,6 +112,8 @@ public sealed class RecordCodec(Vault vault, string user)
             PortForwards = entry.PortForwards is { Count: > 0 } pf ? pf.Where(IsValid).Take(50).ToList() : null,
             HighlightMode = entry.HighlightMode,
             HighlightSetId = entry.HighlightMode == HighlightMode.Set ? entry.HighlightSetId : null,
+            SshExtras = entry.Type == ConnectionType.Ssh ? CleanSshExtras(entry.SshExtras, entry.Id) : null,
+            TerminalOverride = entry.TerminalOverride is { IsEmpty: false } t ? t : null,
         }, PayloadJsonContext.Default.EntryPayload, EntryPurpose(entry.Id));
     }
 
@@ -139,7 +144,24 @@ public sealed class RecordCodec(Vault vault, string user)
             PortForwards = p.PortForwards ?? [],
             HighlightMode = p.HighlightMode,
             HighlightSetId = p.HighlightSetId,
+            SshExtras = p.SshExtras,
+            TerminalOverride = p.TerminalOverride,
         };
+    }
+
+    /// <summary>Leere Angaben weglassen, Selbstverweise entfernen, Anzahl begrenzen.</summary>
+    private static SshExtras? CleanSshExtras(SshExtras? x, Guid self)
+    {
+        if (x is null) return null;
+        var c = new SshExtras
+        {
+            KeyFilePath = string.IsNullOrWhiteSpace(x.KeyFilePath) ? null : x.KeyFilePath.Trim(),
+            JumpHops = [.. x.JumpHops
+                .Where(h => h.EntryId is { } id ? id != self : !string.IsNullOrWhiteSpace(h.Target))
+                .Select(h => new JumpHop { EntryId = h.EntryId, Target = h.EntryId is null ? h.Target!.Trim() : null })
+                .Take(JumpChain.MaxHops)],
+        };
+        return c.IsEmpty ? null : c;
     }
 
     /// <summary>Passwort bzw. OTP verschlüsseln; null bei „entfernen“/leer.</summary>

@@ -45,6 +45,63 @@ public static class SshKeyTools
         }
     }
 
+    /// <summary>Ist der Schlüssel mit einer Passphrase geschützt? (OpenSSH, PEM/PKCS#8, PuTTY-PPK)</summary>
+    public static bool IsEncrypted(string privateKey)
+    {
+        if (string.IsNullOrWhiteSpace(privateKey)) return false;
+        var text = privateKey.Replace("\r\n", "\n");
+        if (text.Contains("Proc-Type: 4,ENCRYPTED", StringComparison.Ordinal) || text.Contains("BEGIN ENCRYPTED PRIVATE KEY", StringComparison.Ordinal))
+            return true;
+
+        if (text.StartsWith("PuTTY-User-Key-File", StringComparison.Ordinal))
+        {
+            foreach (var line in text.Split('\n'))
+            {
+                if (line.StartsWith("Encryption:", StringComparison.Ordinal))
+                    return !line["Encryption:".Length..].Trim().Equals("none", StringComparison.OrdinalIgnoreCase);
+            }
+            return false;
+        }
+
+        var start = text.IndexOf(PemHeader, StringComparison.Ordinal);
+        var end = text.IndexOf(PemFooter, StringComparison.Ordinal);
+        if (start < 0 || end < start) return false;
+        try
+        {
+            var data = Convert.FromBase64String(text[(start + PemHeader.Length)..end].Replace("\n", "").Trim());
+            var magic = "openssh-key-v1\0"u8;
+            if (data.Length < magic.Length || !data.AsSpan(0, magic.Length).SequenceEqual(magic)) return false;
+            var cipher = Encoding.ASCII.GetString(new SshAgent.Reader(data[magic.Length..]).Bytes());
+            return cipher != "none";
+        }
+        catch (Exception ex) when (ex is FormatException or InvalidDataException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Schlüsseldatei lesen (höchstens 64 KB, Text).</summary>
+    /// <exception cref="SshKeyException">Datei fehlt, ist zu groß oder kein privater Schlüssel.</exception>
+    public static string ReadKeyFile(string path)
+    {
+        try
+        {
+            var full = Environment.ExpandEnvironmentVariables(path.Trim());
+            if (full.StartsWith('~')) full = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), full[1..].TrimStart('/', '\\'));
+            var info = new FileInfo(full);
+            if (!info.Exists) throw new SshKeyException($"Die Schlüsseldatei „{path}“ wurde nicht gefunden.");
+            if (info.Length > 64 * 1024) throw new SshKeyException("Die Schlüsseldatei ist zu groß für einen SSH-Schlüssel.");
+            var text = File.ReadAllText(full);
+            if (!text.Contains("PRIVATE KEY", StringComparison.Ordinal) && !text.StartsWith("PuTTY-User-Key-File", StringComparison.Ordinal))
+                throw new SshKeyException($"„{Path.GetFileName(full)}“ ist kein privater SSH-Schlüssel.");
+            return text;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            throw new SshKeyException($"Die Schlüsseldatei kann nicht gelesen werden: {ex.Message}");
+        }
+    }
+
     /// <summary>SSH.NET-Schlüsselquelle aus dem gespeicherten Text.</summary>
     public static PrivateKeyFile Load(string privateKey, string? passphrase)
     {

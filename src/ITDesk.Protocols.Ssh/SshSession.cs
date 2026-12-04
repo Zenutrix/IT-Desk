@@ -5,8 +5,12 @@ using Renci.SshNet.Common;
 
 namespace ITDesk.Protocols.Ssh;
 
-/// <summary>Privater Schlüssel aus der Bibliothek (Text + Passphrase).</summary>
-public sealed record SshKeyMaterial(string PrivateKey, string? Passphrase);
+/// <summary>Privater Schlüssel aus der Bibliothek oder einer Datei (Text + Passphrase).</summary>
+public sealed record SshKeyMaterial(string PrivateKey, string? Passphrase)
+{
+    /// <summary>Bezeichnung für Hinweise, z. B. „Schlüsseldatei id_ed25519“.</summary>
+    public string? Label { get; init; }
+}
 
 public sealed record SshConnectOptions(string Host, int Port, string Username, string? Password)
 {
@@ -16,7 +20,7 @@ public sealed record SshConnectOptions(string Host, int Port, string Username, s
     /// <summary>Schlüssel aus dem laufenden SSH-Agent anbieten.</summary>
     public bool UseAgent { get; init; }
 
-    /// <summary>Verbindung über diesen Jump-Host (ProxyJump) aufbauen.</summary>
+    /// <summary>Verbindung über diesen Jump-Host (ProxyJump) aufbauen; dessen <see cref="Jump"/> ist der Hop davor.</summary>
     public SshConnectOptions? Jump { get; init; }
 
     public IReadOnlyList<PortForward> Forwards { get; init; } = [];
@@ -30,6 +34,9 @@ public enum SshErrorKind { Authentication, HostKeyRejected, Network, Canceled, O
 public sealed class SshConnectException(SshErrorKind kind, string message, Exception? inner = null) : Exception(message, inner)
 {
     public SshErrorKind Kind { get; } = kind;
+
+    /// <summary>Der Fehler trat an diesem Jump-Host auf (null = am Ziel).</summary>
+    public string? JumpHost { get; init; }
 }
 
 /// <summary>
@@ -38,9 +45,10 @@ public sealed class SshConnectException(SshErrorKind kind, string message, Excep
 /// </summary>
 public abstract class SshConnectionBase : IDisposable
 {
-    private SshClient? _jumpClient;
-    private ForwardedPortLocal? _jumpTunnel;
+    private readonly List<SshClient> _jumpClients = [];
+    private readonly List<ForwardedPortLocal> _jumpTunnels = [];
     private string _stage = "";
+    private string? _failedHop;
     private bool _hostKeyRejected;
     private bool _promptCanceled;
 
@@ -58,7 +66,20 @@ public abstract class SshConnectionBase : IDisposable
 
     protected void RaiseInfo(string text, bool warning) => Info?.Invoke(text, warning);
 
-    /// <summary>Client (ggf. über Jump-Host) aufbauen und verbinden; <paramref name="afterConnect"/> läuft noch im Hintergrund-Thread.</summary>
+    /// <summary>Jump-Hosts in Verbindungsreihenfolge (der erste wird direkt verbunden).</summary>
+    public static IReadOnlyList<SshConnectOptions> JumpChainOf(SshConnectOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        var chain = new List<SshConnectOptions>();
+        for (var j = options.Jump; j is not null; j = j.Jump)
+        {
+            if (chain.Count >= JumpChain.MaxHops) throw new SshConnectException(SshErrorKind.Other, $"Zu viele Jump-Hosts (höchstens {JumpChain.MaxHops}).");
+            chain.Insert(0, j);
+        }
+        return chain;
+    }
+
+    /// <summary>Client (ggf. über eine Kette von Jump-Hosts) aufbauen und verbinden; <paramref name="afterConnect"/> läuft noch im Hintergrund-Thread.</summary>
     protected async Task<T> ConnectClientAsync<T>(SshConnectOptions options, Func<ConnectionInfo, T> create, Action<T>? afterConnect, CancellationToken ct)
         where T : BaseClient
     {
@@ -68,30 +89,36 @@ public abstract class SshConnectionBase : IDisposable
 
         try
         {
-            // Über Jump-Host: erst den Jump-Host verbinden, dann einen lokalen Tunnel zum Ziel öffnen.
-            string connectHost = host;
-            int connectPort = options.Port;
-            if (options.Jump is { } jump)
+            // Über Jump-Hosts: jeden Hop über einen lokalen Tunnel des vorherigen verbinden (wie ProxyJump).
+            var connectHost = host;
+            var connectPort = options.Port;
+            var chain = JumpChainOf(options);
+            for (var i = 0; i < chain.Count; i++)
             {
-                var jumpHost = Unbracket(jump.Host);
-                _stage = $"Jump-Host {jumpHost}: ";
-                var jc = new SshClient(BuildConnectionInfo(jumpHost, jump.Port, jump));
+                var hop = chain[i];
+                var hopHost = Unbracket(hop.Host);
+                if (i == 0) (connectHost, connectPort) = (hopHost, hop.Port);
+                _stage = $"Jump-Host {hopHost}: ";
+                _failedHop = hopHost;
+                var jc = new SshClient(BuildConnectionInfo(connectHost, connectPort, hop, hopHost));
                 jc.KeepAliveInterval = TimeSpan.FromSeconds(30);
-                jc.HostKeyReceived += (_, e) => OnHostKey(jumpHost, jump.Port, e);
-                _jumpClient = jc;
+                jc.HostKeyReceived += (_, e) => OnHostKey(hopHost, hop.Port, e);
+                _jumpClients.Add(jc);
                 using (ct.Register(jc.Dispose)) await Task.Run(jc.Connect, ct).ConfigureAwait(false);
 
-                var tunnel = new ForwardedPortLocal("127.0.0.1", 0, host, (uint)options.Port);
+                var next = i + 1 < chain.Count ? chain[i + 1] : options;
+                var tunnel = new ForwardedPortLocal("127.0.0.1", 0, Unbracket(next.Host), (uint)next.Port);
                 jc.AddForwardedPort(tunnel);
                 tunnel.Start();
-                _jumpTunnel = tunnel;
+                _jumpTunnels.Add(tunnel);
                 connectHost = "127.0.0.1";
                 connectPort = (int)tunnel.BoundPort;
-                Info?.Invoke($"Über Jump-Host {jumpHost} verbunden.", false);
+                Info?.Invoke($"Über Jump-Host {hopHost} verbunden.", false);
             }
 
             _stage = "";
-            client = create(BuildConnectionInfo(connectHost, connectPort, options));
+            _failedHop = null;
+            client = create(BuildConnectionInfo(connectHost, connectPort, options, host));
             client.KeepAliveInterval = TimeSpan.FromSeconds(30);
             // Host-Schlüssel immer gegen das eigentliche Ziel prüfen (nicht gegen den lokalen Tunnel).
             client.HostKeyReceived += (_, e) => OnHostKey(host, options.Port, e);
@@ -117,17 +144,28 @@ public abstract class SshConnectionBase : IDisposable
 
     protected void DisposeJump()
     {
-        try { _jumpTunnel?.Stop(); } catch (Exception) { /* beim Schließen egal */ }
-        _jumpTunnel?.Dispose();
-        try { _jumpClient?.Disconnect(); } catch (Exception) { /* beim Schließen egal */ }
-        _jumpClient?.Dispose();
-        _jumpTunnel = null;
-        _jumpClient = null;
+        // Von innen nach außen abbauen.
+        for (var i = _jumpClients.Count - 1; i >= 0; i--)
+        {
+            if (i < _jumpTunnels.Count)
+            {
+                try { _jumpTunnels[i].Stop(); } catch (Exception) { /* beim Schließen egal */ }
+                _jumpTunnels[i].Dispose();
+            }
+            try { _jumpClients[i].Disconnect(); } catch (Exception) { /* beim Schließen egal */ }
+            _jumpClients[i].Dispose();
+        }
+        _jumpTunnels.Clear();
+        _jumpClients.Clear();
     }
 
     protected static string Unbracket(string host) => host.Trim().TrimStart('[').TrimEnd(']');
 
-    private ConnectionInfo BuildConnectionInfo(string host, int port, SshConnectOptions o)
+    /// <param name="host">Adresse für die TCP-Verbindung (bei Jump-Hosts der lokale Tunnel).</param>
+    /// <param name="port">Port für die TCP-Verbindung.</param>
+    /// <param name="o">Anmeldedaten des Hops bzw. Ziels.</param>
+    /// <param name="displayHost">Eigentliches Ziel – für Rückfragen und Hinweise.</param>
+    private ConnectionInfo BuildConnectionInfo(string host, int port, SshConnectOptions o, string displayHost)
     {
         var methods = new List<AuthenticationMethod>();
 
@@ -135,7 +173,7 @@ public abstract class SshConnectionBase : IDisposable
         foreach (var k in o.Keys)
         {
             try { keySources.Add(SshKeyTools.Load(k.PrivateKey, k.Passphrase)); }
-            catch (Exception ex) { Info?.Invoke($"Schlüssel aus der Bibliothek nicht lesbar: {ex.Message}", true); }
+            catch (Exception ex) { Info?.Invoke($"{k.Label ?? "Schlüssel aus der Bibliothek"} nicht lesbar: {ex.Message}", true); }
         }
         if (o.UseAgent)
         {
@@ -160,7 +198,7 @@ public abstract class SshConnectionBase : IDisposable
                     passwordUsed = true;
                     continue;
                 }
-                var answer = Prompt?.Invoke(new SshPrompt(host, e.Instruction ?? "", p.Request ?? "", p.IsEchoed)).GetAwaiter().GetResult();
+                var answer = Prompt?.Invoke(new SshPrompt(displayHost, e.Instruction ?? "", p.Request ?? "", p.IsEchoed)).GetAwaiter().GetResult();
                 if (answer is null) _promptCanceled = true;
                 p.Response = answer ?? "";
             }
@@ -209,7 +247,7 @@ public abstract class SshConnectionBase : IDisposable
     private Exception Translate(Exception ex, CancellationToken ct)
     {
         var result = TranslateCore(ex, ct);
-        return _stage.Length == 0 ? result : new SshConnectException(result.Kind, _stage + result.Message, ex);
+        return _stage.Length == 0 ? result : new SshConnectException(result.Kind, _stage + result.Message, ex) { JumpHost = _failedHop };
     }
 
     private SshConnectException TranslateCore(Exception ex, CancellationToken ct)
@@ -309,6 +347,7 @@ public sealed class SshSession : SshConnectionBase
     public override void Dispose()
     {
         Interlocked.Exchange(ref _closed, 1);
+        StopAllForwards();
         try { _stream?.Dispose(); } catch (Exception) { /* beim Schließen egal */ }
         try { _client?.Disconnect(); } catch (Exception) { /* beim Schließen egal */ }
         _client?.Dispose();
@@ -317,29 +356,100 @@ public sealed class SshSession : SshConnectionBase
         DisposeJump();
     }
 
+    private readonly Lock _forwardLock = new();
+    private readonly List<ForwardStatus> _forwards = [];
+
+    /// <summary>Port-Weiterleitungen dieser Sitzung mit ihrem Zustand (Kopie).</summary>
+    public IReadOnlyList<ForwardStatus> Forwards
+    {
+        get { lock (_forwardLock) return [.. _forwards]; }
+    }
+
+    /// <summary>Zustand einer Weiterleitung hat sich geändert (Hintergrund-Thread).</summary>
+    public event Action? ForwardsChanged;
+
     /// <summary>Port-Weiterleitungen starten; Fehler einzelner Weiterleitungen beenden die Sitzung nicht.</summary>
     private void StartForwards(SshClient client, IReadOnlyList<PortForward> forwards)
     {
-        foreach (var f in forwards)
+        foreach (var f in forwards) StartForward(client, f);
+    }
+
+    /// <summary>Weitere Weiterleitung während der Sitzung starten (gilt nur bis zum Trennen).</summary>
+    public ForwardStatus AddForward(PortForward forward)
+    {
+        ArgumentNullException.ThrowIfNull(forward);
+        if (PortForwardSpec.Validate(forward) is { } err) throw new ArgumentException(err);
+        var client = _client ?? throw new InvalidOperationException("Die Sitzung ist nicht verbunden.");
+        return StartForward(client, forward);
+    }
+
+    /// <summary>Weiterleitung beenden und aus der Liste nehmen.</summary>
+    public void RemoveForward(ForwardStatus status)
+    {
+        ArgumentNullException.ThrowIfNull(status);
+        lock (_forwardLock) _forwards.Remove(status);
+        StopPort(status);
+        status.State = ForwardState.Stopped;
+        ForwardsChanged?.Invoke();
+    }
+
+    private ForwardStatus StartForward(SshClient client, PortForward f)
+    {
+        var status = new ForwardStatus(f);
+        lock (_forwardLock) _forwards.Add(status);
+        try
         {
-            try
+            ForwardedPort port = f.Kind switch
             {
-                ForwardedPort port = f.Kind switch
-                {
-                    PortForwardKind.Dynamic => new ForwardedPortDynamic(f.BindAddress, (uint)f.ListenPort),
-                    PortForwardKind.Remote => new ForwardedPortRemote(f.BindAddress, (uint)f.ListenPort, f.TargetHost!, (uint)f.TargetPort!.Value),
-                    _ => new ForwardedPortLocal(f.BindAddress, (uint)f.ListenPort, f.TargetHost!, (uint)f.TargetPort!.Value),
-                };
-                port.Exception += (_, e) => RaiseInfo($"Weiterleitung {f}: {e.Exception.Message}", true);
-                client.AddForwardedPort(port);
-                port.Start();
-                RaiseInfo($"Weiterleitung aktiv: {f}", false);
-            }
-            catch (Exception ex)
+                PortForwardKind.Dynamic => new ForwardedPortDynamic(f.BindAddress, (uint)f.ListenPort),
+                PortForwardKind.Remote => new ForwardedPortRemote(f.BindAddress, (uint)f.ListenPort, f.TargetHost!, (uint)f.TargetPort!.Value),
+                _ => new ForwardedPortLocal(f.BindAddress, (uint)f.ListenPort, f.TargetHost!, (uint)f.TargetPort!.Value),
+            };
+            status.Port = port;
+            port.Exception += (_, e) =>
             {
-                RaiseInfo($"Weiterleitung {f} fehlgeschlagen: {ex.Message}", true);
-            }
+                status.LastError = e.Exception.Message;
+                RaiseInfo($"Weiterleitung {f}: {e.Exception.Message}", true);
+                ForwardsChanged?.Invoke();
+            };
+            port.RequestReceived += (_, _) =>
+            {
+                Interlocked.Increment(ref status.ConnectionCount);
+                ForwardsChanged?.Invoke();
+            };
+            client.AddForwardedPort(port);
+            port.Start();
+            status.State = ForwardState.Active;
+            RaiseInfo($"Weiterleitung aktiv: {f}", false);
         }
+        catch (Exception ex)
+        {
+            status.State = ForwardState.Failed;
+            status.LastError = ex.Message;
+            RaiseInfo($"Weiterleitung {f} fehlgeschlagen: {ex.Message}", true);
+        }
+        ForwardsChanged?.Invoke();
+        return status;
+    }
+
+    private static void StopPort(ForwardStatus status)
+    {
+        if (status.Port is not { } port) return;
+        try { if (port.IsStarted) port.Stop(); } catch (Exception) { /* beim Beenden egal */ }
+        port.Dispose();
+        status.Port = null;
+    }
+
+    private void StopAllForwards()
+    {
+        ForwardStatus[] all;
+        lock (_forwardLock) all = [.. _forwards];
+        foreach (var f in all)
+        {
+            StopPort(f);
+            if (f.State == ForwardState.Active) f.State = ForwardState.Stopped;
+        }
+        if (all.Length > 0) ForwardsChanged?.Invoke();
     }
 
     private void ReadLoop()
@@ -365,6 +475,27 @@ public sealed class SshSession : SshConnectionBase
     private void OnClosed(string? error)
     {
         if (Interlocked.Exchange(ref _closed, 1) != 0) return;
+        StopAllForwards();
         Closed?.Invoke(error);
     }
+}
+
+public enum ForwardState { Starting, Active, Failed, Stopped }
+
+/// <summary>Zustand einer Port-Weiterleitung für die Anzeige im Tab.</summary>
+public sealed class ForwardStatus(PortForward forward)
+{
+    public PortForward Forward { get; } = forward;
+    public ForwardState State { get; internal set; } = ForwardState.Starting;
+
+    /// <summary>Letzter Fehler (Start oder einzelne Verbindung).</summary>
+    public string? LastError { get; internal set; }
+
+    /// <summary>Anzahl weitergeleiteter Verbindungen seit dem Start.</summary>
+    public int Connections => Volatile.Read(ref ConnectionCount);
+
+    internal int ConnectionCount;
+    internal ForwardedPort? Port { get; set; }
+
+    public override string ToString() => Forward.ToString();
 }

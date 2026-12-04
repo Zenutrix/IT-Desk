@@ -12,6 +12,8 @@ internal sealed class FolderPayload
     public string? UpdatedBy { get; set; }
     public string? Icon { get; set; }
     public string? Color { get; set; }
+    public HighlightMode HighlightMode { get; set; }
+    public Guid? HighlightSetId { get; set; }
 }
 
 /// <summary>Verschlüsselter Inhalt eines Eintrags. Das Passwort liegt separat in der Spalte <c>secret</c>.</summary>
@@ -52,6 +54,8 @@ internal sealed class EntryPayload
     public List<PortForward>? PortForwards { get; set; }
     public HighlightMode HighlightMode { get; set; }
     public Guid? HighlightSetId { get; set; }
+    public SshExtras? SshExtras { get; set; }
+    public TerminalProfile? TerminalOverride { get; set; }
 }
 
 /// <summary>Öffentlicher Teil eines SSH-Schlüssels (verschlüsselt in <c>objects.data</c>).</summary>

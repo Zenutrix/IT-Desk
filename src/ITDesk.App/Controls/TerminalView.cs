@@ -40,7 +40,26 @@ public sealed class TerminalView : Control
     public static readonly StyledProperty<bool> CopyOnSelectProperty =
         AvaloniaProperty.Register<TerminalView, bool>(nameof(CopyOnSelect));
 
+    /// <summary>Cursorform aus den Einstellungen (Programme können sie per DECSCUSR ändern).</summary>
+    public static readonly StyledProperty<CursorShape> CursorStyleProperty =
+        AvaloniaProperty.Register<TerminalView, CursorShape>(nameof(CursorStyle));
+
+    /// <summary>Cursor blinkt, solange das Terminal den Fokus hat.</summary>
+    public static readonly StyledProperty<bool> CursorBlinkProperty =
+        AvaloniaProperty.Register<TerminalView, bool>(nameof(CursorBlink));
+
+    /// <summary>Reaktion auf das Glockenzeichen (BEL).</summary>
+    public static readonly StyledProperty<TerminalBellMode> BellModeProperty =
+        AvaloniaProperty.Register<TerminalView, TerminalBellMode>(nameof(BellMode), TerminalBellMode.Visual);
+
     private const double Pad = 6;
+    private static readonly TimeSpan BlinkInterval = TimeSpan.FromMilliseconds(530);
+    private static readonly TimeSpan FlashDuration = TimeSpan.FromMilliseconds(140);
+    private readonly DispatcherTimer _blinkTimer = new() { Interval = BlinkInterval };
+    private bool _cursorOn = true;
+    private TerminalEmulator? _bellSource;
+    private long _flashUntil;
+    private long _lastBell;
     private const string WordDelimiters = " \t()[]{}<>'\"|,;`";
 
     private TerminalPalette _palette = TerminalPalette.Default;
@@ -70,6 +89,11 @@ public sealed class TerminalView : Control
     public TerminalView()
     {
         Focusable = true;
+        _blinkTimer.Tick += (_, _) =>
+        {
+            _cursorOn = !_cursorOn;
+            InvalidateVisual();
+        };
         ClipToBounds = true;
         Cursor = new Cursor(StandardCursorType.Ibeam);
 
@@ -133,6 +157,24 @@ public sealed class TerminalView : Control
         set => SetValue(CopyOnSelectProperty, value);
     }
 
+    public CursorShape CursorStyle
+    {
+        get => GetValue(CursorStyleProperty);
+        set => SetValue(CursorStyleProperty, value);
+    }
+
+    public bool CursorBlink
+    {
+        get => GetValue(CursorBlinkProperty);
+        set => SetValue(CursorBlinkProperty, value);
+    }
+
+    public TerminalBellMode BellMode
+    {
+        get => GetValue(BellModeProperty);
+        set => SetValue(BellModeProperty, value);
+    }
+
     private TerminalEmulator? Term => _connection?.Terminal;
     private bool HasSelection => _selStart is { } a && _selEnd is { } b && a != b;
 
@@ -146,6 +188,8 @@ public sealed class TerminalView : Control
             if (_connection is not null) _connection.Updated -= OnUpdated;
             _connection = change.GetNewValue<ITerminalConnection?>();
             if (_connection is not null) _connection.Updated += OnUpdated;
+            AttachBell(_connection?.Terminal);
+            ApplyCursorStyle();
             _viewTopId = null;
             _selStart = _selEnd = null;
             UpdateTerminalSize();
@@ -165,6 +209,14 @@ public sealed class TerminalView : Control
             _palette = change.GetNewValue<TerminalPalette>() ?? TerminalPalette.Default;
             _brushes.Clear();
             InvalidateVisual();
+        }
+        else if (change.Property == CursorStyleProperty)
+        {
+            ApplyCursorStyle();
+        }
+        else if (change.Property == CursorBlinkProperty)
+        {
+            UpdateBlink();
         }
         else if (change.Property == HighlighterProperty)
         {
@@ -186,6 +238,51 @@ public sealed class TerminalView : Control
         base.OnDetachedFromVisualTree(e);
         if (_connection is not null) _connection.Updated -= OnUpdated;
         _connection = null;
+        AttachBell(null);
+        _blinkTimer.Stop();
+    }
+
+    // ───────────────────────────── Cursor und Glocke ─────────────────────────────
+
+    private void ApplyCursorStyle()
+    {
+        if (Term is not { } term) return;
+        lock (term.SyncRoot) term.DefaultCursorShape = CursorStyle;
+        InvalidateVisual();
+    }
+
+    private void UpdateBlink()
+    {
+        _cursorOn = true;
+        _blinkTimer.Stop();
+        if (CursorBlink && IsFocused) _blinkTimer.Start();
+        InvalidateVisual();
+    }
+
+    private void AttachBell(TerminalEmulator? term)
+    {
+        if (_bellSource is not null) _bellSource.Bell -= OnBell;
+        _bellSource = term;
+        if (term is not null) term.Bell += OnBell;
+    }
+
+    /// <summary>BEL kommt auf dem Empfangs-Thread (innerhalb der Terminal-Sperre) – nur weiterreichen.</summary>
+    private void OnBell()
+    {
+        var now = Environment.TickCount64;
+        if (now - Interlocked.Read(ref _lastBell) < 250) return;
+        Interlocked.Exchange(ref _lastBell, now);
+        Dispatcher.UIThread.Post(() =>
+        {
+            var mode = BellMode;
+            if (mode is TerminalBellMode.Sound or TerminalBellMode.Both) SystemBell.Ring();
+            if (mode is TerminalBellMode.Visual or TerminalBellMode.Both)
+            {
+                _flashUntil = Environment.TickCount64 + (long)FlashDuration.TotalMilliseconds;
+                InvalidateVisual();
+                DispatcherTimer.RunOnce(InvalidateVisual, FlashDuration + TimeSpan.FromMilliseconds(20));
+            }
+        });
     }
 
     private void OnUpdated()
@@ -351,6 +448,9 @@ public sealed class TerminalView : Control
 
             DrawCursor(context, term, top);
         }
+
+        if (Environment.TickCount64 < _flashUntil)
+            context.FillRectangle(Brush(0x38000000 | _palette.Foreground), bounds);
     }
 
     private void DrawCursor(DrawingContext context, TerminalEmulator term, int top)
@@ -370,6 +470,7 @@ public sealed class TerminalView : Control
             context.DrawRectangle(null, new Pen(brush, 1), rect.Deflate(0.5));
             return;
         }
+        if (CursorBlink && !_cursorOn) return;
 
         switch (term.CursorShape)
         {
@@ -753,14 +854,14 @@ public sealed class TerminalView : Control
     {
         base.OnGotFocus(e);
         if (Term is { FocusReporting: true }) _connection?.SendInput("\e[I");
-        InvalidateVisual();
+        UpdateBlink();
     }
 
     protected override void OnLostFocus(FocusChangedEventArgs e)
     {
         base.OnLostFocus(e);
         if (Term is { FocusReporting: true }) _connection?.SendInput("\e[O");
-        InvalidateVisual();
+        UpdateBlink();
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
@@ -768,6 +869,7 @@ public sealed class TerminalView : Control
         base.OnKeyDown(e);
         var term = Term;
         if (term is null || e.Handled) return;
+        if (CursorBlink) UpdateBlink();
 
         var ctrl = (e.KeyModifiers & KeyModifiers.Control) != 0;
         var shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;

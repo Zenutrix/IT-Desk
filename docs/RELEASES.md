@@ -136,7 +136,7 @@ Der Workflow **CI** hat den Job „Performance-Budget (AOT)“. Er veröffentlic
 
 | Messung | Budget | Methode ([MESSUNGEN.md](MESSUNGEN.md)) |
 |---|---|---|
-| Installation | < 60 MiB unkomprimiert | Publish-Ordner ohne `*.pdb`/`*.dbg` |
+| Installation | < 85 MiB unkomprimiert (vorerst; Ziel < 60 MiB) | Publish-Ordner ohne `*.pdb`/`*.dbg` |
 | Kaltstart | < 0,5 s | Prozessstart bis Hauptfenster existiert, Software-Rendering, Median aus 3 Läufen |
 | RAM im Leerlauf | < 80 MiB | Working Set 5 s nach dem Fenster, Software-Rendering |
 

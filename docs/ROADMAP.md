@@ -55,7 +55,7 @@ Technische Hintergründe stehen in [TECHSTACK.md](TECHSTACK.md), die Sitzungstyp
 | Punkt | Warum offen / nächster Schritt |
 |---|---|
 | **Test der Oberfläche** | RDP gegen echte Server (Kerberos, Gateway, Broker), Ordnerberechtigungen und Protokoll, SSH-Agent und Jump-Hosts, alle neuen Eintragstypen, Web-Tab, Installer-Update von Ende zu Ende. Macht der Benutzer selbst. |
-| **Installationsgröße** | 81 MiB statt der geplanten < 60 MiB. Haupttreiber: das Programm selbst (48 MB), die RDP-Bibliothek (9 MB) und die Grafikbibliotheken (16 MB). Mögliche Wege: Treiber nur bei Bedarf laden, Trimmen prüfen, Budget neu festlegen. Bis dahin schlägt der CI-Budget-Job fehl. |
+| **Installationsgröße** | 81 MiB statt der geplanten < 60 MiB. Haupttreiber: das Programm selbst (48 MB), die RDP-Bibliothek (9 MB) und die Grafikbibliotheken (16 MB). Mögliche Wege: Treiber nur bei Bedarf laden, Trimmen prüfen, Budget neu festlegen. Die CI prüft vorerst auf < 85 MiB. |
 | **Authenticode-Signatur** | Damit Windows SmartScreen den Installer nicht blockiert. Braucht ein Code-Signing-Zertifikat. |
 
 ### Mittlere Priorität

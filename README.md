@@ -67,6 +67,13 @@ dotnet run --project tools/DemoData
   - „Einmalcode kopieren“ in Befehlsleiste und Kontextmenü.
   - SSH-Rückfragen nach dem Code werden automatisch beantwortet.
 - **VNC, TeamViewer, AnyDesk** als Sitzungstypen. Sie starten die installierten Clients, Passwörter nie über die Kommandozeile.
+- **Weitere Eintragstypen** (Übersicht: [docs/SITZUNGSTYPEN.md](docs/SITZUNGSTYPEN.md)):
+  - Im Terminal-Tab: Telnet (eigener Client, Auto-Login mit Klartext-Warnung), serielle Konsole (Baudrate, Parität, Flusssteuerung pro Sitzung), Container (`docker`/`kubectl exec`), Azure Bastion und AWS SSM, iDRAC/iLO-SOL.
+  - Weboberflächen eingebettet im Tab (WebView2, Windows) mit Zugangsdaten-Vorbelegung – pro Sitzung auch im Standardbrowser; dazu VM-Konsolen (Proxmox, ESXi, Hyper-V) und iDRAC/iLO/IPMI.
+  - Dateibrowser auch für FTP/FTPS; SSH-Server ohne SFTP über die Shell (SCP-Rückfall).
+  - Zugangsdaten ohne Verbindung und Dokumente (Markdown) direkt in der Datei.
+  - Extern: PowerShell-Remoting, Mosh, Datenbank-Clients (SSMS, psql, DBeaver …), Windows-Freigaben, RustDesk, Splashtop, Chrome Remote Desktop, X2Go, NoMachine, Citrix.
+  - Pro Sitzung „vorher VPN verbinden“ (rasdial, WireGuard, OpenVPN).
 - **SSH für Fortgeschrittene**:
   - Schlüsselbibliothek in der Datenquelle für alle Benutzer (Extras → SSH-Schlüssel: importieren, einfügen, Ed25519 erzeugen, öffentlichen Schlüssel kopieren).
   - SSH-Agent (OpenSSH-Agent und Pageant), Jump-Host.

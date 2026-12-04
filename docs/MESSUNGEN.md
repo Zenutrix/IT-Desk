@@ -61,3 +61,19 @@ Echter Test gegen einen lokalen Wegwerf-Container (Alpine 3, OpenSSH, `127.0.0.1
 - `seq 1 20000` läuft flüssig durch; Scrollback, Markieren, Kopieren, Strg+C
 
 Speicher (GPU-Rendering) mit einer offenen Sitzung und vollem Scrollback (5 000 Zeilen): **192 MB Working Set / 147 MB privat** (ohne Sitzung 173 / 131 MB) → rund **16 MB je Sitzung**.
+
+## 2026-12-04 · Installationsgröße und Velopack-Pakete (Native AOT, win-x64)
+
+Gemessen mit `tools/perf-budget.ps1 -SkipLaunch` (Publish-Ordner ohne Debug-Symbole):
+
+| Stand | Größe | Anmerkung |
+|---|---|---|
+| vor Velopack (Commit 4cc9e67) | 95,5 MiB | enthält IronRDP dreifach: Hauptordner + `runtimes/win-x64` + `runtimes/win-arm64` (zusammen +17,3 MiB) |
+| mit Velopack | 96,2 MiB | Velopack kostet ~0,7 MiB |
+| mit Velopack, ohne doppelte IronRDP-Kopien | **78,8 MiB** | ITDesk.exe 48,8 · Skia 11,1 · IronRDP 9,2 · ANGLE 5,1 · SQLite 1,9 · HarfBuzz 1,7 · SqlClient-SNI 0,5 · libsodium 0,4 |
+
+**Budget < 60 MiB ist überschritten.** Größter Posten ist `ITDesk.exe` (48,8 MiB, bei der SSH-Messung noch 26,0 MiB). Der Zuwachs kommt vor allem von den Datenbanktreibern (Npgsql, SqlClient) und IronRDP. Mögliche Hebel, noch nicht ausprobiert: `OptimizationPreference=Size`, `StackTraceSupport=false`, `UseSystemResourceKeys=true`.
+
+Velopack-Pakete (komprimiert): Vollpaket 34,5 MiB, `Setup.exe` 41,7 MiB. Ein Delta zwischen zwei Builds mit gleichen Dateien ist 11 KB groß; echte Deltas hängen davon ab, wie stark sich `ITDesk.exe` ändert.
+
+Kaltstart und RAM misst der CI-Job auf dem Runner (Software-Rendering). Lokal nicht gemessen, weil die App dabei mit dem eigenen Benutzerprofil startet.

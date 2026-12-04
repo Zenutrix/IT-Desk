@@ -27,6 +27,16 @@ public sealed class ReleaseManifest
 
     public List<ReleaseAsset> Assets { get; set; } = [];
 
+    /// <summary>
+    /// Velopack-Pakete (Voll- und Delta-Paket) für installierte Versionen. Ältere Programmversionen kennen das Feld nicht und
+    /// ignorieren es; sie nutzen weiter <see cref="Assets"/> (z. B. den Setup-Installer).
+    /// </summary>
+    public List<VelopackPackage>? Velopack { get; set; }
+
+    /// <summary>Velopack-Pakete für die Plattform (z. B. „win-x64“).</summary>
+    public IReadOnlyList<VelopackPackage> VelopackFor(string platform) =>
+        Velopack?.Where(p => string.Equals(p.Platform, platform, StringComparison.OrdinalIgnoreCase)).ToList() ?? [];
+
     public static ReleaseManifest Parse(ReadOnlySpan<byte> json) =>
         JsonSerializer.Deserialize(json, ReleaseJsonContext.Default.ReleaseManifest)
         ?? throw new UpdateException("Das Release-Manifest ist leer.");
@@ -77,6 +87,34 @@ public sealed class ReleaseAsset
         using var fs = File.OpenRead(path);
         return Convert.ToHexStringLower(SHA256.HashData(fs));
     }
+}
+
+/// <summary>
+/// Velopack-Paket im signierten Manifest. Die App gibt Velopack nur diese Einträge als Quelle (eigene Update-Quelle),
+/// Größe und SHA-256 stammen also aus dem signierten Manifest. Velopack lädt nie selbst von einer Adresse.
+/// </summary>
+public sealed class VelopackPackage
+{
+    public const string TypeFull = "Full";
+    public const string TypeDelta = "Delta";
+
+    public string Platform { get; set; } = "";
+    public string PackageId { get; set; } = "";
+
+    /// <summary>Zielversion des Pakets (bei Delta: die Version, auf die aktualisiert wird).</summary>
+    public string Version { get; set; } = "";
+
+    /// <summary>„Full“ oder „Delta“.</summary>
+    public string Type { get; set; } = TypeFull;
+    public string FileName { get; set; } = "";
+    public string Url { get; set; } = "";
+    public long Size { get; set; }
+    public string Sha256 { get; set; } = "";
+
+    /// <summary>SHA-1 (von Velopack zusätzlich erwartet; nicht sicherheitsrelevant, maßgeblich ist SHA-256).</summary>
+    public string? Sha1 { get; set; }
+
+    public ReleaseAsset AsAsset() => new() { Platform = Platform, FileName = FileName, Url = Url, Size = Size, Sha256 = Sha256 };
 }
 
 public sealed class UpdateException(string message, Exception? inner = null) : Exception(message, inner);
@@ -178,9 +216,24 @@ public static class ReleaseValidator
 
         var asset = manifest.AssetFor(platform);
         if (asset is not null) CheckAsset(asset);
+        foreach (var p in manifest.VelopackFor(platform)) CheckVelopack(p, version);
 
         var critical = manifest.Critical is { } c && AppVersion.TryParse(c, out var cv) && installed < cv;
         return new Result(manifest, version, asset, critical);
+    }
+
+    /// <summary>Velopack-Paket prüfen: wie ein normales Paket, dazu Typ, Paket-ID und Version passend zum Manifest.</summary>
+    public static void CheckVelopack(VelopackPackage package, AppVersion manifestVersion)
+    {
+        CheckAsset(package.AsAsset());
+        if (package.Type is not (VelopackPackage.TypeFull or VelopackPackage.TypeDelta))
+            throw new UpdateException($"Unbekannter Velopack-Pakettyp „{package.Type}“.");
+        if (string.IsNullOrWhiteSpace(package.PackageId) || !package.PackageId.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_'))
+            throw new UpdateException("Velopack-Paket-ID ist ungültig.");
+        if (!AppVersion.TryParse(package.Version, out var v) || v != manifestVersion)
+            throw new UpdateException("Velopack-Paket gehört nicht zur Version des Manifests.");
+        if (package.Sha1 is { } sha1 && (sha1.Length != 40 || !sha1.All(Uri.IsHexDigit)))
+            throw new UpdateException("Velopack-Prüfsumme (SHA-1) ist ungültig.");
     }
 
     public static void CheckAsset(ReleaseAsset asset)

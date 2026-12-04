@@ -24,6 +24,7 @@
       <PrivateAssets Condition="'$(Configuration)' != 'Debug'">All</PrivateAssets>
     </PackageReference>
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageReference Include="Velopack" Version="1.2.161" />
   </ItemGroup>
 
   <ItemGroup>
@@ -39,4 +40,16 @@
     <ProjectReference Include="..\ITDesk.Protocols.Web\ITDesk.Protocols.Web.csproj" />
     <ProjectReference Include="..\ITDesk.Terminal\ITDesk.Terminal.csproj" />
   </ItemGroup>
+
+  <!--
+    IronRDP legt seine nativen Bibliotheken zusätzlich als Content unter runtimes/RID/native/ ab (alle Windows- bzw.
+    Linux-Varianten). Beim Veröffentlichen für eine Plattform liegt die passende Datei bereits im Hauptordner;
+    die Kopien kosten nur Platz (~17 MiB unter Windows).
+  -->
+  <Target Name="ITDeskDropDuplicateIronRdpNatives" AfterTargets="ComputeResolvedFilesToPublishList" Condition="'$(RuntimeIdentifier)' != ''">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+                             Condition="$([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').StartsWith('runtimes')) And ('%(Filename)' == 'DevolutionsIronRdp' Or '%(Filename)' == 'libDevolutionsIronRdp')" />
+    </ItemGroup>
+  </Target>
 </Project>

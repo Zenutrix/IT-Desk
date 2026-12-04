@@ -167,11 +167,12 @@ Erster Start: Assistent „Neue `.itdesk`-Datei anlegen“ oder „Mit PostgreSQ
 
 1. ~~.NET 10 SDK installieren~~ ✅ (10.0.404 + VS Build Tools für Native AOT)
 2. ~~Git-Repo, Solution-Struktur, Avalonia-App mit Branding, AOT-Prüfung aller Treiber~~ ✅. Ergebnisse siehe [MESSUNGEN.md](MESSUNGEN.md).
-   **Performance-Budget** (Native AOT): Kaltstart < 0,5 s ✅ (~0,1–0,3 s) · RAM im Leerlauf < 80 MB ✅ mit Software-Rendering (47 MB), ❌ mit GPU-Rendering (143 MB, davon ~95 MB GPU-Treiber) · Installation < 40 MB: aktuell 37,6 MB ohne Treiber, mit Treibern ~55–60 MB → Budget auf **< 60 MB unkomprimiert** angepasst. Budget-Messung als CI-Schritt einrichten.
+   **Performance-Budget** (Native AOT): Kaltstart < 0,5 s ✅ (~0,1–0,3 s) · RAM im Leerlauf < 80 MB ✅ mit Software-Rendering (47 MB), ❌ mit GPU-Rendering (143 MB, davon ~95 MB GPU-Treiber) · Installation < 40 MB: aktuell 37,6 MB ohne Treiber, mit Treibern ~55–60 MB → Budget auf **< 60 MB unkomprimiert** angepasst. ~~Budget-Messung als CI-Schritt einrichten.~~ ✅ Job „Performance-Budget (AOT)“ in `ci.yml` ([RELEASES.md](RELEASES.md#performance-budget-in-der-ci)). **Stand 2026-12-04: Größe überschritten** (78,8 MiB, siehe [MESSUNGEN.md](MESSUNGEN.md)) → der Job schlägt fehl, bis die Größe sinkt oder das Budget neu festgelegt wird.
 3. `ITDesk.Crypto` + `.itdesk`-Dateiformat inkl. Tests.
 4. ~~UI-Grundgerüst: Ordnerbaum, Tabs, Sitzungseditor~~ ✅
 5. ~~Eingebettetes SSH-Terminal in Tabs~~ ✅ – eigener Emulator (`ITDesk.Terminal`), Rendering per GlyphRun im festen Raster, Host-Key-Prüfung (TOFU, Warnung bei Änderung), Passwort/keyboard-interactive/Standardschlüssel aus `~/.ssh`.
    Offen: Schlüsseldateien pro Sitzung, SSH-Agent, Port-Forwarding, Jump-Hosts, SFTP, Terminal-Einstellungen (Schrift, Farbschema),
    **Syntax-Hervorhebung** im Terminal (optional, eigene Regeln mit Farbe/Fettdruck – z. B. für Switch-Ausgaben wie `up`/`down`, Fehler, IP-Adressen, Interfaces).
 6. ~~Navigation & Sitzungseditor überarbeiten~~ ✅ – wählbare Symbole und Farben für Ordner und Sitzungen (Standard immer zuerst), Online-/Offline-Anzeige der Datenquelle, neuer Editor mit Live-Vorschau.
-7. Update- und Datenbank-Versionierung nach [UPDATES.md](UPDATES.md).
+7. ~~Update- und Datenbank-Versionierung nach [UPDATES.md](UPDATES.md).~~ ✅ Signiertes Manifest, Velopack-Installer für Windows (pro Benutzer, Delta, Rückfall), `JsonExtensionData`, Versionssperre für Team-Datenbanken mit Update-Aufforderung.
+   Offen: Velopack für Linux/macOS, MSI, Authenticode-Signatur, Offline-Kopie nur lesend bei zu alter Version.

@@ -9,7 +9,9 @@ Tag v1.2.3 pushen ──► GitHub Actions (release.yml)
                        ├─ Tests
                        ├─ Native-AOT-Build: win-x64, linux-x64, osx-arm64
                        ├─ Pakete: ITDesk-1.2.3-<plattform>.zip / .tar.gz
-                       ├─ itdesk-manifest.json (Version, Größe, SHA-256 je Paket) – UNSIGNIERT
+                       ├─ Windows zusätzlich (Velopack): ITDesk-1.2.3-win-x64-Setup.exe,
+                       │  ITDesk-1.2.3-full.nupkg, ITDesk-1.2.3-delta.nupkg, releases.win.json
+                       ├─ itdesk-manifest.json (Version, Größe, SHA-256 je Paket, auch Velopack) – UNSIGNIERT
                        └─ Release als ENTWURF
 Release-Verantwortliche/r (lokal)
                        ├─ Manifest herunterladen, prüfen
@@ -96,17 +98,55 @@ Administratoren legen `%ProgramData%\IT-Desk\policy.json` an. Benutzer haben dor
 
 Eine defekte `policy.json` schaltet Updates sicherheitshalber ab.
 
+## Installer (Windows, Velopack)
+
+- `ITDesk-<version>-win-x64-Setup.exe` installiert **pro Benutzer** nach `%LOCALAPPDATA%\ITDesk`, ohne Adminrechte.
+- Verknüpfungen im Startmenü und auf dem Desktop, mit dem IT-Desk-Logo aus `ITDesk.exe`. Der Installer selbst trägt das Logo über `--icon`.
+- Deinstallieren über Windows-Einstellungen → Apps.
+- Gebaut wird im Workflow mit `vpk` (dotnet-Tool, Version fest im Workflow). Ablauf:
+  1. `vpk download github` holt das Vollpaket des letzten veröffentlichten Releases.
+  2. `vpk pack` erzeugt Setup, Vollpaket und das Delta von der Vorversion. Beim ersten Velopack-Release gibt es kein Delta.
+  3. `itdesk-release manifest` übernimmt Voll- und Delta-Paket aus `releases.win.json` in den Abschnitt `velopack` des Manifests. Die Prüfsummen berechnet es selbst und gleicht sie mit `vpk` ab.
+- **Signiert wird wie bisher nur das Manifest** (Schritt 4 oben). Damit sind auch die Velopack-Pakete abgedeckt. `releases.win.json` wird von der App nie gelesen.
+- Delta-Pakete funktionieren nur von der direkten Vorversion aus. Wer weiter zurückliegt, bekommt automatisch das Vollpaket.
+- Lokal ausprobieren (nur packen, nichts installieren):
+  ```powershell
+  dotnet tool install -g vpk --version 1.2.161
+  dotnet publish src/ITDesk.App -c Release -r win-x64 -o publish
+  vpk pack --packId ITDesk --packVersion 0.1.1 --packDir publish --mainExe ITDesk.exe --packTitle IT-Desk --packAuthors IT-Desk --icon src/ITDesk.App/Assets/itdesk.ico --channel win --noPortable -o vpk
+  ```
+- Authenticode-Signatur (optional, Zertifikat nötig): `vpk pack … --signParams "/fd sha256 /tr <timestamp-url> /td sha256 /f <zertifikat>"` bzw. `--azureTrustedSignFile`. Nicht eingerichtet.
+
 ## Installation beim Beenden
 
 | Paket | Verhalten |
 |---|---|
+| Velopack (installierte Version) | Delta- oder Vollpaket aus dem signierten Manifest, geprüft geladen; nach dem Schließen tauscht Velopack die Dateien aus. Rückfall bei wiederholtem Absturz, siehe [UPDATES.md](UPDATES.md) Abschnitt 1a |
 | `.msi` | `msiexec /i … /passive /norestart` nach dem Schließen |
 | `.exe` (Installer) | Installer wird gestartet |
 | `.zip`, `.tar.gz`, `.AppImage`, `.dmg` | Geprüftes Paket wird im Explorer/Finder gezeigt (portable Installation, manuelles Ersetzen) |
 
-Heruntergeladene Pakete liegen unter `%LOCALAPPDATA%\IT-Desk\updates\<version>\`. Veraltete Pakete räumt die App beim Start auf.
+Heruntergeladene Pakete liegen unter `%LOCALAPPDATA%\IT-Desk\updates\<version>\`. Veraltete Pakete räumt die App beim Start auf. Velopack-Pakete legt Velopack in seinem eigenen `packages`-Ordner der Installation ab.
 
-**Ausblick:** Mit eigenen Installern wird das Austauschen über **Velopack** erledigt (Delta-Updates, Rückfall auf die Vorversion, wenn die neue nicht startet). Das Manifest und die Signaturprüfung bleiben gleich. Velopack ist ein zusätzliches NuGet-Paket und wird erst nach Freigabe eingebunden.
+Ältere Versionen ohne Velopack (z. B. 0.1.x aus dem ZIP) bekommen über `assets` den Setup-Installer. Er wird beim Beenden gestartet und richtet die installierte Variante ein. Ab dann laufen Updates über Velopack.
+
+## Performance-Budget in der CI
+
+Der Workflow **CI** hat den Job „Performance-Budget (AOT)“. Er veröffentlicht die App als Native AOT (win-x64) und prüft mit [tools/perf-budget.ps1](../tools/perf-budget.ps1):
+
+| Messung | Budget | Methode ([MESSUNGEN.md](MESSUNGEN.md)) |
+|---|---|---|
+| Installation | < 60 MiB unkomprimiert | Publish-Ordner ohne `*.pdb`/`*.dbg` |
+| Kaltstart | < 0,5 s | Prozessstart bis Hauptfenster existiert, Software-Rendering, Median aus 3 Läufen |
+| RAM im Leerlauf | < 80 MiB | Working Set 5 s nach dem Fenster, Software-Rendering |
+
+Bei Überschreitung schlägt der Job fehl. Erscheint auf dem Runner kein Fenster, gelten Start und RAM als „nicht messbar“ (Warnung in der Job-Zusammenfassung), die Größe wird trotzdem geprüft. Die Werte stehen in der Zusammenfassung des Laufs.
+
+Lokal nur die Größe prüfen (startet die App nicht):
+
+```powershell
+powershell -File tools/perf-budget.ps1 -PublishDir publish -SkipLaunch
+```
 
 ## Datenformat und alte Programmversionen
 
@@ -114,7 +154,9 @@ Heruntergeladene Pakete liegen unter `%LOCALAPPDATA%\IT-Desk\updates\<version>\`
 - Beim Öffnen einer älteren Datei:
   - Migration erst **nach** erfolgreichem Entsperren.
   - Vorher wird automatisch eine Kopie `Datei.itdesk.v1.bak` angelegt.
-- Meta-Eintrag `min_app_version` (aktuell `0.1.0`, Konstante `ItDeskFile.MinAppVersion`): Programme unterhalb dieser Version öffnen die Datei nicht und melden „Bitte IT-Desk aktualisieren“. Anheben in der Contract-Phase, siehe [UPDATES.md](UPDATES.md).
+- Meta-Eintrag `min_app_version` (aktuell `0.1.0`, Konstante `ItDeskFile.MinAppVersion`): Programme unterhalb dieser Version öffnen die Datei nicht und bieten direkt die Update-Suche an. Anheben in der Contract-Phase, siehe [UPDATES.md](UPDATES.md).
+- Team-Datenbanken: dasselbe über `itdesk.schema_info` (`min_client_schema`, `min_app_version`), serverseitig erzwungen. Stand siehe [UPDATES.md](UPDATES.md) Abschnitt 2a.
+- Felder, die eine neuere Version in Datensätze schreibt, bleiben beim Speichern mit einer älteren Version erhalten (`JsonExtensionData`).
 
 ## Versionsnummer
 

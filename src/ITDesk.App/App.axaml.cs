@@ -28,6 +28,8 @@ public partial class App : Application
             desktop.Exit += (_, _) => vm.OnExit();
             var args = desktop.Args ?? [];
             window.Opened += async (_, _) => await vm.InitializeAsync(args);
+            // Update hat sich bewährt, wenn das Fenster eine Weile stabil läuft (sonst Rückfall nach mehreren Abstürzen).
+            window.Opened += (_, _) => _ = Task.Delay(TimeSpan.FromSeconds(30)).ContinueWith(_ => ITDesk.App.Services.VelopackUpdates.MarkHealthy(), TaskScheduler.Default);
         }
 
         base.OnFrameworkInitializationCompleted();

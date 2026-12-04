@@ -158,7 +158,7 @@ public partial class MainViewModel : ViewModelBase
             var progress = new Progress<double>(p => UpdateNotice = $"Lade Update {release.Version} … {p:0} %");
             var staged = await _updates.DownloadAsync(release, progress, CancellationToken.None);
             OnPropertyChanged(nameof(HasStagedUpdate));
-            InstallUpdateOnExit = staged.Kind is AssetKind.Msi or AssetKind.Installer;
+            InstallUpdateOnExit = staged.InstallsOnExit;
             UpdateNotice = InstallUpdateOnExit
                 ? $"Update {staged.Version} bereit – wird beim Beenden installiert"
                 : $"Update {staged.Version} heruntergeladen";
@@ -202,7 +202,7 @@ public partial class MainViewModel : ViewModelBase
         }
         if (_updates.Staged is { } staged)
         {
-            InstallUpdateOnExit = staged.Kind is AssetKind.Msi or AssetKind.Installer;
+            InstallUpdateOnExit = staged.InstallsOnExit;
             StatusText = $"{tooOld.Message} Update {staged.Version} ist bereits geladen – bitte IT-Desk neu starten.";
             return;
         }

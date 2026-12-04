@@ -158,7 +158,7 @@ Erster Start: Assistent „Neue `.itdesk`-Datei anlegen“ oder „Mit PostgreSQ
 | **0 – Fundament** | Solution-Struktur, Avalonia-Gerüst, CI, `.itdesk`-Datei, Vault/Crypto, Ordnerbaum + Sitzungs-CRUD |
 | **1 – MVP** | SSH (eingebettetes Terminal in Tabs ✅), Web (eingebettet), RDP extern (mstsc / FreeRDP) ✅, Suche ✅ |
 | **2 – Team** | PostgreSQL + SQL Server, Benutzer/Rollen/ACL, Offline-Cache, Sync, Audit-Log, Schema-Versionierung mit serverseitiger Sperre alter Clients ([UPDATES.md](UPDATES.md)) |
-| **3 – RDP eingebettet** | IronRDP in Tabs, RD-Gateway, Multi-Monitor, Laufwerk-/Zwischenablage-Umleitung |
+| **3 – RDP eingebettet** | IronRDP in Tabs ✅ (NLA/TLS, Zertifikatsprüfung, dynamische Größe, Text-Zwischenablage unter Windows ✅), RD-Gateway, Multi-Monitor, Laufwerk-Umleitung – offene Punkte in [SITZUNGSTYPEN.md](SITZUNGSTYPEN.md) |
 | **4 – Erweiterungen** | VNC, SFTP-Browser, Telnet, PowerShell/WinRM, Passwort-Generator, Plugin-API |
 
 ---

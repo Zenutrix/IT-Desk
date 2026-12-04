@@ -110,6 +110,8 @@
                             <TextBlock Classes="rowLabel" Text="Port" />
                             <TextBox Grid.Column="1" Text="{Binding PortText}" PlaceholderText="{Binding PortPlaceholder}" Width="160" HorizontalAlignment="Left" />
                         </Grid>
+                        <CheckBox Content="Extern starten (mstsc / FreeRDP) statt im Tab" IsChecked="{Binding RdpExternal}" IsVisible="{Binding IsRdp}" Margin="140,-6,0,0" />
+
                         <Grid ColumnDefinitions="140,*" IsVisible="{Binding IsWeb}">
                             <TextBlock Classes="rowLabel" Text="URL *" />
                             <TextBox Grid.Column="1" Text="{Binding Url}" PlaceholderText="https://…" />

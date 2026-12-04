@@ -44,6 +44,7 @@
         <DataTemplate DataType="vm:OverviewTabViewModel"><v:OverviewView DataContext="{Binding MainViewModel}" /></DataTemplate>
         <DataTemplate DataType="vm:SshTabViewModel"><v:SshTabView /></DataTemplate>
         <DataTemplate DataType="vm:SftpTabViewModel"><v:SftpTabView /></DataTemplate>
+        <DataTemplate DataType="vm:RdpTabViewModel"><v:RdpTabView /></DataTemplate>
         <DataTemplate DataType="vm:TerminalSettingsDialogViewModel"><v:TerminalSettingsDialogView /></DataTemplate>
         <DataTemplate DataType="vm:SshKeysDialogViewModel"><v:SshKeysDialogView /></DataTemplate>
         <DataTemplate DataType="vm:HighlightDialogViewModel"><v:HighlightDialogView /></DataTemplate>
@@ -521,7 +522,7 @@
                                 <TreeView.ContextMenu>
                                     <ContextMenu>
                                         <MenuItem Header="Sitzung öffnen" Command="{Binding ConnectCommand}" />
-                                        <MenuItem Header="In externem Terminal öffnen" Command="{Binding ConnectExternalCommand}" />
+                                        <MenuItem Header="Extern öffnen (Terminal / mstsc)" Command="{Binding ConnectExternalCommand}" />
                                         <MenuItem Header="Dateien (SFTP) öffnen" Command="{Binding OpenSftpCommand}" />
                                         <Separator />
                                         <MenuItem Header="Neuer Eintrag …" Command="{Binding NewItemCommand}" InputGesture="Ctrl+N" />

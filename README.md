@@ -40,6 +40,14 @@ dotnet run --project tools/DemoData
 
 **Neu in diesem Stand**
 
+- **RDP eingebettet in Tabs** (IronRDP):
+  - Doppelklick bzw. „Verbinden“ öffnet die Sitzung im Tab; der Desktop passt sich der Tabgröße an (Display Control).
+  - Anmeldung per NLA (CredSSP/NTLM) oder TLS; fehlende oder falsche Zugangsdaten werden abgefragt, auf Wunsch gespeichert.
+  - Serverzertifikat wird geprüft: ein nicht vertrauenswürdiges (z. B. selbstsigniertes) Zertifikat einmal bestätigen, danach gemerkt; Warnung bei Änderung.
+  - Tastatur über Scancodes (Layout des Servers, Umlaute, AltGr), Maus, Mausrad, Zeigerform vom Server.
+  - Text-Zwischenablage in beide Richtungen (Windows).
+  - Strg+Tab bleibt beim Tabwechsel; Strg+Alt+Ende oder der Knopf „Strg+Alt+Entf“ senden Strg+Alt+Entf.
+  - Extern über mstsc/FreeRDP weiterhin möglich: pro Sitzung („Extern starten“) oder über das Kontextmenü.
 - **Team-Server – PostgreSQL oder Microsoft SQL Server** mit lokaler Kopie für den Offline-Betrieb:
   - Unterstützt: PostgreSQL 14 bis 18 sowie SQL Server 2016 SP1 bis 2025 (auch Express), jeweils unter Windows, Linux oder in Docker.
   - Datei → Team-Server hinzufügen … / Team-Server einrichten …; der Assistent richtet eine leere Datenbank ein (Schema, Rollen, erster Administrator) oder erzeugt ein SQL-Skript für den DBA.
@@ -85,7 +93,7 @@ dotnet run --project tools/DemoData
 - Suche über Name, Host, URL, Benutzer, Beschreibung (Strg+K)
 - Übersicht mit Kopieren-Buttons; Passwort anzeigen/kopieren (Zwischenablage wird nach 30 s geleert)
 - **SSH eingebettet in Tabs**: eigenes xterm-kompatibles Terminal (256 Farben/Truecolor, UTF-8, vim/top/htop, Maus, Scrollback, Markieren & Kopieren), Host-Schlüssel-Prüfung mit Warnung bei Änderung, Anmeldung per Passwort, Rückfrage (z. B. Einmalcode) oder Schlüssel aus `~/.ssh`
-- RDP extern über mstsc bzw. FreeRDP mit hinterlegten Zugangsdaten, Web im Standardbrowser, SSH optional im System-Terminal
+- RDP extern über mstsc bzw. FreeRDP mit hinterlegten Zugangsdaten (jetzt optional, siehe oben), Web im Standardbrowser, SSH optional im System-Terminal
 - Mehrere Datenquellen (lokale Dateien, PostgreSQL- und SQL-Server) unter Datei → Datenquellen einrichten und oben in der Navigation umschalten; beim Start öffnet die zuletzt verwendete
 - Einrichtungsassistent beim ersten Start: Datenquelle wählen (Lokal, PostgreSQL, SQL Server), dann Datei anlegen/öffnen bzw. Datenbank einrichten oder verbinden – mit unterstützten Versionen und Link zur Anleitung
 - Passwort auf Wunsch auf dem Gerät merken (Windows: mit dem Windows-Konto verschlüsselt, DPAPI) – dann öffnet die Datenquelle ohne Eingabe; „Sperren“ fragt trotzdem
@@ -103,7 +111,9 @@ dotnet run --project tools/DemoData
 | Strg+Tab / Strg+Umschalt+Tab | Tab wechseln |
 | Enter (nach Verbindungsende) | Erneut verbinden |
 
-Bekannte Host-Schlüssel liegen in `%APPDATA%\IT-Desk\known_hosts.json` (macOS/Linux: `~/.config/IT-Desk/`).
+Im RDP-Tab gehen alle Tasten an den Server – außer Strg+Tab / Strg+Umschalt+Tab (Tab wechseln). Strg+Alt+Ende sendet Strg+Alt+Entf, Enter nach Verbindungsende verbindet erneut.
+
+Bekannte Host-Schlüssel und bestätigte RDP-Zertifikate liegen in `%APPDATA%\IT-Desk\known_hosts.json` (macOS/Linux: `~/.config/IT-Desk/`).
 
 ## Struktur
 

@@ -99,6 +99,25 @@ public sealed class ItDeskFileV2Tests : IDisposable
     }
 
     [Fact]
+    public async Task Rdp_external_option_roundtrip()
+    {
+        var external = new Entry { Name = "Terminalserver", Type = ConnectionType.Rdp, Host = "rds.example.test", RdpExternal = true };
+        var embedded = new Entry { Name = "Fileserver", Type = ConnectionType.Rdp, Host = "fs.example.test" };
+        var ssh = new Entry { Name = "Linux", Type = ConnectionType.Ssh, Host = "192.0.2.5", RdpExternal = true }; // gilt nur für RDP
+        await using (var file = await ItDeskFile.CreateAsync(_path, Pw))
+        {
+            foreach (var e in new[] { external, embedded, ssh }) await file.SaveEntryAsync(e, PasswordChange.Keep);
+        }
+        await using (var file = await ItDeskFile.OpenAsync(_path, Pw))
+        {
+            var entries = await file.GetEntriesAsync();
+            Assert.True(entries.Single(x => x.Name == "Terminalserver").RdpExternal);
+            Assert.False(entries.Single(x => x.Name == "Fileserver").RdpExternal);
+            Assert.False(entries.Single(x => x.Name == "Linux").RdpExternal);
+        }
+    }
+
+    [Fact]
     public async Task Ssh_keys_keep_secret_separate_and_secret_can_stay_unchanged()
     {
         var key = new SshKey { Name = "Netzwerk", KeyType = "ssh-ed25519", Fingerprint = "SHA256:abc", PublicKey = "ssh-ed25519 AAAA test" };

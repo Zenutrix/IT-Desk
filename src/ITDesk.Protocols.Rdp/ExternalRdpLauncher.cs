@@ -5,7 +5,7 @@ namespace ITDesk.Protocols.Rdp;
 /// <summary>
 /// Startet RDP extern: Windows über mstsc (Zugangsdaten kurzzeitig im Windows-Anmeldeinformationsspeicher),
 /// macOS/Linux über FreeRDP (Passwort per stdin, nicht in der Befehlszeile).
-/// Eingebettetes RDP (IronRDP) folgt in einer späteren Phase.
+/// Eingebettetes RDP (IronRDP) siehe <see cref="RdpSession"/>; der externe Start bleibt pro Sitzung bzw. im Kontextmenü wählbar.
 /// </summary>
 public sealed class ExternalRdpLauncher : IConnectionLauncher
 {

@@ -1178,11 +1178,20 @@ public partial class MainViewModel : ViewModelBase
 
     private bool IsSshEntry() => SelectedNode is EntryNodeViewModel { Entry.Type: ConnectionType.Ssh };
 
-    /// <summary>SSH im System-Terminal statt im eingebetteten Tab öffnen.</summary>
-    [RelayCommand(CanExecute = nameof(IsSshEntry))]
+    private bool IsEmbeddableEntry() => SelectedNode is EntryNodeViewModel { Entry.Type: ConnectionType.Ssh or ConnectionType.Rdp };
+
+    /// <summary>SSH im System-Terminal bzw. RDP mit mstsc/FreeRDP statt im eingebetteten Tab öffnen.</summary>
+    [RelayCommand(CanExecute = nameof(IsEmbeddableEntry))]
     private async Task ConnectExternal()
     {
         if (SelectedEntry is { } node) await LaunchAsync(node.Entry, external: true);
+    }
+
+    /// <summary>Sitzung (z. B. aus einem eingebetteten Tab heraus) extern starten.</summary>
+    public async Task ConnectExternalAsync(Guid? entryId)
+    {
+        if (entryId is { } id && _entries.TryGetValue(id, out var entry)) await LaunchAsync(entry, external: true);
+        else StatusText = "Die Sitzung existiert nicht mehr.";
     }
 
     private async Task LaunchAsync(Entry entry, bool external = false)
@@ -1193,6 +1202,11 @@ public partial class MainViewModel : ViewModelBase
             if (entry.Type == ConnectionType.Ssh && !external)
             {
                 await OpenSshTabAsync(entry, password);
+                return;
+            }
+            if (entry.Type == ConnectionType.Rdp && !external && !entry.RdpExternal)
+            {
+                OpenRdpTab(entry, password);
                 return;
             }
             var result = await _launchers[entry.Type].LaunchAsync(entry, password);
@@ -1218,6 +1232,18 @@ public partial class MainViewModel : ViewModelBase
         Tabs.Add(tab);
         SelectedTab = tab;
         StatusText = $"SSH-Sitzung „{entry.Name}“ geöffnet.";
+        _ = tab.StartAsync();
+    }
+
+    private void OpenRdpTab(Entry entry, string? password)
+    {
+        if (!LaunchGuard.IsSafeHost(entry.Host)) { StatusText = "Ungültiger oder fehlender Host."; return; }
+        if (!LaunchGuard.IsValidPort(entry.Port)) { StatusText = "Ungültiger Port."; return; }
+        var entryId = _entries.ContainsKey(entry.Id) ? entry.Id : (Guid?)null;
+        var tab = new RdpTabViewModel(this, entryId, entry.Name, entry.Host!, entry.Port ?? 3389, entry.Username, entry.Domain, password);
+        Tabs.Add(tab);
+        SelectedTab = tab;
+        StatusText = $"RDP-Sitzung „{entry.Name}“ geöffnet.";
         _ = tab.StartAsync();
     }
 
@@ -1344,7 +1370,8 @@ public partial class MainViewModel : ViewModelBase
 
     private async Task<bool> ConfirmCloseSessionsAsync(string action)
     {
-        var active = SessionTabs.Count(t => t.State is SessionState.Connected or SessionState.Connecting);
+        var active = SessionTabs.Count(t => t.State is SessionState.Connected or SessionState.Connecting)
+            + Tabs.OfType<RdpTabViewModel>().Count(t => t.State is SessionState.Connected or SessionState.Connecting);
         if (active == 0) return true;
         var text = active == 1 ? "Eine Sitzung ist noch verbunden und wird getrennt." : $"{active} Sitzungen sind noch verbunden und werden getrennt.";
         return await ShowDialogAsync(new ConfirmDialogViewModel(action, text, $"{action} und trennen", danger: true, Controls.Icons.Ssh));

@@ -198,6 +198,7 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
         SelectedJumpHost = JumpHostOptions.FirstOrDefault(o => o.Id == entry.JumpHostId) ?? JumpHostOptions[0];
         SelectedHighlight = HighlightOptions.FirstOrDefault(o => o.Mode == entry.HighlightMode && o.Id == entry.HighlightSetId) ?? HighlightOptions[0];
         UseAgent = entry.UseAgent;
+        RdpExternal = entry.RdpExternal;
         foreach (var pf in entry.PortForwards) PortForwards.Add(PortForwardRow.From(pf));
         HadOtp = entry.HasOtp;
         _otpTimer.Tick += (_, _) => OnPropertyChanged(nameof(OtpStatus));
@@ -481,6 +482,9 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
     [ObservableProperty] public partial ChoiceOption SelectedJumpHost { get; set; }
     [ObservableProperty] public partial HighlightOption SelectedHighlight { get; set; }
     [ObservableProperty] public partial bool UseAgent { get; set; }
+
+    /// <summary>RDP extern (mstsc / FreeRDP) statt eingebettet öffnen.</summary>
+    [ObservableProperty] public partial bool RdpExternal { get; set; }
     public System.Collections.ObjectModel.ObservableCollection<PortForwardRow> PortForwards { get; } = [];
     public IReadOnlyList<string> PortForwardKinds { get; } = PortForwardRow.KindNames;
 
@@ -664,6 +668,7 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
         Entry.HighlightMode = IsSsh ? SelectedHighlight?.Mode ?? HighlightMode.Default : HighlightMode.Default;
         Entry.HighlightSetId = IsSsh && SelectedHighlight?.Mode == HighlightMode.Set ? SelectedHighlight.Id : null;
         Entry.Domain = IsRdp ? NullIfEmpty(Domain) : null;
+        Entry.RdpExternal = IsRdp && RdpExternal;
         Entry.Description = NullIfEmpty(Description);
         Entry.Notes = string.IsNullOrWhiteSpace(Notes) ? null : Notes;
         Entry.IsFavorite = IsFavorite;
@@ -879,7 +884,10 @@ public sealed partial class CredentialsDialogViewModel : DialogViewModel
     public bool HasMessage => !string.IsNullOrEmpty(Message);
     public bool CanSave { get; }
     public bool AskUsername { get; }
-    public string PasswordPlaceholder => AskUsername ? "Leer lassen für Anmeldung per SSH-Schlüssel" : "";
+    public string PasswordPlaceholder => AskUsername && ForSsh ? "Leer lassen für Anmeldung per SSH-Schlüssel" : "";
+
+    /// <summary>Anmeldung für SSH (Passwort darf leer bleiben); false z. B. für RDP.</summary>
+    public bool ForSsh { get; init; } = true;
 
     [ObservableProperty] public partial string Username { get; set; }
     [ObservableProperty] public partial string Password { get; set; } = "";

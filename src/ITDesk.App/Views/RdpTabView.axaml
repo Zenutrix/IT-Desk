@@ -1,0 +1,48 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ITDesk.App.ViewModels"
+             xmlns:c="using:ITDesk.App.Controls"
+             x:Class="ITDesk.App.Views.RdpTabView"
+             x:DataType="vm:RdpTabViewModel"
+             Background="Black">
+    <DockPanel>
+        <!-- Hinweisleiste, wenn die Verbindung nicht steht -->
+        <Border DockPanel.Dock="Top" Background="#13253B" Padding="12,6" IsVisible="{Binding !IsConnected}">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+                <Ellipse Width="8" Height="8" Fill="{Binding StateBrush}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                <TextBlock Grid.Column="1" Text="{Binding StatusText}" Foreground="#D8E3F0" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                           ToolTip.Tip="{Binding StatusText}" />
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsOffline}">
+                    <Button Classes="primary" Command="{Binding ReconnectCommand}" Padding="12,4" FontSize="12">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <c:IconPath Data="{x:Static c:Icons.Play}" Width="13" Height="13" />
+                            <TextBlock Text="Erneut verbinden" />
+                        </StackPanel>
+                    </Button>
+                    <Button Command="{Binding OpenExternalCommand}" IsVisible="{Binding HasEntry}" Padding="12,4" FontSize="12" CornerRadius="6"
+                            Content="Extern öffnen" ToolTip.Tip="Mit mstsc bzw. FreeRDP verbinden" />
+                    <Button Command="{Binding CloseCommand}" Padding="12,4" FontSize="12" CornerRadius="6" Content="Tab schließen" />
+                </StackPanel>
+            </Grid>
+        </Border>
+        <!-- Hinweis während der Sitzung (z. B. keine dynamische Größenänderung) -->
+        <Border DockPanel.Dock="Top" Background="#3A2E12" Padding="12,4" IsVisible="{Binding Hint, Converter={x:Static ObjectConverters.IsNotNull}}">
+            <TextBlock Text="{Binding Hint}" Foreground="#F3E3B5" FontSize="12" TextTrimming="CharacterEllipsis" />
+        </Border>
+        <Border DockPanel.Dock="Top" Height="2" IsVisible="{Binding IsConnecting}">
+            <ProgressBar IsIndeterminate="True" MinHeight="2" Height="2" Background="Transparent" />
+        </Border>
+
+        <Panel>
+            <c:RdpView x:Name="Display" Host="{Binding}" />
+            <!-- Aktionen oben rechts (dezent) -->
+            <StackPanel Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,8,0"
+                        IsVisible="{Binding IsConnected}" Opacity="0.6">
+                <Button Padding="8,3" FontSize="11" CornerRadius="5" Command="{Binding SendCtrlAltDelCommand}" Focusable="False"
+                        ToolTip.Tip="Strg+Alt+Entf an den Server senden (Tastenkürzel: Strg+Alt+Ende)" Content="Strg+Alt+Entf" />
+                <Button Padding="8,3" FontSize="11" CornerRadius="5" Command="{Binding CloseCommand}" Focusable="False"
+                        ToolTip.Tip="Verbindung trennen und Tab schließen (die Windows-Sitzung bleibt angemeldet)" Content="Trennen" />
+            </StackPanel>
+        </Panel>
+    </DockPanel>
+</UserControl>

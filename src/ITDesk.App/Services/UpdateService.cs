@@ -47,7 +47,11 @@ public sealed class UpdateSettings
 }
 
 /// <summary>Bereit zur Installation: geprüftes Paket auf der Platte.</summary>
-public sealed record StagedUpdate(AppVersion Version, string PackagePath, AssetKind Kind, IReadOnlyList<string> Notes);
+public sealed record StagedUpdate(AppVersion Version, string PackagePath, AssetKind Kind, IReadOnlyList<string> Notes, Velopack.VelopackAsset? Velopack = null)
+{
+    /// <summary>Wird beim Beenden ohne Rückfragen installiert (Velopack, MSI, Installer); sonst nur im Explorer gezeigt.</summary>
+    public bool InstallsOnExit => Velopack is not null || Kind is AssetKind.Msi or AssetKind.Installer;
+}
 
 /// <summary>
 /// Sucht nach Updates, lädt sie herunter und prüft sie (Signatur des Manifests, SHA-256 des Pakets, kein Downgrade).
@@ -112,8 +116,10 @@ public sealed class UpdateService
         AppVersion? pinned = AppVersion.TryParse(Policy.PinnedVersion, out var pin) ? pin : null;
 
         settings.LastCheck = DateTimeOffset.UtcNow;
-        return ReleaseValidator.Validate(manifest, signature, (d, s) => UpdateSigning.Verify(PublicKey, d, s),
+        var result = ReleaseValidator.Validate(manifest, signature, (d, s) => UpdateSigning.Verify(PublicKey, d, s),
             Current, channel, ReleaseManifest.CurrentPlatform(), pinned);
+        // Zurückgerollte Version nicht erneut anbieten (erst die nächste).
+        return result is not null && VelopackUpdates.IsSkipped(result.Version) ? null : result;
     }
 
     private static async Task<byte[]> GetLimitedAsync(string url, int maxBytes, CancellationToken ct)
@@ -137,6 +143,13 @@ public sealed class UpdateService
     /// <summary>Paket herunterladen und gegen Größe + SHA-256 prüfen. Ungeprüfte Dateien werden gelöscht.</summary>
     public async Task<StagedUpdate> DownloadAsync(ReleaseValidator.Result release, IProgress<double>? progress, CancellationToken ct)
     {
+        // Installiert per Velopack: Delta-/Vollpaket aus dem signierten Manifest, Rückfall möglich.
+        if (VelopackUpdates.CanUse(release.Manifest))
+        {
+            var velopackTarget = await VelopackUpdates.DownloadAsync(release, Http, progress, ct);
+            return Staged = new StagedUpdate(release.Version, velopackTarget.FileName, AssetKind.Installer, release.Manifest.Notes, velopackTarget);
+        }
+
         var asset = release.Asset ?? throw new UpdateException($"Für diese Plattform ({ReleaseManifest.CurrentPlatform()}) gibt es kein Paket.");
         ReleaseValidator.CheckAsset(asset);
 
@@ -191,7 +204,14 @@ public sealed class UpdateService
     /// </summary>
     public void ApplyOnExit()
     {
-        if (!InstallOnExit || Staged is not { } s || !File.Exists(s.PackagePath)) return;
+        if (!InstallOnExit || Staged is not { } s) return;
+        if (s.Velopack is { } velopack)
+        {
+            try { VelopackUpdates.ApplyOnExit(velopack, s.Version); }
+            catch (Exception) { /* beim nächsten Start erneut anstoßen */ }
+            return;
+        }
+        if (!File.Exists(s.PackagePath)) return;
         try
         {
             ProcessStartInfo psi;

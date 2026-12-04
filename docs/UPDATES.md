@@ -6,11 +6,14 @@ Status:
 
 - **Umgesetzt**:
   - Programm-Updates mit signiertem Manifest, SHA-256, Kein-Downgrade, Kanälen, Richtlinie und Installation beim Beenden. Bedienung siehe [RELEASES.md](RELEASES.md).
+  - Velopack-Installer für Windows: Installation pro Benutzer ohne Adminrechte, Delta-Updates, Rückfall. Die eigene Signatur bleibt maßgeblich (Abschnitt 1a).
   - `.itdesk`: Versionsprüfung, Migration mit automatischem Backup, `min_app_version`.
+  - `JsonExtensionData` in allen verschlüsselten Payloads (Ordner, Sitzungen, SSH-Schlüssel, Hervorhebungsregeln).
+  - Team-Datenbanken (Abschnitt 2): `schema_info`, Row-Level-Security-Sperre, Migrationen mit Prüfsumme und Sperre, Update-Aufforderung im Client. Stand und Abweichungen siehe Abschnitt 2a.
 - **Offen**:
-  - Velopack-Installer (Delta, Rückfall).
-  - `JsonExtensionData` in den Payloads.
-  - Team-Datenbanken (Abschnitt 2).
+  - Velopack für Linux (AppImage) und macOS (signiertes, notarisiertes `.app`), MSI für Intune/GPO.
+  - Authenticode-Signatur von `ITDesk.exe` und `Setup.exe` (Zertifikat nötig).
+  - Offline-Kopie einer Team-Datenbank nur lesend öffnen, wenn das Programm zu alt ist (Abschnitt 2a).
 
 ---
 
@@ -25,6 +28,29 @@ Status:
 | Zeitpunkt | Herunterladen im Hintergrund, **installieren erst beim Beenden/Neustart**. Nie während offene Sitzungen laufen |
 | Kanäle | `stable` und `beta`. Admins können Auto-Update per Richtlinie abschalten oder eine Version festpinnen |
 | Rückfall | Vorherige Version bleibt bis zum erfolgreichen Start der neuen erhalten. Startet die neue nicht, wird zurückgerollt |
+
+## 1a. Velopack und die eigene Signatur
+
+Velopack übernimmt Installation, Delta-Pakete und das Austauschen der Dateien. **Woher** ein Update kommt und **ob** es echt ist, entscheidet weiter IT-Desk:
+
+- Velopack bekommt keine Update-Adresse. Die einzige Quelle ist `SignedManifestSource` ([VelopackUpdates.cs](../src/ITDesk.App/Services/VelopackUpdates.cs)). Sie liefert nur Pakete aus dem Abschnitt `velopack` des **bereits geprüften** Manifests (Signatur, Kanal, kein Downgrade, Richtlinie).
+- Jedes Paket wird von der HTTPS-Adresse aus dem Manifest geladen (nur erlaubte Hosts) und gegen Größe und SHA-256 aus dem Manifest geprüft. Velopack prüft danach zusätzlich selbst.
+- Die `releases.win.json` von Velopack liest die App nie. Sie liegt nur am Release, damit `vpk` beim nächsten Release das Delta berechnen kann.
+- Automatisches Installieren beim Start ist abgeschaltet (`SetAutoApplyOnStartup(false)`). Installiert wird wie bisher erst beim Beenden.
+- Delta oder Voll: Velopack nimmt das Delta-Paket, wenn es genau auf die installierte Version passt, sonst das Vollpaket.
+- Ältere Programmversionen kennen den Abschnitt `velopack` nicht und ignorieren ihn. In `assets` finden sie weiter ein Paket für sich: den `Setup.exe`-Installer. Bestehende Installationen (z. B. 0.1.x aus dem ZIP) wechseln so beim nächsten Update auf die installierte Variante. Die alte ZIP-Kopie bleibt liegen und kann gelöscht werden.
+
+**Rückfall** ([UpdateHealth.cs](../src/ITDesk.Core/Updates/UpdateHealth.cs)):
+
+1. Vor dem Laden eines Updates sichert IT-Desk das Vollpaket der laufenden Version nach `%LOCALAPPDATA%\IT-Desk\updates\rollback\`.
+2. Beim Beenden schreibt IT-Desk `updates\health.json` (neue Version, Vorversion, gesichertes Paket). Danach installiert Velopack.
+3. Jeder Start der neuen Version zählt mit. Als bewährt gilt sie, wenn das Fenster 30 s läuft oder das Programm sauber beendet wird. Dann wird die Sicherung gelöscht.
+4. Startet sie **zweimal** ohne das, setzt der **dritte** Start auf die gesicherte Vorversion zurück und startet neu. Die fehlerhafte Version wird danach nicht mehr angeboten, erst die nächste.
+5. Ließ sich ein Update gar nicht installieren (es läuft weiter die alte Version), wird diese Version ebenfalls übersprungen.
+
+Grenzen:
+- Stürzt die neue Version ab, **bevor** `Main` läuft (z. B. fehlende native DLL), greift der Rückfall nicht. Dann hilft nur der Installer der Vorversion.
+- Der Rückfall ist ein Downgrade. Das Paket stammt aber aus der eigenen, zuvor geprüften Installation, nicht aus dem Netz.
 
 ## 2. Datenbank-Versionierung
 
@@ -81,6 +107,23 @@ Eine Prüfung nur im Programm reicht nicht: Eine alte Version kennt die neue Reg
   3. *Contract*: Altes entfernen, erst **dann** `min_client_schema` bzw. `min_client_version` anheben, damit alte Clients gesperrt sind.
 - Inhalte liegen verschlüsselt in JSON-Payloads. Viele Erweiterungen (z. B. Symbol, Farbe) brauchen daher **keine** Schemaänderung. Damit eine ältere Version unbekannte Felder beim Speichern nicht verwirft, werden unbekannte JSON-Felder unverändert mitgeschrieben (`JsonExtensionData`). Ist das nicht möglich, wird `min_client_schema` angehoben.
 
+## 2a. Stand der Umsetzung (PostgreSQL und SQL Server)
+
+| Punkt | Stand |
+|---|---|
+| Verwaltungstabellen | `itdesk.schema_info` (`schema_version`, `min_client_schema`, `min_app_version`) und `itdesk.migrations` (Version, Prüfsumme) |
+| Serverseitige Sperre | PostgreSQL: Verbindungsoption `itdesk.client_schema` + Policies auf `folders`, `entries`, `objects`, `vault`. SQL Server: `SESSION_CONTEXT` + Security Policy (Filter- und Block-Prädikate). `schema_info` bleibt lesbar, damit veraltete Clients ihre Lage erkennen |
+| Prüfung beim Verbinden | `SchemaInfo.ClientTooOld`: Schema-Stand unter `min_client_schema` **oder** Version unter `min_app_version` → `ClientTooOldException` |
+| Migration während der Sitzung | Sieht ein verbundener Client den Team-Schlüssel plötzlich nicht mehr (die Sperre greift nach einer Migration), liest er `schema_info` und meldet „bitte aktualisieren“ statt „Schlüssel fehlt“ |
+| Update-Aufforderung | Bei `ClientTooOldException` (Team-Datenbank oder Datei) fragt das Hauptfenster „Jetzt nach Updates suchen?“ und lädt das Update direkt. Liegt schon ein geprüftes Update bereit, wird es zum Installieren beim Beenden vorgemerkt. Mit Richtlinie `updatesDisabled` lautet der Hinweis, dass die IT verteilt |
+| Statusleiste | Zeigt „IT-Desk X erforderlich“, bis ein Update gefunden ist |
+| Schema neuer als bekannt | Sperrt **nicht** allein. In der Expand-Phase arbeiten ältere Clients weiter. Gesperrt wird erst über `min_client_schema` bzw. `min_app_version` (Contract) |
+| Schema älter als erwartet | Meldung „Server einrichten mit dem Einrichtungskonto ausführen“. Der Einrichtungsassistent migriert (Sperre + Prüfsumme) |
+
+Regel für die Contract-Phase: Wer `min_client_schema` anhebt, hebt `min_app_version` auf die erste passende Programmversion mit an. Nur dann kann die Meldung eine konkrete Version nennen.
+
+Noch offen: Ist das Programm zu alt, öffnet IT-Desk die Offline-Kopie derzeit **nicht**, auch nicht nur lesend. Offene Änderungen in der Outbox bleiben aber erhalten und werden nach dem Update übertragen.
+
 ## 3. Lokale `.itdesk`-Datei
 
 Für die lokale Datei gilt dasselbe in klein:
@@ -91,7 +134,7 @@ Für die lokale Datei gilt dasselbe in klein:
 
 ## 4. Reihenfolge der Umsetzung
 
-1. `JsonExtensionData` in den Payloads (betrifft schon die lokale Datei).
-2. Migrationsrahmen für `.itdesk`: automatisches Backup, `min_app_version`.
-3. Mit Phase 2 (PostgreSQL/SQL Server): `itdesk_schema`, Row-Level-Security-Sperre, Admin-Migrationsassistent.
-4. Velopack mit eigener Manifest-Signatur, sobald es Installer gibt.
+1. ~~`JsonExtensionData` in den Payloads (betrifft schon die lokale Datei).~~ ✅ Unbekannte Felder landen im Modell (`ItemBase.UnknownFields`) und werden beim Speichern mitgeschrieben. Grenze: Felder **innerhalb** verschachtelter Objekte (z. B. einer Portweiterleitung) gehen weiter verloren. Für solche Erweiterungen `min_client_schema` bzw. `min_app_version` anheben.
+2. ~~Migrationsrahmen für `.itdesk`: automatisches Backup, `min_app_version`.~~ ✅
+3. ~~Mit Phase 2 (PostgreSQL/SQL Server): `itdesk_schema`, Row-Level-Security-Sperre, Admin-Migrationsassistent.~~ ✅ Die Tabelle heißt `itdesk.schema_info`, siehe 2a.
+4. ~~Velopack mit eigener Manifest-Signatur, sobald es Installer gibt.~~ ✅ Windows, siehe 1a.

@@ -53,6 +53,31 @@ jobs:
           Get-ChildItem publish -Filter *.pdb | Remove-Item
           Compress-Archive -Path publish/* -DestinationPath "dist/ITDesk-${{ steps.ver.outputs.version }}-${{ matrix.rid }}.zip"
 
+      # Velopack: Setup.exe (Installation pro Benutzer, ohne Adminrechte, Startmenü mit IT-Desk-Logo) sowie Voll- und
+      # Delta-Paket. Die App lädt diese Pakete nur über das signierte itdesk-manifest.json (releases.win.json dient
+      # allein „vpk download“ beim nächsten Release, um das Delta zu berechnen).
+      - name: Velopack-Installer und Update-Pakete (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          dotnet tool install -g vpk --version 1.2.161
+          New-Item -ItemType Directory -Force vpk | Out-Null
+          # Vorversion laden, damit ein Delta-Paket entsteht (beim ersten Velopack-Release gibt es keine).
+          $pre = if ($v.Contains('-')) { @('--pre') } else { @() }
+          vpk download github --repoUrl "https://github.com/${{ github.repository }}" --channel win --token $env:GH_TOKEN -o vpk @pre
+          if ($LASTEXITCODE -ne 0) { Write-Warning "Keine Vorversion gefunden – nur Vollpaket."; $global:LASTEXITCODE = 0 }
+          vpk pack --packId ITDesk --packVersion $v --packDir publish --mainExe ITDesk.exe `
+            --packTitle "IT-Desk" --packAuthors "IT-Desk" --icon src/ITDesk.App/Assets/itdesk.ico `
+            --channel win --noPortable --shortcuts "StartMenuRoot,Desktop" -o vpk
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Copy-Item "vpk/ITDesk-win-Setup.exe" "dist/ITDesk-$v-${{ matrix.rid }}-Setup.exe"
+          Copy-Item "vpk/ITDesk-$v-full.nupkg" dist/
+          if (Test-Path "vpk/ITDesk-$v-delta.nupkg") { Copy-Item "vpk/ITDesk-$v-delta.nupkg" dist/ }
+          Copy-Item "vpk/releases.win.json" dist/
+
       - name: Paket packen (Linux/macOS)
         if: runner.os != 'Windows'
         shell: bash

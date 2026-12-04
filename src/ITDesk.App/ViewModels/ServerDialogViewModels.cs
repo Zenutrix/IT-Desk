@@ -189,6 +189,9 @@ public sealed partial class ServerConnectDialogViewModel : ServerDialogBase
     /// <summary>Geöffnete Datenquelle nach erfolgreicher Anmeldung.</summary>
     public ServerDataSource? Opened { get; private set; }
 
+    /// <summary>Die Datenbank verlangt eine neuere Programmversion (Dialog schließt, das Hauptfenster bietet das Update an).</summary>
+    public ClientTooOldException? UpdateRequired { get; private set; }
+
     [RelayCommand]
     private void RequestSetup()
     {
@@ -223,6 +226,12 @@ public sealed partial class ServerConnectDialogViewModel : ServerDialogBase
         {
             Error = ex.Message;
             Password = "";
+        }
+        catch (ClientTooOldException ex)
+        {
+            Password = "";
+            UpdateRequired = ex;
+            CancelCommand.Execute(null);
         }
         catch (Exception ex) when (ex is DataSourceException or ArgumentException or InvalidDataSourceException)
         {

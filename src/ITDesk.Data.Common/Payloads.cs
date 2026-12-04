@@ -1,10 +1,21 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using ITDesk.Core;
 
 namespace ITDesk.Data.Common;
 
+/// <summary>
+/// Basis aller Payloads: Felder, die diese Version nicht kennt (z. B. von einer neueren IT-Desk-Version), landen beim Lesen
+/// in <see cref="Extra"/> und werden beim Schreiben unverändert wieder ausgegeben (<c>JsonExtensionData</c>).
+/// </summary>
+internal abstract class ExtensiblePayload
+{
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; set; }
+}
+
 /// <summary>Verschlüsselter Inhalt eines Ordners (alles außer ID/Struktur).</summary>
-internal sealed class FolderPayload
+internal sealed class FolderPayload : ExtensiblePayload
 {
     public string Name { get; set; } = "";
     public DateTimeOffset CreatedAt { get; set; }
@@ -17,7 +28,7 @@ internal sealed class FolderPayload
 }
 
 /// <summary>Verschlüsselter Inhalt eines Eintrags. Das Passwort liegt separat in der Spalte <c>secret</c>.</summary>
-internal sealed class EntryPayload
+internal sealed class EntryPayload : ExtensiblePayload
 {
     public string Name { get; set; } = "";
     public ConnectionType Type { get; set; }
@@ -59,7 +70,7 @@ internal sealed class EntryPayload
 }
 
 /// <summary>Öffentlicher Teil eines SSH-Schlüssels (verschlüsselt in <c>objects.data</c>).</summary>
-internal sealed class SshKeyPayload
+internal sealed class SshKeyPayload : ExtensiblePayload
 {
     public string Name { get; set; } = "";
     public string KeyType { get; set; } = "";
@@ -73,13 +84,13 @@ internal sealed class SshKeyPayload
 }
 
 /// <summary>Privater Schlüssel + Passphrase (verschlüsselt in <c>objects.secret</c>).</summary>
-internal sealed class SshKeySecretPayload
+internal sealed class SshKeySecretPayload : ExtensiblePayload
 {
     public string PrivateKey { get; set; } = "";
     public string? Passphrase { get; set; }
 }
 
-internal sealed class HighlightSetPayload
+internal sealed class HighlightSetPayload : ExtensiblePayload
 {
     public string Name { get; set; } = "";
     public bool IsDefault { get; set; }

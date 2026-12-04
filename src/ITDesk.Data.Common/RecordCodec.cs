@@ -50,6 +50,7 @@ public sealed class RecordCodec(Vault vault, string user)
         if (folder.ParentId == folder.Id) throw new ArgumentException("Ein Ordner kann nicht in sich selbst liegen.");
         return Serialize(new FolderPayload
         {
+            Extra = Unknown(folder.UnknownFields),
             Name = folder.Name.Trim(),
             CreatedAt = folder.CreatedAt,
             CreatedBy = folder.CreatedBy,
@@ -66,6 +67,7 @@ public sealed class RecordCodec(Vault vault, string user)
         var p = Deserialize(Vault.Decrypt(data, FolderPurpose(id)), PayloadJsonContext.Default.FolderPayload);
         return new Folder
         {
+            UnknownFields = p.Extra,
             Id = id, ParentId = parentId, Version = version, UpdatedAt = updatedAt,
             Name = p.Name, CreatedAt = p.CreatedAt, CreatedBy = p.CreatedBy, UpdatedBy = p.UpdatedBy,
             Icon = p.Icon, Color = p.Color,
@@ -81,6 +83,7 @@ public sealed class RecordCodec(Vault vault, string user)
         if (entry.JumpHostId == entry.Id) throw new ArgumentException("Eine Sitzung kann nicht ihr eigener Jump-Host sein.");
         return Serialize(new EntryPayload
         {
+            Extra = Unknown(entry.UnknownFields),
             Name = entry.Name.Trim(),
             Type = entry.Type,
             Host = Clean(entry.Host),
@@ -122,6 +125,7 @@ public sealed class RecordCodec(Vault vault, string user)
         var p = Deserialize(Vault.Decrypt(data, EntryPurpose(id)), PayloadJsonContext.Default.EntryPayload);
         return new Entry
         {
+            UnknownFields = p.Extra,
             Id = id, FolderId = folderId, Version = version, UpdatedAt = updatedAt,
             HasPassword = hasPassword, HasOtp = hasOtp,
             Name = p.Name, Type = p.Type, Host = p.Host, Port = p.Port, Username = p.Username, Domain = p.Domain,
@@ -191,6 +195,7 @@ public sealed class RecordCodec(Vault vault, string user)
         if (string.IsNullOrWhiteSpace(key.Name)) throw new ArgumentException("Der Schlüssel braucht einen Namen.");
         return Serialize(new SshKeyPayload
         {
+            Extra = Unknown(key.UnknownFields),
             Name = key.Name.Trim(), KeyType = key.KeyType, Fingerprint = key.Fingerprint, PublicKey = key.PublicKey,
             Comment = Clean(key.Comment), HasPassphrase = key.HasPassphrase,
             CreatedAt = key.CreatedAt, CreatedBy = key.CreatedBy, UpdatedBy = key.UpdatedBy,
@@ -202,6 +207,7 @@ public sealed class RecordCodec(Vault vault, string user)
         var p = Deserialize(Vault.Decrypt(data, ObjectPurpose(KindSshKey, id)), PayloadJsonContext.Default.SshKeyPayload);
         return new SshKey
         {
+            UnknownFields = p.Extra,
             Id = id, Version = version, UpdatedAt = updatedAt,
             Name = p.Name, KeyType = p.KeyType, Fingerprint = p.Fingerprint, PublicKey = p.PublicKey, Comment = p.Comment,
             HasPassphrase = p.HasPassphrase && hasSecret,
@@ -227,6 +233,7 @@ public sealed class RecordCodec(Vault vault, string user)
         set.Rules = SanitizeRules(set.Rules);
         return Serialize(new HighlightSetPayload
         {
+            Extra = Unknown(set.UnknownFields),
             Name = set.Name.Trim(), IsDefault = set.IsDefault, Rules = set.Rules,
             CreatedAt = set.CreatedAt, CreatedBy = set.CreatedBy, UpdatedBy = set.UpdatedBy,
         }, PayloadJsonContext.Default.HighlightSetPayload, ObjectPurpose(KindHighlight, set.Id));
@@ -237,6 +244,7 @@ public sealed class RecordCodec(Vault vault, string user)
         var p = Deserialize(Vault.Decrypt(data, ObjectPurpose(KindHighlight, id)), PayloadJsonContext.Default.HighlightSetPayload);
         return new HighlightSet
         {
+            UnknownFields = p.Extra,
             Id = id, Version = version, UpdatedAt = updatedAt,
             Name = p.Name, IsDefault = p.IsDefault, Rules = SanitizeRules(p.Rules),
             CreatedAt = p.CreatedAt, CreatedBy = p.CreatedBy, UpdatedBy = p.UpdatedBy,
@@ -302,4 +310,8 @@ public sealed class RecordCodec(Vault vault, string user)
         string.IsNullOrWhiteSpace(s) || s.Length > 32 || !s.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_') ? null : s;
 
     private static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+    /// <summary>Unbekannte Felder einer neueren Version zum Mitschreiben übernehmen (Kopie, damit das Modell unverändert bleibt).</summary>
+    private static Dictionary<string, JsonElement>? Unknown(IReadOnlyDictionary<string, JsonElement>? fields) =>
+        fields is { Count: > 0 } ? new Dictionary<string, JsonElement>(fields) : null;
 }

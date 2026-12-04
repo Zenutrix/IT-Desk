@@ -34,7 +34,8 @@ public sealed class ItDeskFileV2Tests : IDisposable
         try
         {
             ItDeskFile.ClientVersion = "0.1.0";
-            var ex = await Assert.ThrowsAsync<InvalidDataSourceException>(() => ItDeskFile.OpenAsync(_path, Pw));
+            var ex = await Assert.ThrowsAsync<ClientTooOldException>(() => ItDeskFile.OpenAsync(_path, Pw));
+            Assert.Equal("9.0.0", ex.RequiredVersion);
             Assert.Contains("9.0.0", ex.Message);
         }
         finally

@@ -92,14 +92,25 @@ public sealed record SchemaInfo(int SchemaVersion, int MinClientSchema, string M
     }
 
     /// <summary>Meldung, falls dieses Programm für die Datenbank zu alt ist; sonst null.</summary>
-    public string? CheckClient(int clientSchema)
+    public string? CheckClient(int clientSchema) => ClientTooOld(clientSchema)?.Message;
+
+    /// <summary>
+    /// Fehler, falls dieses Programm für die Datenbank zu alt ist (Schema-Stand unter <c>min_client_schema</c> oder Version
+    /// unter <c>min_app_version</c>); sonst null. Ein neuerer <c>schema_version</c> allein sperrt nicht (Expand-Phase).
+    /// </summary>
+    public ClientTooOldException? ClientTooOld(int clientSchema)
     {
-        if (MinClientSchema > clientSchema)
-            return "Diese Datenbank erfordert eine neuere IT-Desk-Version. Bitte IT-Desk aktualisieren (Hilfe → Nach Updates suchen).";
-        if (ServerDataSource.ClientVersion is { } cv && AppVersion.TryParse(cv, out var client)
-            && AppVersion.TryParse(MinAppVersion, out var min) && client < min)
-            return $"Diese Datenbank erfordert IT-Desk {min} oder neuer (installiert: {client}). Bitte IT-Desk aktualisieren (Hilfe → Nach Updates suchen).";
-        return null;
+        AppVersion? min = AppVersion.TryParse(MinAppVersion, out var m) ? m : null;
+        AppVersion? client = ServerDataSource.ClientVersion is { } cv && AppVersion.TryParse(cv, out var c) ? c : null;
+        var versionTooOld = min is { } mv && client is { } cl && cl < mv;
+        if (MinClientSchema <= clientSchema && !versionTooOld) return null;
+
+        // Schema-Sperre ohne passende Mindestversion: Versionsnummer nur nennen, wenn sie über der installierten liegt.
+        var required = min is { } r && (client is not { } i || i < r) ? r.ToString() : null;
+        var message = required is not null
+            ? $"Diese Datenbank erfordert IT-Desk {required} oder neuer (installiert: {client?.ToString() ?? "unbekannt"}). Bitte IT-Desk aktualisieren (Hilfe → Nach Updates suchen)."
+            : "Diese Datenbank erfordert eine neuere IT-Desk-Version. Bitte IT-Desk aktualisieren (Hilfe → Nach Updates suchen).";
+        return new ClientTooOldException(message, required);
     }
 }
 

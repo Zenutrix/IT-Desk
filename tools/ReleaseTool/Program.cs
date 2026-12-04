@@ -3,6 +3,7 @@
 //   keygen   [--out <datei>]                       Neues Ed25519-Schlüsselpaar (geheimer Schlüssel in Datei, öffentlicher auf die Konsole)
 //   manifest --version <v> [--channel stable|beta] --dir <ordner> --base-url <url> [--notes <datei>] [--critical <v>]
 //                                                  itdesk-manifest.json aus den Paketen im Ordner erzeugen
+//                                                  (Velopack: releases.<kanal>.json + *-full/-delta.nupkg im Ordner werden übernommen)
 //   sign     --key <datei> [--manifest <datei>]     Manifest signieren (schreibt <manifest>.sig)
 //   verify   --pub <base64> [--manifest <datei>] [--dir <ordner>]
 //                                                  Signatur und (optional) Prüfsummen der Pakete prüfen
@@ -10,7 +11,9 @@
 // Der geheime Schlüssel gehört NICHT ins Repository und nicht als Klartext in die CI. Signiert wird lokal
 // (oder per Hardware-Token), danach werden Manifest + Signatur an das Release gehängt. Ablauf: docs/RELEASES.md
 
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using ITDesk.Core.Updates;
 using ITDesk.Crypto;
 
@@ -115,11 +118,63 @@ static int CreateManifest(Dictionary<string, string> o)
         Console.WriteLine($"  {asset.Platform,-12} {asset.Kind,-9} {name} ({asset.Size:N0} Byte)");
     }
     if (manifest.Assets.Count == 0) throw new IOException("Keine Pakete gefunden (erwartet z. B. ITDesk-1.2.3-win-x64.zip).");
+    AddVelopack(manifest, version, dir, baseUrl);
 
     var outPath = Path.Combine(dir, ReleaseManifest.FileName);
     File.WriteAllBytes(outPath, manifest.ToJson());
     Console.WriteLine($"Manifest geschrieben: {outPath}");
     return 0;
+}
+
+// Velopack-Pakete der Version aus releases.<kanal>.json (von „vpk pack“) übernehmen. Hashes werden selbst berechnet und
+// müssen zu den Angaben von vpk passen; die App vertraut nur dem signierten Manifest, nie releases.*.json.
+static void AddVelopack(ReleaseManifest manifest, AppVersion version, string dir, string baseUrl)
+{
+    foreach (var feedPath in Directory.GetFiles(dir, "releases.*.json").Order(StringComparer.Ordinal))
+    {
+        var channel = Path.GetFileName(feedPath)["releases.".Length..^".json".Length];
+        var platform = channel switch
+        {
+            "win" => "win-x64",
+            _ when channel.Contains('-') => channel,
+            _ => throw new ArgumentException($"Velopack-Kanal „{channel}“: Plattform unbekannt (erwartet z. B. win oder linux-x64)."),
+        };
+        using var feed = JsonDocument.Parse(File.ReadAllBytes(feedPath));
+        foreach (var a in feed.RootElement.GetProperty("Assets").EnumerateArray())
+        {
+            if (!AppVersion.TryParse(a.GetProperty("Version").GetString(), out var v) || v != version) continue;
+            var type = a.GetProperty("Type") is { ValueKind: JsonValueKind.Number } t
+                ? (t.GetInt32() == 1 ? VelopackPackage.TypeDelta : VelopackPackage.TypeFull)
+                : a.GetProperty("Type").GetString();
+            if (type is not (VelopackPackage.TypeFull or VelopackPackage.TypeDelta)) continue;
+
+            var name = a.GetProperty("FileName").GetString()!;
+            var file = Path.Combine(dir, name);
+            if (!File.Exists(file)) throw new IOException($"Velopack-Paket fehlt: {name}");
+            var sha256 = ReleaseAsset.HashFile(file);
+            if (a.TryGetProperty("SHA256", out var s256) && s256.GetString() is { Length: > 0 } vpkHash
+                && !string.Equals(vpkHash, sha256, StringComparison.OrdinalIgnoreCase))
+                throw new IOException($"SHA-256 von {name} passt nicht zu {Path.GetFileName(feedPath)}.");
+            string sha1;
+            using (var fs = File.OpenRead(file)) sha1 = Convert.ToHexStringLower(SHA1.HashData(fs));
+
+            var package = new VelopackPackage
+            {
+                Platform = platform,
+                PackageId = a.GetProperty("PackageId").GetString()!,
+                Version = version.ToString(),
+                Type = type,
+                FileName = name,
+                Url = baseUrl + Uri.EscapeDataString(name),
+                Size = new FileInfo(file).Length,
+                Sha256 = sha256,
+                Sha1 = sha1,
+            };
+            ReleaseValidator.CheckVelopack(package, version);
+            (manifest.Velopack ??= []).Add(package);
+            Console.WriteLine($"  {platform,-12} Velopack  {name} ({package.Size:N0} Byte, {type})");
+        }
+    }
 }
 
 // Dateinamen-Konvention: ITDesk-<version>-<plattform>.<endung>, z. B. ITDesk-1.2.0-win-x64.msi

@@ -1065,6 +1065,11 @@ public partial class MainViewModel : ViewModelBase
         {
             case EntryNodeViewModel e:
             {
+                if (!ConnectionTypeInfo.IsKnown(e.Entry.Type))
+                {
+                    StatusText = "Dieser Eintragstyp stammt aus einer neueren IT-Desk-Version und kann hier nicht bearbeitet werden.";
+                    return;
+                }
                 var copy = e.Entry.Clone();
                 var options = BuildFolderOptions();
                 var dlg = new EntryDialogViewModel(copy, false, options, options.FirstOrDefault(o => o.Id == copy.FolderId) ?? FolderOption.Root, BuildLibrary())

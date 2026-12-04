@@ -100,6 +100,10 @@ public sealed partial class NewItemDialogViewModel : DialogViewModel
         "Terminal" => Icons.Ssh,
         "Web" => Icons.Web,
         "Fernwartung" => Icons.RemoteSupport,
+        "Dateien" => Icons.Ftp,
+        "Infrastruktur" => Icons.Bmc,
+        "Cloud & Container" => Icons.CloudShell,
+        "Wissen" => Icons.Document,
         "Organisation" => Icons.Folder,
         _ => Icons.Info,
     };
@@ -115,14 +119,12 @@ public sealed partial class NewItemDialogViewModel : DialogViewModel
                 "SSH" => "SSH-Terminal",
                 "Web" => "Webseite",
                 "VNC" => "VNC-Bildschirmfreigabe",
+                "PowerShell" => "PowerShell (WinRM)",
+                "Seriell" => "Serielle Konsole",
+                "FTP" => "FTP / FTPS",
+                "Freigabe (SMB)" => "Windows-Freigabe (SMB)",
                 var n => n,
             }, desc, cat, Icons.ForType(t), c.Brush, c.Tint, Type: t);
-        }
-
-        static NewItemKind Soon(string name, string desc, string cat, Geometry icon)
-        {
-            var c = IconCatalog.FindColor("slate")!;
-            return new(name, desc, cat, icon, c.Brush, c.Tint, IsAvailable: false);
         }
 
         var folder = IconCatalog.FolderDefault;
@@ -136,9 +138,25 @@ public sealed partial class NewItemDialogViewModel : DialogViewModel
             Session(ConnectionType.Vnc, "Bildschirmfreigabe für Linux, macOS und Embedded-Geräte – über den installierten Viewer", "Fernsteuerung"),
             Session(ConnectionType.TeamViewer, "Fernwartung über die TeamViewer-ID – Passwort wird bereitgelegt", "Fernwartung"),
             Session(ConnectionType.AnyDesk, "Fernwartung über AnyDesk-ID oder Alias – Passwort wird automatisch übergeben", "Fernwartung"),
-            Soon("SFTP", "Dateien über SSH übertragen", "Terminal", Icons.Storage),
-            Soon("Telnet", "Ältere Netzwerkgeräte ohne SSH", "Terminal", Icons.Switch),
-            Soon("PowerShell (WinRM)", "Windows-Fernverwaltung per PowerShell-Remoting", "Terminal", Icons.Code),
+            Session(ConnectionType.Credential, "Benutzername, Passwort und Einmalcode ohne Verbindung – z. B. Portale, WLAN, Lizenzen", "Organisation"),
+            Session(ConnectionType.Document, "Notiz bzw. Dokumentation in Markdown, verschlüsselt in der Datei", "Wissen"),
+            Session(ConnectionType.Telnet, "Ältere Netzwerkgeräte und Konsolenserver ohne SSH – unverschlüsselt", "Terminal"),
+            Session(ConnectionType.Serial, "Konsolenkabel (COM/USB) mit Baudrate, Parität und Flusssteuerung pro Sitzung", "Terminal"),
+            Session(ConnectionType.PowerShell, "Windows-Fernverwaltung per PowerShell-Remoting (Enter-PSSession)", "Terminal"),
+            Session(ConnectionType.Mosh, "Mobile Shell für wackelige Verbindungen – über den installierten mosh-Client", "Terminal"),
+            Session(ConnectionType.Ftp, "Dateibrowser für FTP und FTPS (TLS) – Dateien über SSH: Kontextmenü einer SSH-Sitzung", "Dateien"),
+            Session(ConnectionType.Smb, "Windows-Freigabe mit gespeicherten Zugangsdaten im Explorer öffnen", "Dateien"),
+            Session(ConnectionType.VmConsole, "Proxmox- oder ESXi-Konsole im Tab, Hyper-V über vmconnect", "Infrastruktur"),
+            Session(ConnectionType.Ipmi, "iDRAC, iLO, IPMI: Weboberfläche im Tab, optional Seriell über LAN (SOL)", "Infrastruktur"),
+            Session(ConnectionType.Database, "SQL Server, PostgreSQL, MySQL – mit SSMS, sqlcmd, psql oder DBeaver", "Infrastruktur"),
+            Session(ConnectionType.RustDesk, "Fernwartung über die RustDesk-ID – Passwort wird bereitgelegt", "Fernwartung"),
+            Session(ConnectionType.Splashtop, "Fernwartung über den installierten Splashtop-Client", "Fernwartung"),
+            Session(ConnectionType.ChromeRemoteDesktop, "Chrome Remote Desktop im Browser öffnen", "Fernwartung"),
+            Session(ConnectionType.X2Go, "Linux-Desktops über X2Go (SSH-basiert)", "Fernsteuerung"),
+            Session(ConnectionType.NoMachine, "Linux-, macOS- und Windows-Desktops über NoMachine (NX)", "Fernsteuerung"),
+            Session(ConnectionType.Citrix, "Veröffentlichte Desktops und Anwendungen über die Citrix Workspace-App", "Fernsteuerung"),
+            Session(ConnectionType.Container, "Shell in einem Docker-Container oder Kubernetes-Pod (docker/kubectl exec)", "Cloud & Container"),
+            Session(ConnectionType.CloudShell, "Azure Bastion oder AWS Systems Manager – Zugang ohne offene Ports", "Cloud & Container"),
         ];
     }
 }

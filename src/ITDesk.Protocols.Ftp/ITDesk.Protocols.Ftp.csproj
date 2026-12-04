@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- FTP/FTPS-Client für den Dateibrowser (eigene Implementierung, ohne Fremdpaket, AOT-tauglich) -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\ITDesk.Core\ITDesk.Core.csproj" />
+    <ProjectReference Include="..\ITDesk.Protocols.Ssh\ITDesk.Protocols.Ssh.csproj" />
+  </ItemGroup>
+</Project>

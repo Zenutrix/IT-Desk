@@ -1,0 +1,197 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ITDesk.App.ViewModels"
+             x:Class="ITDesk.App.Views.EntryOptionsView"
+             x:DataType="vm:EntryDialogViewModel">
+    <!-- Abschnitt „Optionen“ des Sitzungseditors: nur die Felder des gewählten Typs sind sichtbar. -->
+    <UserControl.DataTemplates>
+        <DataTemplate x:DataType="vm:ValueOption">
+            <TextBlock Text="{Binding Display}" />
+        </DataTemplate>
+    </UserControl.DataTemplates>
+
+    <StackPanel Spacing="14">
+        <StackPanel Spacing="2">
+            <TextBlock Classes="sectionTitle" Text="Optionen" />
+            <TextBlock Classes="muted" FontSize="12" Text="Einstellungen, die nur für diesen Sitzungstyp gelten." TextWrapping="Wrap" />
+        </StackPanel>
+
+        <!-- Web / Konsolen im Browser -->
+        <CheckBox IsVisible="{Binding ShowWebExternal}" IsChecked="{Binding WebExternal}"
+                  Content="Im Standardbrowser öffnen statt im eingebetteten Tab" />
+
+        <!-- Telnet -->
+        <StackPanel IsVisible="{Binding IsTelnet}" Spacing="8">
+            <CheckBox IsChecked="{Binding TelnetAutoLogin}" Content="Benutzername und Passwort bei der Anmeldeaufforderung automatisch senden" />
+            <Border Background="#22E0A030" CornerRadius="6" Padding="10,8">
+                <TextBlock FontSize="12" TextWrapping="Wrap"
+                           Text="Telnet ist unverschlüsselt: Passwort und alle Eingaben gehen im Klartext über das Netz. Nur in abgeschotteten Netzen (z. B. Konsolenserver im Management-VLAN) verwenden – wenn möglich SSH nutzen." />
+            </Border>
+        </StackPanel>
+
+        <!-- Seriell -->
+        <StackPanel IsVisible="{Binding IsSerial}" Spacing="14">
+            <Grid ColumnDefinitions="140,*">
+                <TextBlock Classes="rowLabel" Text="Erkannte Ports" />
+                <ItemsControl Grid.Column="1" ItemsSource="{Binding SerialPorts}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="x:String">
+                            <Border Background="{DynamicResource CardHoverBrush}" CornerRadius="5" Padding="7,3" Margin="0,0,6,6">
+                                <TextBlock Text="{Binding}" FontSize="12" />
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </Grid>
+            <Grid ColumnDefinitions="140,*">
+                <TextBlock Classes="rowLabel" Text="Baudrate" />
+                <ComboBox Grid.Column="1" ItemsSource="{Binding SerialBaudRates}" SelectedItem="{Binding SerialBaud}" Width="160" HorizontalAlignment="Left" />
+            </Grid>
+            <Grid ColumnDefinitions="140,*">
+                <TextBlock Classes="rowLabel" Text="Datenbits / Parität" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                    <ComboBox ItemsSource="{Binding SerialDataBitOptions}" SelectedItem="{Binding SerialDataBits}" Width="80" />
+                    <ComboBox ItemsSource="{Binding SerialParityOptions}" SelectedItem="{Binding SerialParity}" MinWidth="150" />
+                </StackPanel>
+            </Grid>
+            <Grid ColumnDefinitions="140,*">
+                <TextBlock Classes="rowLabel" Text="Stoppbits" />
+                <ComboBox Grid.Column="1" ItemsSource="{Binding SerialStopBitOptions}" SelectedItem="{Binding SerialStopBits}" Width="80" />
+            </Grid>
+            <Grid ColumnDefinitions="140,*">
+                <TextBlock Classes="rowLabel" Text="Flusssteuerung" />
+                <ComboBox Grid.Column="1" ItemsSource="{Binding SerialFlowOptions}" SelectedItem="{Binding SerialFlow}" MinWidth="200" />
+            </Grid>
+            <Grid ColumnDefinitions="140,*">
+                <TextBlock Classes="rowLabel" Text="Enter sendet" />
+                <ComboBox Grid.Column="1" ItemsSource="{Binding SerialNewlineOptions}" SelectedItem="{Binding SerialNewline}" MinWidth="150" />
+            </Grid>
+            <CheckBox IsChecked="{Binding SerialLocalEcho}" Content="Lokales Echo (Eingaben selbst anzeigen)" Margin="140,-6,0,0" />
+        </StackPanel>
+
+        <!-- PowerShell -->
+        <CheckBox IsVisible="{Binding IsPowerShell}" IsChecked="{Binding PsUseSsl}" Content="HTTPS verwenden (WinRM über SSL, Port 5986)" />
+
+        <!-- FTP -->
+        <Grid ColumnDefinitions="140,*" IsVisible="{Binding IsFtp}">
+            <TextBlock Classes="rowLabel" Text="Verschlüsselung" />
+            <ComboBox Grid.Column="1" ItemsSource="{Binding FtpSecurityOptions}" SelectedItem="{Binding FtpSecurity}" MinWidth="260" />
+        </Grid>
+
+        <!-- VM-Konsole -->
+        <StackPanel IsVisible="{Binding IsVmConsole}" Spacing="14">
+            <Grid ColumnDefinitions="140,*">
+                <TextBlock Classes="rowLabel" Text="Plattform" />
+                <ComboBox Grid.Column="1" ItemsSource="{Binding VmPlatformOptions}" SelectedItem="{Binding VmPlatform}" MinWidth="220" />
+            </Grid>
+            <Grid ColumnDefinitions="140,*">
+                <TextBlock Classes="rowLabel" Text="VM (Name / ID)" />
+                <TextBox Grid.Column="1" Text="{Binding VmName}" PlaceholderText="Proxmox: VM-ID, z. B. 101 · Hyper-V: Name der VM" />
+            </Grid>
+            <Grid ColumnDefinitions="140,*" IsVisible="{Binding IsProxmox}">
+                <TextBlock Classes="rowLabel" Text="Knoten" />
+                <TextBox Grid.Column="1" Text="{Binding VmNode}" PlaceholderText="z. B. pve1" />
+            </Grid>
+        </StackPanel>
+
+        <!-- Datenbank -->
+        <StackPanel IsVisible="{Binding IsDatabase}" Spacing="14">
+            <Grid ColumnDefinitions="140,*">
+                <TextBlock Classes="rowLabel" Text="Datenbanksystem" />
+                <ComboBox Grid.Column="1" ItemsSource="{Binding DbEngineOptions}" SelectedItem="{Binding DbEngine}" MinWidth="200" />
+            </Grid>
+            <Grid ColumnDefinitions="140,*">
+                <TextBlock Classes="rowLabel" Text="Programm" />
+                <ComboBox Grid.Column="1" ItemsSource="{Binding DbClientOptions}" SelectedItem="{Binding DbClient}" MinWidth="260" />
+            </Grid>
+            <Grid ColumnDefinitions="140,*">
+                <TextBlock Classes="rowLabel" Text="Datenbank" />
+                <TextBox Grid.Column="1" Text="{Binding DbName}" PlaceholderText="optional" />
+            </Grid>
+        </StackPanel>
+
+        <!-- SMB -->
+        <Grid ColumnDefinitions="140,*" IsVisible="{Binding IsSmb}">
+            <TextBlock Classes="rowLabel" Text="Freigabe" />
+            <TextBox Grid.Column="1" Text="{Binding SmbShare}" PlaceholderText="z. B. daten oder daten\projekte (leer: alle Freigaben)" />
+        </Grid>
+
+        <!-- Citrix / X2Go -->
+        <Grid ColumnDefinitions="140,*" IsVisible="{Binding IsCitrix}">
+            <TextBlock Classes="rowLabel" Text="Anwendung / Desktop" />
+            <TextBox Grid.Column="1" Text="{Binding CitrixApp}" PlaceholderText="veröffentlichter Name, z. B. Windows-Desktop" />
+        </Grid>
+        <Grid ColumnDefinitions="140,*" IsVisible="{Binding IsX2Go}">
+            <TextBlock Classes="rowLabel" Text="Desktop / Befehl" />
+            <TextBox Grid.Column="1" Text="{Binding X2GoCommand}" PlaceholderText="z. B. XFCE, MATE, KDE (Standard: XFCE)" />
+        </Grid>
+
+        <!-- Container -->
+        <StackPanel IsVisible="{Binding IsContainer}" Spacing="14">
+            <Grid ColumnDefinitions="140,*">
+                <TextBlock Classes="rowLabel" Text="Laufzeit" />
+                <ComboBox Grid.Column="1" ItemsSource="{Binding ContainerRuntimeOptions}" SelectedItem="{Binding ContainerRuntime}" MinWidth="200" />
+            </Grid>
+            <Grid ColumnDefinitions="140,*">
+                <TextBlock Classes="rowLabel" Text="Kontext" />
+                <TextBox Grid.Column="1" Text="{Binding ContainerContext}" PlaceholderText="optional (docker/kubectl --context)" />
+            </Grid>
+            <Grid ColumnDefinitions="140,*" IsVisible="{Binding IsKubernetes}">
+                <TextBlock Classes="rowLabel" Text="Namespace" />
+                <TextBox Grid.Column="1" Text="{Binding ContainerNamespace}" PlaceholderText="optional, z. B. produktion" />
+            </Grid>
+            <Grid ColumnDefinitions="140,*" IsVisible="{Binding IsKubernetes}">
+                <TextBlock Classes="rowLabel" Text="Container im Pod" />
+                <TextBox Grid.Column="1" Text="{Binding ContainerName}" PlaceholderText="optional" />
+            </Grid>
+            <Grid ColumnDefinitions="140,*">
+                <TextBlock Classes="rowLabel" Text="Shell" />
+                <TextBox Grid.Column="1" Text="{Binding ContainerShell}" PlaceholderText="/bin/sh" />
+            </Grid>
+        </StackPanel>
+
+        <!-- Cloud-Shell -->
+        <StackPanel IsVisible="{Binding IsCloudShell}" Spacing="14">
+            <Grid ColumnDefinitions="140,*">
+                <TextBlock Classes="rowLabel" Text="Dienst" />
+                <ComboBox Grid.Column="1" ItemsSource="{Binding CloudProviderOptions}" SelectedItem="{Binding CloudProvider}" MinWidth="240" />
+            </Grid>
+            <Grid ColumnDefinitions="140,*" IsVisible="{Binding IsAzure}">
+                <TextBlock Classes="rowLabel" Text="Bastion-Host *" />
+                <TextBox Grid.Column="1" Text="{Binding CloudBastion}" />
+            </Grid>
+            <Grid ColumnDefinitions="140,*" IsVisible="{Binding IsAzure}">
+                <TextBlock Classes="rowLabel" Text="Ressourcengruppe *" />
+                <TextBox Grid.Column="1" Text="{Binding CloudResourceGroup}" />
+            </Grid>
+            <Grid ColumnDefinitions="140,*" IsVisible="{Binding IsAws}">
+                <TextBlock Classes="rowLabel" Text="Profil" />
+                <TextBox Grid.Column="1" Text="{Binding CloudProfile}" PlaceholderText="optional (aws --profile)" />
+            </Grid>
+            <Grid ColumnDefinitions="140,*" IsVisible="{Binding IsAws}">
+                <TextBlock Classes="rowLabel" Text="Region" />
+                <TextBox Grid.Column="1" Text="{Binding CloudRegion}" PlaceholderText="optional, z. B. eu-central-1" />
+            </Grid>
+        </StackPanel>
+
+        <!-- VPN (alle Verbindungstypen) -->
+        <StackPanel IsVisible="{Binding ShowVpn}" Spacing="14" Margin="0,8,0,0">
+            <StackPanel Spacing="2">
+                <TextBlock Classes="sectionTitle" Text="Vorher VPN verbinden" FontSize="14" />
+                <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                           Text="Vor dem Start wird das VPN aufgebaut (bis zu 60 Sekunden). Ist es schon verbunden, geht es direkt weiter." />
+            </StackPanel>
+            <Grid ColumnDefinitions="140,*">
+                <TextBlock Classes="rowLabel" Text="VPN" />
+                <ComboBox Grid.Column="1" ItemsSource="{Binding VpnKindOptions}" SelectedItem="{Binding VpnKind}" MinWidth="220" />
+            </Grid>
+            <Grid ColumnDefinitions="140,*" IsVisible="{Binding HasVpn}">
+                <TextBlock Classes="rowLabel" Text="Profil / Konfiguration" />
+                <TextBox Grid.Column="1" Text="{Binding VpnProfile}" PlaceholderText="Name der VPN-Verbindung bzw. Pfad der .conf/.ovpn" />
+            </Grid>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

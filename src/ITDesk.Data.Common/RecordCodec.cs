@@ -50,7 +50,7 @@ public sealed class RecordCodec(Vault vault, string user)
         if (folder.ParentId == folder.Id) throw new ArgumentException("Ein Ordner kann nicht in sich selbst liegen.");
         return Serialize(new FolderPayload
         {
-            Extra = Unknown(folder.UnknownFields),
+            Extra = Unknown(folder.UnknownFields, PayloadJsonContext.Default.FolderPayload),
             Name = folder.Name.Trim(),
             CreatedAt = folder.CreatedAt,
             CreatedBy = folder.CreatedBy,
@@ -83,7 +83,7 @@ public sealed class RecordCodec(Vault vault, string user)
         if (entry.JumpHostId == entry.Id) throw new ArgumentException("Eine Sitzung kann nicht ihr eigener Jump-Host sein.");
         return Serialize(new EntryPayload
         {
-            Extra = Unknown(entry.UnknownFields),
+            Extra = Unknown(entry.UnknownFields, PayloadJsonContext.Default.EntryPayload),
             Name = entry.Name.Trim(),
             Type = entry.Type,
             Host = Clean(entry.Host),
@@ -117,6 +117,7 @@ public sealed class RecordCodec(Vault vault, string user)
             HighlightSetId = entry.HighlightMode == HighlightMode.Set ? entry.HighlightSetId : null,
             SshExtras = entry.Type == ConnectionType.Ssh ? CleanSshExtras(entry.SshExtras, entry.Id) : null,
             TerminalOverride = entry.TerminalOverride is { IsEmpty: false } t ? t : null,
+            Options = EntryOptions.Sanitize(entry.Options),
         }, PayloadJsonContext.Default.EntryPayload, EntryPurpose(entry.Id));
     }
 
@@ -150,6 +151,7 @@ public sealed class RecordCodec(Vault vault, string user)
             HighlightSetId = p.HighlightSetId,
             SshExtras = p.SshExtras,
             TerminalOverride = p.TerminalOverride,
+            Options = EntryOptions.Sanitize(p.Options) ?? [],
         };
     }
 
@@ -195,7 +197,7 @@ public sealed class RecordCodec(Vault vault, string user)
         if (string.IsNullOrWhiteSpace(key.Name)) throw new ArgumentException("Der Schlüssel braucht einen Namen.");
         return Serialize(new SshKeyPayload
         {
-            Extra = Unknown(key.UnknownFields),
+            Extra = Unknown(key.UnknownFields, PayloadJsonContext.Default.SshKeyPayload),
             Name = key.Name.Trim(), KeyType = key.KeyType, Fingerprint = key.Fingerprint, PublicKey = key.PublicKey,
             Comment = Clean(key.Comment), HasPassphrase = key.HasPassphrase,
             CreatedAt = key.CreatedAt, CreatedBy = key.CreatedBy, UpdatedBy = key.UpdatedBy,
@@ -233,7 +235,7 @@ public sealed class RecordCodec(Vault vault, string user)
         set.Rules = SanitizeRules(set.Rules);
         return Serialize(new HighlightSetPayload
         {
-            Extra = Unknown(set.UnknownFields),
+            Extra = Unknown(set.UnknownFields, PayloadJsonContext.Default.HighlightSetPayload),
             Name = set.Name.Trim(), IsDefault = set.IsDefault, Rules = set.Rules,
             CreatedAt = set.CreatedAt, CreatedBy = set.CreatedBy, UpdatedBy = set.UpdatedBy,
         }, PayloadJsonContext.Default.HighlightSetPayload, ObjectPurpose(KindHighlight, set.Id));
@@ -312,6 +314,12 @@ public sealed class RecordCodec(Vault vault, string user)
     private static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
     /// <summary>Unbekannte Felder einer neueren Version zum Mitschreiben übernehmen (Kopie, damit das Modell unverändert bleibt).</summary>
-    private static Dictionary<string, JsonElement>? Unknown(IReadOnlyDictionary<string, JsonElement>? fields) =>
-        fields is { Count: > 0 } ? new Dictionary<string, JsonElement>(fields) : null;
+    /// Namen bekannter Felder werden entfernt, damit ein unbekanntes Feld nie ein bekanntes überschreibt.
+    private static Dictionary<string, JsonElement>? Unknown<T>(IReadOnlyDictionary<string, JsonElement>? fields, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> info)
+    {
+        if (fields is not { Count: > 0 }) return null;
+        var extra = new Dictionary<string, JsonElement>(fields);
+        foreach (var known in info.Properties) extra.Remove(known.Name);
+        return extra.Count == 0 ? null : extra;
+    }
 }

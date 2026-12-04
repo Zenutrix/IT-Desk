@@ -78,9 +78,11 @@ public static class RemotePath
 }
 
 /// <summary>SFTP-Verbindung zum Durchsuchen sowie Hoch- und Herunterladen von Dateien. Alle Methoden laufen im Hintergrund.</summary>
-public sealed class SftpSession : SshConnectionBase
+public sealed class SftpSession : SshConnectionBase, IRemoteFileSystem
 {
     private SftpClient? _client;
+
+    public string Protocol => "SFTP";
 
     public bool IsConnected => _client?.IsConnected == true;
 
@@ -177,81 +179,12 @@ public sealed class SftpSession : SshConnectionBase
     public Task ChangePermissionsAsync(string path, short mode, CancellationToken ct = default) =>
         Task.Run(() => Client.ChangePermissions(path, mode), ct);
 
-    /// <summary>Lokalen Ordner samt Inhalt hochladen (Verknüpfungen/Links werden übersprungen). Fortschritt in Bytes über alles.</summary>
-    public async Task UploadDirectoryAsync(string localDir, string remoteDir, IProgress<long>? progress, CancellationToken ct)
-    {
-        long done = 0;
-        await UploadDirCore(new DirectoryInfo(localDir), remoteDir).ConfigureAwait(false);
-
-        async Task UploadDirCore(DirectoryInfo dir, string remote)
-        {
-            if (!await Client.ExistsAsync(remote, ct).ConfigureAwait(false)) await Client.CreateDirectoryAsync(remote, ct).ConfigureAwait(false);
-            foreach (var item in dir.EnumerateFileSystemInfos())
-            {
-                ct.ThrowIfCancellationRequested();
-                if (item.LinkTarget is not null || (item.Attributes & FileAttributes.ReparsePoint) != 0) continue;
-                if (!RemotePath.IsValidName(item.Name)) continue;
-                var target = RemotePath.Combine(remote, item.Name);
-                if (item is DirectoryInfo sub) await UploadDirCore(sub, target).ConfigureAwait(false);
-                else
-                {
-                    var start = done;
-                    await UploadAsync(item.FullName, target, new Progress<long>(n => progress?.Report(start + n)), ct).ConfigureAwait(false);
-                    done = start + ((FileInfo)item).Length;
-                    progress?.Report(done);
-                }
-            }
-        }
-    }
-
     /// <summary>Gesamtgröße eines lokalen Ordners (für den Fortschritt).</summary>
     public static long LocalSize(string dir)
     {
         long total = 0;
         foreach (var f in new DirectoryInfo(dir).EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }))
             total += f.Length;
-        return total;
-    }
-
-    /// <summary>Entfernten Ordner samt Inhalt in einen lokalen Ordner laden (Links werden nicht verfolgt). Liefert die Zahl der Dateien.</summary>
-    public async Task<int> DownloadDirectoryAsync(string remoteDir, string localDir, IProgress<long>? progress, CancellationToken ct)
-    {
-        long done = 0;
-        var count = 0;
-        await DownloadDirCore(remoteDir, localDir, 0).ConfigureAwait(false);
-        return count;
-
-        async Task DownloadDirCore(string remote, string local, int depth)
-        {
-            if (depth > 64) throw new IOException("Verzeichnisstruktur zu tief.");
-            Directory.CreateDirectory(local);
-            foreach (var f in await ListAsync(remote, ct).ConfigureAwait(false))
-            {
-                ct.ThrowIfCancellationRequested();
-                if (f.IsSymlink) continue;
-                var target = Path.Combine(local, RemotePath.SafeLocalName(f.Name));
-                if (f.IsDirectory) await DownloadDirCore(f.FullPath, target, depth + 1).ConfigureAwait(false);
-                else
-                {
-                    var start = done;
-                    await DownloadAsync(f.FullPath, target, new Progress<long>(n => progress?.Report(start + n)), ct).ConfigureAwait(false);
-                    done = start + f.Size;
-                    count++;
-                    progress?.Report(done);
-                }
-            }
-        }
-    }
-
-    /// <summary>Gesamtgröße eines entfernten Ordners (ohne Links).</summary>
-    public async Task<long> RemoteSizeAsync(string remoteDir, CancellationToken ct = default)
-    {
-        long total = 0;
-        foreach (var f in await ListAsync(remoteDir, ct).ConfigureAwait(false))
-        {
-            if (f.IsSymlink) continue;
-            total += f.IsDirectory ? await RemoteSizeAsync(f.FullPath, ct).ConfigureAwait(false) : f.Size;
-        }
         return total;
     }
 

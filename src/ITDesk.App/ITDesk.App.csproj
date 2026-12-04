@@ -34,6 +34,8 @@
     <ProjectReference Include="..\ITDesk.Data.PostgreSql\ITDesk.Data.PostgreSql.csproj" />
     <ProjectReference Include="..\ITDesk.Data.Server\ITDesk.Data.Server.csproj" />
     <ProjectReference Include="..\ITDesk.Data.SqlServer\ITDesk.Data.SqlServer.csproj" />
+    <ProjectReference Include="..\ITDesk.Protocols.Console\ITDesk.Protocols.Console.csproj" />
+    <ProjectReference Include="..\ITDesk.Protocols.Ftp\ITDesk.Protocols.Ftp.csproj" />
     <ProjectReference Include="..\ITDesk.Protocols.Rdp\ITDesk.Protocols.Rdp.csproj" />
     <ProjectReference Include="..\ITDesk.Protocols.Remote\ITDesk.Protocols.Remote.csproj" />
     <ProjectReference Include="..\ITDesk.Protocols.Ssh\ITDesk.Protocols.Ssh.csproj" />

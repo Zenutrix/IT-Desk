@@ -102,7 +102,8 @@ public static class IconCatalog
 
     public static ColorChoice FolderDefault { get; } = Make(null, "Standard", ((ISolidColorBrush)Controls.Icons.FolderBrush).Color);
 
-    public static ColorChoice DefaultFor(ConnectionType t) => TypeDefaults[t];
+    public static ColorChoice DefaultFor(ConnectionType t) =>
+        TypeDefaults.TryGetValue(t, out var c) ? c : Make(null, "Standard", ((ISolidColorBrush)Controls.Icons.BrushForType(t)).Color);
 
     /// <summary>Wirksame Farbe einer Sitzung bzw. eines Ordners.</summary>
     public static ColorChoice ColorFor(Entry e) => FindColor(e.Color) ?? DefaultFor(e.Type);

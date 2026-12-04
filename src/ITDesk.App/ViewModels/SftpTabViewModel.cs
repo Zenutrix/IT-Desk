@@ -34,7 +34,7 @@ public sealed partial class SftpTabViewModel : TabViewModel
     private readonly SshConnectOptions _template;
     private string? _username;
     private string? _password;
-    private SftpSession? _session;
+    private IRemoteFileSystem? _session;
     private CancellationTokenSource? _transferCts;
     private bool _disposed;
 
@@ -47,6 +47,24 @@ public sealed partial class SftpTabViewModel : TabViewModel
         Title = $"{name} (Dateien)";
         ToolTip = $"SFTP: {Target}";
     }
+
+    /// <summary>Protokoll der aktuellen Sitzung (SFTP, SCP-Rückfall, FTP, FTPS).</summary>
+    public string Protocol => _session?.Protocol ?? ProtocolName;
+
+    /// <summary>
+    /// Eigener Verbindungsaufbau (z. B. FTP/FTPS) statt SFTP: bekommt Benutzername und Passwort, liefert die
+    /// verbundene Sitzung. Anmeldefehler meldet <see cref="IsAuthenticationError"/>.
+    /// </summary>
+    public Func<string, string?, Task<IRemoteFileSystem>>? Connector { get; init; }
+
+    /// <summary>Erkennt beim eigenen Verbindungsaufbau falsche Zugangsdaten (dann erneut fragen).</summary>
+    public Func<Exception, bool>? IsAuthenticationError { get; init; }
+
+    /// <summary>Protokoll für Titel/Tooltip, solange keine Sitzung besteht.</summary>
+    public string ProtocolName { get; init; } = "SFTP";
+
+    /// <summary>Standard-Port des Protokolls (wird in der Zieladresse weggelassen).</summary>
+    public int DefaultPort { get; init; } = 22;
 
     /// <summary>Liefert den aktuellen Einmalcode der Sitzung (TOTP).</summary>
     public Func<Task<string?>>? OtpCode { get; init; }
@@ -62,7 +80,7 @@ public sealed partial class SftpTabViewModel : TabViewModel
         _ => Controls.Palette.Neutral,
     };
 
-    public string Target => $"{(_username is { Length: > 0 } u ? u + "@" : "")}{_template.Host}{(_template.Port != 22 ? $":{_template.Port}" : "")}";
+    public string Target => $"{(_username is { Length: > 0 } u ? u + "@" : "")}{_template.Host}{(_template.Port != DefaultPort ? $":{_template.Port}" : "")}";
 
     public ObservableCollection<SftpRow> Items { get; } = [];
 
@@ -137,23 +155,24 @@ public sealed partial class SftpTabViewModel : TabViewModel
 
         State = SessionState.Connecting;
         StatusText = $"Verbinde mit {Target} …";
+        ToolTip = $"{ProtocolName}: {Target}";
 
         for (var attempt = 0; ; attempt++)
         {
-            var session = new SftpSession { VerifyHostKey = VerifyHostKeyAsync, Prompt = PromptAsync };
-            session.Info += (text, warn) => Dispatcher.UIThread.Post(() => StatusText = text);
             try
             {
-                await session.ConnectAsync(_template with { Username = _username!, Password = _password });
+                var session = await ConnectSessionAsync();
                 if (_disposed) { session.Dispose(); return; }
                 _session = session;
+                ToolTip = $"{session.Protocol}: {Target}";
+                OnPropertyChanged(nameof(Protocol));
                 State = SessionState.Connected;
                 await NavigateAsync(string.IsNullOrEmpty(CurrentPath) ? session.HomeDirectory : CurrentPath);
+                if (session.Protocol == "SCP") StatusText += " · Server ohne SFTP – Übertragung über die SSH-Shell (SCP-Rückfall)";
                 return;
             }
-            catch (SshConnectException ex) when (ex.Kind == SshErrorKind.Authentication && ex.JumpHost is null && attempt < 3 && !_disposed)
+            catch (Exception ex) when (IsAuthFailure(ex) && attempt < 3 && !_disposed)
             {
-                session.Dispose();
                 var message = _password is null ? "Bitte Passwort eingeben." : "Anmeldung fehlgeschlagen – bitte erneut versuchen.";
                 var dlg = new CredentialsDialogViewModel(Target, _username, message, canSave: _entryId is not null);
                 if (!await Main.ShowDialogAsync(dlg)) { Fail("Anmeldung abgebrochen."); return; }
@@ -163,10 +182,48 @@ public sealed partial class SftpTabViewModel : TabViewModel
             }
             catch (Exception ex)
             {
-                session.Dispose();
-                if (!_disposed) Fail(ex is SshConnectException ? ex.Message : $"Verbindung fehlgeschlagen: {ex.Message}");
+                if (!_disposed) Fail(ex is SshConnectException or IOException ? ex.Message : $"Verbindung fehlgeschlagen: {ex.Message}");
                 return;
             }
+        }
+    }
+
+    private bool IsAuthFailure(Exception ex) =>
+        ex is SshConnectException { Kind: SshErrorKind.Authentication, JumpHost: null } || IsAuthenticationError?.Invoke(ex) == true;
+
+    /// <summary>SFTP; meldet der Server kein SFTP-Subsystem, über die SSH-Shell (SCP-Rückfall). Oder der eigene Connector.</summary>
+    private async Task<IRemoteFileSystem> ConnectSessionAsync()
+    {
+        if (Connector is { } connect) return await connect(_username!, _password);
+        var options = _template with { Username = _username!, Password = _password };
+        var sftp = new SftpSession { VerifyHostKey = VerifyHostKeyAsync, Prompt = PromptAsync };
+        sftp.Info += (text, warn) => Dispatcher.UIThread.Post(() => StatusText = text);
+        try
+        {
+            await sftp.ConnectAsync(options);
+            return sftp;
+        }
+        catch (Exception ex) when (ShellFileSession.IsMissingSftp(ex))
+        {
+            sftp.Dispose();
+            StatusText = "Kein SFTP auf dem Server – versuche die Übertragung über die SSH-Shell …";
+        }
+        catch
+        {
+            sftp.Dispose();
+            throw;
+        }
+        var shell = new ShellFileSession { VerifyHostKey = VerifyHostKeyAsync, Prompt = PromptAsync };
+        shell.Info += (text, warn) => Dispatcher.UIThread.Post(() => StatusText = text);
+        try
+        {
+            await shell.ConnectAsync(options);
+            return shell;
+        }
+        catch
+        {
+            shell.Dispose();
+            throw;
         }
     }
 

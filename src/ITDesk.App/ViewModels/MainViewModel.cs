@@ -1109,6 +1109,11 @@ public partial class MainViewModel : ViewModelBase
         {
             case EntryNodeViewModel e:
             {
+                if (!ConnectionTypeInfo.IsKnown(e.Entry.Type))
+                {
+                    StatusText = "Dieser Eintragstyp stammt aus einer neueren IT-Desk-Version und kann hier nicht bearbeitet werden.";
+                    return;
+                }
                 var copy = e.Entry.Clone();
                 var options = BuildFolderOptions();
                 var dlg = new EntryDialogViewModel(copy, false, options, options.FirstOrDefault(o => o.Id == copy.FolderId) ?? FolderOption.Root, BuildLibrary())
@@ -1201,6 +1206,7 @@ public partial class MainViewModel : ViewModelBase
         {
             await save();
             apply();
+            RefreshDocumentTabs();
             ExpandPathTo(parentToExpand);
             RebuildTree();
             SelectById(select);
@@ -1226,7 +1232,8 @@ public partial class MainViewModel : ViewModelBase
 
     private bool IsSshEntry() => SelectedNode is EntryNodeViewModel { Entry.Type: ConnectionType.Ssh };
 
-    private bool IsEmbeddableEntry() => SelectedNode is EntryNodeViewModel { Entry.Type: ConnectionType.Ssh or ConnectionType.Rdp };
+    private bool IsEmbeddableEntry() => SelectedNode is EntryNodeViewModel { Entry.Type: ConnectionType.Ssh or ConnectionType.Rdp }
+        || (SelectedNode is EntryNodeViewModel n && HasExternalAlternative(n.Entry));
 
     /// <summary>SSH im System-Terminal bzw. RDP mit mstsc/FreeRDP statt im eingebetteten Tab öffnen.</summary>
     [RelayCommand(CanExecute = nameof(IsEmbeddableEntry))]
@@ -1247,6 +1254,7 @@ public partial class MainViewModel : ViewModelBase
         try
         {
             var password = entry.HasPassword && _source is not null ? await _source.GetPasswordAsync(entry.Id) : null;
+            if (await LaunchExtendedAsync(entry, password, external)) return;
             if (entry.Type == ConnectionType.Ssh && !external)
             {
                 await OpenSshTabAsync(entry, password);
@@ -1343,6 +1351,7 @@ public partial class MainViewModel : ViewModelBase
             var entry = tab.EntryId is { } id && _entries.TryGetValue(id, out var e) ? e : null;
             tab.ApplyTerminalSettings(TerminalSettingsFor(entry), entry is null ? tab.HighlightRules : HighlightRulesFor(entry));
         }
+        ApplyTerminalSettingsToConsoleTabs();
     }
 
     public void CloseTab(TabViewModel tab)
@@ -1382,7 +1391,8 @@ public partial class MainViewModel : ViewModelBase
     private async Task<bool> ConfirmCloseSessionsAsync(string action)
     {
         var active = SessionTabs.Count(t => t.State is SessionState.Connected or SessionState.Connecting)
-            + Tabs.OfType<RdpTabViewModel>().Count(t => t.State is SessionState.Connected or SessionState.Connecting);
+            + Tabs.OfType<RdpTabViewModel>().Count(t => t.State is SessionState.Connected or SessionState.Connecting)
+            + ActiveExtendedSessions();
         if (active == 0) return true;
         var text = active == 1 ? "Eine Sitzung ist noch verbunden und wird getrennt." : $"{active} Sitzungen sind noch verbunden und werden getrennt.";
         return await ShowDialogAsync(new ConfirmDialogViewModel(action, text, $"{action} und trennen", danger: true, Controls.Icons.Ssh));

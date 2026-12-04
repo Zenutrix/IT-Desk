@@ -94,6 +94,46 @@ public static class Icons
     public static readonly Geometry Tent = P("M12,4 L3,20 H21 Z M12,4 V20 M9,20 L12,14 L15,20");
     public static readonly Geometry Tag = P("M3,3 H11 L21,13 L13,21 L3,11 Z M7.5,7.5 H8");
 
+    // Weitere Sitzungstypen (eigene Zeichnungen, keine Herstellerlogos)
+    /// <summary>Telnet: Terminal mit „T“.</summary>
+    public static readonly Geometry Telnet = P("M3,4.5 H21 V19.5 H3 Z M7,8.5 H13 M10,8.5 V15.5 M14.5,15.5 H17.5");
+    /// <summary>Seriell: Sub-D-Stecker mit Pins.</summary>
+    public static readonly Geometry Serial = P("M2.5,8 H21.5 L19.5,16.5 H4.5 Z M7,11 H7.6 M10,11 H10.6 M13.4,11 H14 M16.4,11 H17 M8.5,13.75 H9.1 M11.7,13.75 H12.3 M14.9,13.75 H15.5");
+    /// <summary>PowerShell: schräges Feld mit Eingabeaufforderung.</summary>
+    public static readonly Geometry PowerShell = P("M5.5,5 H21.5 L18.5,19 H2.5 Z M8,9 L11.5,12 L7.5,15 M12.5,15 H15.5");
+    /// <summary>Zugangsdaten: Ausweiskarte.</summary>
+    public static readonly Geometry CredentialCard = P("M3,5.5 H21 V18.5 H3 Z M8,9 A2,2 0 1 1 7.99,9 Z M5,16 C5.5,13 10.5,13 11,16 M13.5,10 H18.5 M13.5,13.5 H17");
+    /// <summary>Dokument mit Textzeilen.</summary>
+    public static readonly Geometry Document = P("M6,3 H14 L19,8 V21 H6 Z M14,3 V8 H19 M9,12 H16 M9,15 H16 M9,18 H13");
+    /// <summary>FTP: Ordner mit Pfeilen hoch/runter.</summary>
+    public static readonly Geometry Ftp = P("M3,5.5 H9.5 L11.5,8 H21 V19 H3 Z M9.5,17 V11.5 M7.5,13.5 L9.5,11.5 L11.5,13.5 M14.5,11.5 V17 M12.5,15 L14.5,17 L16.5,15");
+    /// <summary>Mosh: Terminal mit Welle (instabile Leitung).</summary>
+    public static readonly Geometry Mosh = P("M3,4.5 H21 V19.5 H3 Z M6,12.5 C7.5,9.5 9,9.5 10.5,12.5 C12,15.5 13.5,15.5 15,12.5 C16,10.5 17,10 18,10.5");
+    /// <summary>VM-Konsole: Bildschirm mit Würfel.</summary>
+    public static readonly Geometry VmConsole = P("M3,4.5 H21 V16 H3 Z M8.5,20 H15.5 M12,16 V20 M12,6.5 L15.5,8.25 V12 L12,13.75 L8.5,12 V8.25 Z M8.5,8.25 L12,10 L15.5,8.25 M12,10 V13.75");
+    /// <summary>iDRAC/iLO/IPMI: Management-Chip.</summary>
+    public static readonly Geometry Bmc = P("M7,7 H17 V17 H7 Z M10,10 H14 V14 H10 Z M9.5,3 V7 M14.5,3 V7 M9.5,17 V21 M14.5,17 V21 M3,9.5 H7 M3,14.5 H7 M17,9.5 H21 M17,14.5 H21");
+    /// <summary>Windows-Freigabe: Ordner am Netz.</summary>
+    public static readonly Geometry Share = P("M3,3.5 H8.5 L10.5,6 H21 V14.5 H3 Z M12,14.5 V18 M3,20.5 H9.5 M14.5,20.5 H21 M9.5,18 H14.5 V21 H9.5 Z");
+    /// <summary>Splashtop: Bildschirm mit Tropfen.</summary>
+    public static readonly Geometry Splashtop = P("M3,4.5 H21 V16 H3 Z M8.5,20 H15.5 M12,16 V20 M12,6.5 C10.6,8.4 9.6,9.7 9.6,11 A2.4,2.4 0 0 0 14.4,11 C14.4,9.7 13.4,8.4 12,6.5 Z");
+    /// <summary>RustDesk: Bildschirm mit Pfeil nach rechts.</summary>
+    public static readonly Geometry RustDesk = P("M3,4.5 H21 V16 H3 Z M8.5,20 H15.5 M12,16 V20 M7.5,10.25 H15.5 M12.75,7.5 L15.5,10.25 L12.75,13");
+    /// <summary>Chrome Remote Desktop: Bildschirm mit Kreis.</summary>
+    public static readonly Geometry RemoteBrowser = P("M3,4.5 H21 V16 H3 Z M8.5,20 H15.5 M12,16 V20 M12,6.75 A3.5,3.5 0 1 1 11.99,6.75 Z M12,8.75 A1.5,1.5 0 1 1 11.99,8.75 Z");
+    /// <summary>X2Go: Bildschirm mit X.</summary>
+    public static readonly Geometry X2Go = P("M3,4.5 H21 V16 H3 Z M8.5,20 H15.5 M12,16 V20 M9.5,7.5 L14.5,13 M14.5,7.5 L9.5,13");
+    /// <summary>NoMachine: Bildschirm mit N.</summary>
+    public static readonly Geometry NoMachine = P("M3,4.5 H21 V16 H3 Z M8.5,20 H15.5 M12,16 V20 M9.5,13 V7.5 L14.5,13 V7.5");
+    /// <summary>Citrix: Bildschirm mit App-Kacheln.</summary>
+    public static readonly Geometry Citrix = P("M3,4.5 H21 V16 H3 Z M8.5,20 H15.5 M12,16 V20 M8,7.5 H11 V9.5 H8 Z M13,7.5 H16 V9.5 H13 Z M8,11 H11 V13 H8 Z M13,11 H16 V13 H13 Z");
+    /// <summary>Container: Würfel.</summary>
+    public static readonly Geometry Container = P("M12,3 L20,7.5 V16.5 L12,21 L4,16.5 V7.5 Z M4,7.5 L12,12 L20,7.5 M12,12 V21");
+    /// <summary>Cloud-Shell: Wolke mit Eingabeaufforderung.</summary>
+    public static readonly Geometry CloudShell = P("M7,18.5 H17.5 A4,4 0 0 0 17.2,10.5 A5.5,5.5 0 0 0 6.6,11.6 A3.5,3.5 0 0 0 7,18.5 Z M9.5,13 L11.5,14.5 L9.5,16 M12.75,16 H14.75");
+    /// <summary>Unbekannter Typ (aus einer neueren Version).</summary>
+    public static readonly Geometry UnknownType = P("M12,3 A9,9 0 1 1 11.99,3 Z M9.5,9.5 C9.5,6.5 14.5,6.5 14.5,9.5 C14.5,11.5 12,11.5 12,13.5 M12,16.5 V17");
+
     public static Geometry ForType(ConnectionType t) => t switch
     {
         ConnectionType.Rdp => Rdp,
@@ -102,7 +142,26 @@ public static class Icons
         ConnectionType.Vnc => Vnc,
         ConnectionType.TeamViewer => TeamViewer,
         ConnectionType.AnyDesk => AnyDesk,
-        _ => File,
+        ConnectionType.Telnet => Telnet,
+        ConnectionType.Serial => Serial,
+        ConnectionType.PowerShell => PowerShell,
+        ConnectionType.Credential => CredentialCard,
+        ConnectionType.Document => Document,
+        ConnectionType.Ftp => Ftp,
+        ConnectionType.Mosh => Mosh,
+        ConnectionType.VmConsole => VmConsole,
+        ConnectionType.Ipmi => Bmc,
+        ConnectionType.Database => Database,
+        ConnectionType.Smb => Share,
+        ConnectionType.Splashtop => Splashtop,
+        ConnectionType.RustDesk => RustDesk,
+        ConnectionType.ChromeRemoteDesktop => RemoteBrowser,
+        ConnectionType.X2Go => X2Go,
+        ConnectionType.NoMachine => NoMachine,
+        ConnectionType.Citrix => Citrix,
+        ConnectionType.Container => Container,
+        ConnectionType.CloudShell => CloudShell,
+        _ => UnknownType,
     };
 
     // Typ-Farben (auf hellem und dunklem Hintergrund lesbar)
@@ -117,6 +176,8 @@ public static class Icons
     public static readonly IBrush PostgreSqlBrush = Palette.Brush(Palette.Blue);
     public static readonly IBrush SqlServerBrush = Palette.Brush(Palette.Red);
     public static readonly IBrush FavoriteBrush = Palette.Brush(Palette.Favorite);
+    public static readonly IBrush OrangeBrush = Palette.Brush(Palette.Orange);
+    public static readonly IBrush SlateBrush = Palette.Brush(Palette.Slate);
 
     public static IBrush BrushForType(ConnectionType t) => t switch
     {
@@ -126,7 +187,15 @@ public static class Icons
         ConnectionType.Vnc => VncBrush,
         ConnectionType.TeamViewer => TeamViewerBrush,
         ConnectionType.AnyDesk => AnyDeskBrush,
-        _ => FolderBrush,
+        ConnectionType.Telnet or ConnectionType.Container => VncBrush,
+        ConnectionType.Serial or ConnectionType.Ftp or ConnectionType.RustDesk or ConnectionType.NoMachine => OrangeBrush,
+        ConnectionType.PowerShell or ConnectionType.Database or ConnectionType.ChromeRemoteDesktop or ConnectionType.CloudShell => TeamViewerBrush,
+        ConnectionType.Credential or ConnectionType.Smb => FolderBrush,
+        ConnectionType.Mosh or ConnectionType.X2Go => SshBrush,
+        ConnectionType.VmConsole or ConnectionType.Splashtop => VncBrush,
+        ConnectionType.Ipmi => AnyDeskBrush,
+        ConnectionType.Citrix => WebBrush,
+        _ => SlateBrush,
     };
 
     private static Geometry P(string data) => StreamGeometry.Parse(data);

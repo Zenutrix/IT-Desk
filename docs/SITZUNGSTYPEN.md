@@ -8,11 +8,27 @@
 |---|---|---|
 | RDP | eingebettet (IronRDP) oder extern (mstsc / FreeRDP) | NLA/TLS mit Kerberos oder NTLM, Zertifikatsprüfung (TOFU), dynamische Größe mit HiDPI-Skalierung, Verbindungsbroker, Ton, Laufwerke und Smartcard (Windows), Text-Zwischenablage (Windows), Windows-Taste/Alt+Tab; RD-Gateway, Drucker und Multi-Monitor automatisch extern |
 | SSH | eingebettet (eigenes Terminal) | Schlüssel aus Bibliothek oder Datei (mit Passphrase), Agent (OpenSSH/Pageant/`SSH_AUTH_SOCK`), mehrere Jump-Hosts, Port-Weiterleitung mit Status im Tab, OTP, Hervorhebung pro Sitzung/Ordner, Terminal-Darstellung pro Sitzung |
-| SFTP | eingebettet (Dateibrowser-Tab) | aus jeder SSH-Sitzung („Dateien“) oder Kontextmenü; Ordner hoch-/herunterladen, Rechte ändern |
-| Web | Standardbrowser, Favicon | eingebettet (WebView) geplant |
+| SFTP | eingebettet (Dateibrowser-Tab) | aus jeder SSH-Sitzung („Dateien“) oder Kontextmenü; Ordner hoch-/herunterladen, Rechte ändern. Ohne SFTP-Subsystem automatisch Rückfall über die SSH-Shell („SCP“: `ls`/`cat` auf derselben Verbindung) |
+| Web | eingebettet (WebView2, Windows) oder Standardbrowser | Zugangsdaten-Vorbelegung (nur gleiche Herkunft), Basic-Auth, Zertifikatsabfrage; pro Sitzung „im Standardbrowser öffnen“; Favicon |
 | VNC | extern (TightVNC, TigerVNC, RealVNC, UltraVNC) | Passwort per Zwischenablage |
 | TeamViewer | extern (`-i ID`, sonst URI) | Passwort per Zwischenablage |
 | AnyDesk | extern (`--with-password` über stdin) | |
+| Telnet | eingebettet (Terminal) | eigener Client (RFC 854/1073/1091: ECHO, SGA, TTYPE, NAWS); optionales Auto-Login mit Warnung vor Klartext-Passwort |
+| Seriell | eingebettet (Terminal) | `System.IO.Ports`; Baudrate, Datenbits, Parität, Stoppbits, Flusssteuerung, Zeilenende, lokales Echo pro Sitzung |
+| PowerShell (WinRM) | extern (`pwsh`/`powershell -NoExit … Enter-PSSession`) | Passwort nur über eine Umgebungsvariable des Kindprozesses (wird sofort gelöscht), optional HTTPS |
+| Zugangsdaten | ohne Verbindung | Benutzer, Passwort, OTP, URL; „Verbinden“ legt das Passwort in die Zwischenablage |
+| Dokument | eingebettet (Tab) | Markdown (Überschriften, Listen, Aufgaben, Tabellen, Code, Links nur http/https/mailto), verschlüsselt in den Notizen |
+| FTP / FTPS | eingebettet (Dateibrowser-Tab) | eigener Client: explizites/implizites TLS, PROT P, EPSV/PASV, MLSD/LIST; Zertifikatsabfrage mit Fingerabdruck |
+| Mosh | extern (`mosh`) | |
+| VM-Konsole | eingebettet (Web) oder extern | Proxmox (noVNC-URL aus Knoten + VM-ID), ESXi (`/ui/`), Hyper-V (`vmconnect`) |
+| iDRAC / iLO / IPMI | eingebettet (Web) | Kontextmenü „Seriell über LAN (SOL)“: `ipmitool sol activate` im Terminal, Passwort über `IPMI_PASSWORD` |
+| Datenbank | extern oder Terminal | SSMS, sqlcmd, psql, pgAdmin, mysql, DBeaver; Passwort über `SQLCMDPASSWORD`/`PGPASSWORD`/`MYSQL_PWD` bzw. Zwischenablage |
+| Windows-Freigabe (SMB) | Explorer | Verbindung mit gespeicherten Zugangsdaten (`WNetAddConnection2`), dann `\\server\freigabe` öffnen |
+| RustDesk / Splashtop / Chrome Remote Desktop | extern | RustDesk mit ID; Splashtop startet den Client (kein Direktaufruf mit ID); CRD im Browser |
+| X2Go / NoMachine / Citrix | extern | X2Go über Sitzungsdatei, NoMachine über `nx://`, Citrix über eine erzeugte ICA-Datei |
+| Container | eingebettet (Terminal über ConPTY) oder extern | `docker exec` / `kubectl exec` mit Kontext, Namespace, Container, Shell |
+| Cloud-Shell | eingebettet (Terminal über ConPTY) oder extern | Azure Bastion (`az network bastion ssh`), AWS SSM (`aws ssm start-session`) |
+| VPN vor der Sitzung | für alle Typen | rasdial, WireGuard, OpenVPN (bzw. `scutil`/`nmcli`); wartet bis zu 60 s |
 
 ### RDP eingebettet – Funktionsumfang und Rückfall auf extern
 
@@ -46,38 +62,22 @@ Die Einstellungen stehen im Sitzungseditor im Abschnitt **RDP**. Was der eingebe
 
 ## Kandidaten
 
-### Hohe Priorität
+Die übrigen bisherigen Kandidaten (Telnet, Seriell, PowerShell, Zugangsdaten, Dokument, FTP/FTPS, SCP-Rückfall, Mosh, VM-Konsolen, iDRAC/iLO/IPMI, Datenbank, SMB, Splashtop/RustDesk/Chrome Remote Desktop, X2Go/NoMachine, Citrix, Container, Azure Bastion/AWS SSM, VPN vor der Sitzung) sind umgesetzt – siehe oben.
 
-| Typ | Nutzen | Umsetzung | Aufwand |
-|---|---|---|---|
-| **Telnet** | Alte Switches, Konsolenserver, Drucker | eingebettet im vorhandenen Terminal, eigener Telnet-Client (RFC 854, NAWS, kein Klartext-Passwort speichern ohne Warnung) | klein |
-| **Seriell (COM/USB-Konsole)** | Erstkonfiguration von Switches/Firewalls | eingebettet im Terminal über `System.IO.Ports`. Baudrate, Parität, Flusssteuerung pro Sitzung | klein–mittel |
-| **PowerShell Remoting / WinRM** | Windows-Server ohne RDP verwalten | extern (`pwsh -c Enter-PSSession`) oder eingebettet über ein PTY | mittel |
-| **Zugangsdaten (ohne Verbindung)** | Admin-Konten, WLAN-Schlüssel, Lizenzen, Router-PINs | neuer Eintragstyp ohne Host: nur Felder, Passwort und OTP | klein |
-| **Dokument / Notiz** | Netzpläne, Checklisten pro Kunde | Eintragstyp mit Markdown-Text und Anhängen in der Datenquelle | mittel |
+### Neue Typen – offene Punkte
 
-### Mittlere Priorität
-
-| Typ | Nutzen | Umsetzung | Aufwand |
-|---|---|---|---|
-| **FTP / FTPS** | Altsysteme, Webhosting | Dateibrowser wie SFTP, z. B. über FluentFTP | mittel |
-| **SCP** | Server ohne SFTP-Subsystem | über SSH.NET (`ScpClient`) im SFTP-Browser als Rückfall | klein |
-| **Mosh** | stabile SSH-Sitzungen über schlechte Leitungen | extern (`mosh`), eingebettet aufwendig | klein (extern) |
-| **Proxmox / ESXi / Hyper-V-Konsole** | VM-Konsolen direkt öffnen | Web-Konsole per URL bzw. `vmconnect.exe` (Hyper-V) | klein–mittel |
-| **iDRAC / iLO / IPMI** | Server-Fernwartung (Out-of-Band) | Web-Sitzung mit Typ-Symbol und optional `ipmitool sol activate` im Terminal | klein |
-| **Datenbank (SQL Server / PostgreSQL / MySQL)** | Schnell auf DB-Server | extern: SSMS (`-S -U`), pgAdmin/psql, DBeaver mit Zugangsdaten | klein |
-| **Windows-Freigabe (SMB)** | `\\server\share` mit Zugangsdaten | `net use` bzw. Explorer, Zugangsdaten per Windows-Anmeldeinformationen | klein |
-| **Splashtop / RustDesk / Chrome Remote Desktop** | weitere Fernwartungswerkzeuge | externe Starter wie TeamViewer/AnyDesk (ID + Passwort per Zwischenablage) | klein |
-
-### Später / nur bei Bedarf
-
-| Typ | Grund |
+| Punkt | Stand |
 |---|---|
-| X2Go / NoMachine (NX) | Linux-Desktops; extern über die jeweiligen Clients |
-| Citrix (ICA) | ICA-Datei erzeugen und an Workspace übergeben |
-| Kubernetes (`kubectl exec`) / Docker (`docker exec`) | Terminal-Sitzungen in Containern. Benötigt lokales kubectl/docker |
-| Azure Bastion / AWS SSM | Cloud-Zugänge über CLI-Werkzeuge (`az network bastion ssh`, `aws ssm start-session`) |
-| VPN vor der Sitzung | „Vorher verbinden“: VPN-Profil (WireGuard/OpenVPN/rasdial) automatisch starten |
+| Dokument-Anhänge | Nur Text (Markdown). Anhänge bräuchten ein eigenes Speicherformat in allen Datenquellen. |
+| Web eingebettet auf macOS/Linux | WebView2 gibt es nur unter Windows; dort öffnet der Standardbrowser. |
+| Web eingebettet: Popups, Downloads | Neue Fenster und Downloads übernimmt WebView2 selbst (eigenes Fenster bzw. Download-Leiste). |
+| Konsole (ConPTY) auf macOS/Linux | Kommandozeilen-Typen öffnen dort ein externes Terminal; Passwörter gehen dann über die Zwischenablage. |
+| FTP: TLS-Sitzungswiederverwendung | Server, die für den Datenkanal zwingend die TLS-Sitzung des Steuerkanals verlangen (vsftpd `require_ssl_reuse`), funktionieren nur, wenn das Betriebssystem die Sitzung wiederverwendet. |
+| SCP-Rückfall | Braucht eine POSIX-Shell mit `ls`, `cat`, `mkdir`, `mv`, `rm` (nicht auf reinen Windows-OpenSSH-Servern mit cmd). |
+| Splashtop | Kein dokumentierter Aufruf mit Ziel – der Client wird nur gestartet. |
+| NoMachine / X2Go | Aufrufe nach Herstellerdokumentation, ohne eigene Testumgebung. |
+| WireGuard | `wireguard /installtunnelservice` braucht Administratorrechte. |
+| Ältere IT-Desk-Versionen | Lesen neue Typen (als Zahl gespeichert) ohne Fehler, zeigen sie aber mit falschem Symbol/Typ an; Bearbeiten dort kann Optionen verlieren. |
 
 ## Gemeinsame Bausteine
 
@@ -90,5 +90,7 @@ Diese Bausteine machen neue Typen günstig:
 - **Terminal-Tab** (`ITerminalConnection`):
   - Telnet, Seriell, kubectl usw. liefern nur Bytes rein und raus.
   - Darstellung, Hervorhebung, Schrift und Kopieren gibt es dazu.
-- **Dateibrowser** (SFTP-Tab): FTP und SCP können dieselbe Oberfläche nutzen.
+- **Dateibrowser** (`IRemoteFileSystem`): SFTP, SCP-Rückfall und FTP/FTPS nutzen dieselbe Oberfläche.
+- **Kommandozeilen-Typen** (`Commands`, `CommandSpec`): Aufrufe ohne Shell, Passwörter nur über Umgebungsvariablen des Kindprozesses; eingebettet über die Windows-Pseudokonsole (ConPTY).
+- **Typ-Optionen** (`Entry.Options`): kleine Schlüssel/Wert-Liste pro Eintrag; unbekannte Felder späterer Versionen bleiben beim Speichern erhalten.
 - **OTP und Passwort-Generator** gelten für alle Typen.

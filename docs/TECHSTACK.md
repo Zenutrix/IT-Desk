@@ -15,7 +15,7 @@
 | UI-Framework | **Avalonia UI** (MVVM mit CommunityToolkit.Mvvm) | Native Desktop-App für Windows, macOS und Linux aus einer Codebasis. GPU-gerendert über Skia, kein Browser, kein HTML. Docking (Dock.Avalonia), TreeView, DataGrid, Fluent-Theme, Hell/Dunkel |
 | RDP | **IronRDP** über die offiziellen **.NET-Bindings** (`Devolutions.IronRdp`) | Eingebettetes RDP in Tabs auf allen 3 Plattformen. Phase 1 zusätzlich: externer Start von `mstsc` / FreeRDP. Unter Windows optional das Microsoft-RDP-ActiveX (`MsRdpClient`) als Alternative |
 | SSH / SFTP | **SSH.NET** + eigenes Terminal-Control (VT100/xterm-Parser + Avalonia-Rendering) | Native Terminal-Darstellung, Ed25519/RSA/ECDSA, Port-Forwarding, Jump-Hosts, SFTP |
-| Web-Sitzungen | **WebView-Control nur im Web-Tab** (WebView2 / WKWebView / WebKitGTK) | Eine Web-Sitzung braucht zwangsläufig eine Browser-Engine. Sie läuft isoliert pro Sitzung, die App selbst bleibt nativ |
+| Web-Sitzungen | **WebView2 nur im Web-Tab** (Windows; sonst Standardbrowser) | Eine Web-Sitzung braucht zwangsläufig eine Browser-Engine; die App selbst bleibt nativ. Der .NET-Wrapper von Microsoft nutzt klassisches COM-Interop (nicht AOT-fähig), daher eigene COM-Anbindung über Funktionszeiger; aus dem NuGet-Paket wird nur `WebView2Loader.dll` verwendet |
 | Lokale Datendatei | **`.itdesk` = SQLite** (Microsoft.Data.Sqlite); alle Inhalte auf Anwendungsebene verschlüsselt, Passwörter zusätzlich getrennt | Ein Format für Einzeldatei *und* Offline-Cache, transaktionssicher, keine Sonder-SQLite-Builds nötig |
 | Server-Datenbanken | **PostgreSQL** (Npgsql), **Microsoft SQL Server** (Microsoft.Data.SqlClient, Contained Database mit eigenen DB-Benutzern; Windows-/AD-Anmeldung später) | Mehrbenutzerbetrieb, Rechte, Audit |
 | Datenzugriff | **Dapper** (mit Dapper.AOT) + versionierte SQL-Migrationen je Datenbank, **kein EF Core** | Kein ORM-Overhead, voll Native-AOT-fähig, schnellste Abfragen |
@@ -81,7 +81,10 @@ IT-Desk/
 │  ├─ ITDesk.Protocols.Rdp/       IronRDP / mstsc / FreeRDP
 │  ├─ ITDesk.Protocols.Ssh/       SSH.NET-Sitzung, Known-Hosts (TOFU), externer Start
 │  ├─ ITDesk.Terminal/            VT100/xterm-Emulator, Tastatur-/Maus-Kodierung (ohne UI)
-│  └─ ITDesk.Protocols.Web/       WebView-Sitzungen
+│  ├─ ITDesk.Protocols.Console/   Telnet, Seriell (System.IO.Ports), Pseudokonsole (ConPTY)
+│  ├─ ITDesk.Protocols.Ftp/       FTP/FTPS-Client für den Dateibrowser
+│  ├─ ITDesk.Protocols.Remote/    externe Starter (VNC, TeamViewer, AnyDesk, PowerShell, Datenbank, VPN …)
+│  └─ ITDesk.Protocols.Web/       WebView2 (eigene COM-Anbindung, AOT-tauglich), Standardbrowser
 ├─ tests/                         xUnit-Tests je Projekt
 ├─ installer/                     WiX (MSI), Velopack, macOS/Linux-Packaging
 ├─ assets/branding/               Logo-Paket 03 (Signet, Wortmarke, App-Icons, ICO) – Farben: Navy #142F50, Blau #247BCC

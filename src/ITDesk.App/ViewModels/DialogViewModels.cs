@@ -230,6 +230,7 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
         RdpRedirectSmartCards = entry.RdpRedirectSmartCards;
         RdpMultiMonitor = entry.RdpMultiMonitor;
         RdpSystemKeys = entry.RdpSystemKeys;
+        LoadEntryTypeOptions(entry);
         foreach (var pf in entry.PortForwards) PortForwards.Add(PortForwardRow.From(pf));
         HadOtp = entry.HasOtp;
         _otpTimer.Tick += (_, _) => OnPropertyChanged(nameof(OtpStatus));
@@ -435,6 +436,7 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
     {
         if (IconChoices.Count > 0) RebuildChoices();
         if (Sections.Count > 0) UpdateSections();
+        OnEntryTypeChanged();
     }
 
     public Entry Entry { get; }
@@ -456,10 +458,11 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
     private void UpdateSections()
     {
         EditorSection[] wanted = Type == ConnectionType.Ssh
-            ? [SectionGeneral, SectionLogin, SectionSsh, SectionLook, SectionNotes]
-            : Type == ConnectionType.Rdp
-                ? [SectionGeneral, SectionLogin, SectionRdp, SectionLook, SectionNotes]
-                : [SectionGeneral, SectionLogin, SectionLook, SectionNotes];
+            ? [SectionGeneral, SectionLogin, SectionSsh, SectionOptions, SectionLook, SectionNotes]
+            : Type == ConnectionType.Rdp ? [SectionGeneral, SectionLogin, SectionRdp, SectionLook, SectionNotes]
+            : Type == ConnectionType.Document ? [SectionGeneral, SectionLook, SectionNotes]
+            : HasOptionsSection ? [SectionGeneral, SectionLogin, SectionOptions, SectionLook, SectionNotes]
+            : [SectionGeneral, SectionLogin, SectionLook, SectionNotes];
         if (Sections.SequenceEqual(wanted)) return;
         var selected = SelectedSection;
         Sections.Clear();
@@ -468,7 +471,7 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
     }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowGeneral), nameof(ShowLogin), nameof(ShowSsh), nameof(ShowRdp), nameof(ShowLook), nameof(ShowNotes))]
+    [NotifyPropertyChangedFor(nameof(ShowGeneral), nameof(ShowLogin), nameof(ShowSsh), nameof(ShowRdp), nameof(ShowLook), nameof(ShowNotes), nameof(ShowOptions))]
     public partial EditorSection? SelectedSection { get; set; }
 
     public bool ShowGeneral => SelectedSection?.Key is null or "general";
@@ -480,7 +483,7 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
 
     /// <summary>Bei Fehlern direkt zum betroffenen Abschnitt springen.</summary>
     private void GoTo(string key) => SelectedSection = Sections.First(s => s.Key == key);
-    public override string Title => IsNew ? $"Neue {ConnectionTypeInfo.DisplayName(Type)}-Sitzung" : $"{ConnectionTypeInfo.DisplayName(Type)}-Sitzung bearbeiten";
+    public override string Title => NewTitle ?? (IsNew ? $"Neue {ConnectionTypeInfo.DisplayName(Type)}-Sitzung" : $"{ConnectionTypeInfo.DisplayName(Type)}-Sitzung bearbeiten");
     public IReadOnlyList<FolderOption> Folders { get; }
     public IReadOnlyList<ConnectionType> Types { get; } = Enum.GetValues<ConnectionType>();
     public bool HadPassword { get; }
@@ -494,17 +497,18 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
     public bool UsesRemoteId => ConnectionTypeInfo.UsesRemoteId(Type);
     public bool ShowPort => ConnectionTypeInfo.HasPort(Type);
     /// <summary>TeamViewer/AnyDesk kennen keinen Benutzernamen, nur ein Passwort.</summary>
-    public bool ShowUsername => !UsesRemoteId;
+    public bool ShowUsername => ConnectionTypeInfo.HasUsername(Type);
     public string HostLabel => Type switch
     {
         ConnectionType.TeamViewer => "TeamViewer-ID *",
         ConnectionType.AnyDesk => "AnyDesk-ID *",
-        _ => "Host *",
+        _ => HostLabelExtended ?? (ConnectionTypeInfo.RequiresHost(Type) ? "Host *" : "Host"),
     };
     public string HostPlaceholder => Type switch
     {
         ConnectionType.TeamViewer => "z. B. 123 456 789",
         ConnectionType.AnyDesk => "z. B. 123 456 789 oder name@ad",
+        _ when HostPlaceholderExtended is { } placeholder => placeholder,
         _ => "z. B. 10.0.0.10 oder server.firma.local",
     };
 
@@ -704,13 +708,16 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
         int? port = null;
         if (string.IsNullOrWhiteSpace(Name)) err = "Bitte einen Namen eingeben.";
         else if (IsWeb && string.IsNullOrWhiteSpace(Url)) err = "Bitte eine URL eingeben.";
+        else if (ShowUrl && !IsWeb && Url.Trim().Length > 0 && !Uri.TryCreate(Url.Trim().Contains("://") ? Url.Trim() : "https://" + Url.Trim(), UriKind.Absolute, out _))
+            err = "Die URL ist ungültig.";
         else if (UsesRemoteId && RemoteId.Normalize(Type, Host) is null)
-            err = Type == ConnectionType.AnyDesk ? "Bitte eine gültige AnyDesk-ID eingeben (Ziffern oder Alias wie name@ad)." : "Bitte eine gültige TeamViewer-ID eingeben (9–10 Ziffern).";
-        else if (!IsWeb && !UsesRemoteId && string.IsNullOrWhiteSpace(Host)) err = "Bitte Host oder IP-Adresse eingeben.";
-        else if (!IsWeb && !UsesRemoteId && !LaunchGuard.IsSafeHost(Host.Trim())) err = "Der Host enthält ungültige Zeichen.";
+            err = Type == ConnectionType.AnyDesk ? "Bitte eine gültige AnyDesk-ID eingeben (Ziffern oder Alias wie name@ad)."
+                : Type == ConnectionType.RustDesk ? "Bitte eine gültige RustDesk-ID eingeben (Ziffern)." : "Bitte eine gültige TeamViewer-ID eingeben (9–10 Ziffern).";
+        else if (ConnectionTypeInfo.RequiresHost(Type) && !UsesRemoteId && HostIsAddress && string.IsNullOrWhiteSpace(Host)) err = "Bitte Host oder IP-Adresse eingeben.";
+        else if (ShowHost && !UsesRemoteId && HostIsAddress && Host.Trim().Length > 0 && !LaunchGuard.IsSafeHost(Host.Trim())) err = "Der Host enthält ungültige Zeichen.";
         else if (!RemoveOtp && OtpInput.Trim().Length > 0 && Totp.TryParse(OtpInput, out var otpError) is null) err = $"Einmalcode (OTP): {otpError}";
         else if (!LaunchGuard.IsSafeUser(NullIfEmpty(Username))) err = "Der Benutzername enthält ungültige Zeichen.";
-        else if (IsRdp && !LaunchGuard.IsSafeUser(NullIfEmpty(Domain))) err = "Die Domäne enthält ungültige Zeichen.";
+        else if (ShowDomain && !LaunchGuard.IsSafeUser(NullIfEmpty(Domain))) err = "Die Domäne enthält ungültige Zeichen.";
         else if (IsRdp && NullIfEmpty(RdpGateway) is { } gw && !LaunchGuard.IsSafeHost(gw)) err = "RD-Gateway: Der Host enthält ungültige Zeichen.";
         else if (IsRdp && !LaunchGuard.IsSafeUser(NullIfEmpty(RdpGatewayUsername))) err = "RD-Gateway: Der Benutzername enthält ungültige Zeichen.";
         else if (PortText.Trim().Length > 0)
@@ -731,6 +738,12 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
             if (err is null && SshExtras.Validate() is { } sshErr) err = $"SSH: {sshErr}";
         }
 
+        if (err is null && ValidateEntryTypeOptions((HadPassword && !RemovePassword) || NewPassword.Length > 0) is { } optionError)
+        {
+            Error = optionError;
+            return Task.FromResult(false);
+        }
+
         if (err is not null)
         {
             Error = err;
@@ -741,9 +754,9 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
         Entry.Type = Type;
         Entry.Name = Name.Trim();
         Entry.FolderId = SelectedFolder.Id;
-        Entry.Host = IsWeb ? null : UsesRemoteId ? RemoteId.Normalize(Type, Host) : Host.Trim();
+        Entry.Host = !ShowHost ? null : UsesRemoteId ? RemoteId.Normalize(Type, Host) : NullIfEmpty(Host);
         Entry.Port = ShowPort ? port : null;
-        Entry.Url = IsWeb ? Url.Trim() : null;
+        Entry.Url = ShowUrl ? NullIfEmpty(Url) : null;
         Entry.Username = ShowUsername ? NullIfEmpty(Username) : null;
         Entry.SshKeyId = IsSsh ? SelectedSshKey?.Id : null;
         SshExtras.ApplyTo(Entry, IsSsh);
@@ -751,7 +764,7 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
         Entry.PortForwards = IsSsh ? forwards : [];
         Entry.HighlightMode = IsSsh ? SelectedHighlight?.Mode ?? HighlightMode.Default : HighlightMode.Default;
         Entry.HighlightSetId = IsSsh && SelectedHighlight?.Mode == HighlightMode.Set ? SelectedHighlight.Id : null;
-        Entry.Domain = IsRdp ? NullIfEmpty(Domain) : null;
+        Entry.Domain = ShowDomain ? NullIfEmpty(Domain) : null;
         Entry.RdpExternal = IsRdp && RdpExternal;
         Entry.RdpGateway = IsRdp ? NullIfEmpty(RdpGateway) : null;
         Entry.RdpGatewayUsername = IsRdp && Entry.RdpGateway is not null ? NullIfEmpty(RdpGatewayUsername) : null;
@@ -767,6 +780,7 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
         Entry.Icon = SelectedIcon?.Key;
         Entry.IconImage = IsWeb ? FaviconData : null;
         Entry.Color = SelectedColor?.Key;
+        ApplyEntryTypeOptions();
         return Task.FromResult(true);
     }
 

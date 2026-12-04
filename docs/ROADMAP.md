@@ -29,7 +29,15 @@ Technische Hintergründe stehen in [TECHSTACK.md](TECHSTACK.md), die Sitzungstyp
   - Schlüsselbibliothek, Agent, Jump-Host-Ketten.
   - Port-Weiterleitungen mit Status, SFTP-Dateibrowser.
   - Terminal-Darstellung pro Sitzung, Hervorhebungsregeln.
-- **Weitere Typen:** Web, VNC, TeamViewer, AnyDesk, Einmalcodes (TOTP), Passwort-Generator.
+- **Web eingebettet** (WebView2 unter Windows) mit Vorbelegung der Zugangsdaten, sonst Standardbrowser.
+- **Terminal-Typen:** Telnet, serielle Konsole (COM/USB), PowerShell/WinRM, kubectl/docker exec.
+- **Dateibrowser:** SFTP mit SCP-Rückfall, FTP/FTPS, Ordner hoch- und herunterladen.
+- **Weitere Typen:**
+  - Fernwartung: VNC, TeamViewer, AnyDesk, Splashtop, RustDesk, Chrome Remote Desktop, X2Go, NoMachine, Citrix.
+  - Infrastruktur: iDRAC/iLO/IPMI, Proxmox, ESXi, Hyper-V.
+  - Werkzeuge: Datenbank-Werkzeuge, SMB-Freigaben, Mosh, Azure Bastion, AWS SSM.
+  - Ohne Verbindung: Zugangsdaten, Dokumente (Markdown).
+- **VPN vor der Sitzung**, Einmalcodes (TOTP), Passwort-Generator.
 
 ### Auslieferung
 
@@ -40,22 +48,14 @@ Technische Hintergründe stehen in [TECHSTACK.md](TECHSTACK.md), die Sitzungstyp
 
 ---
 
-## In Arbeit
-
-| Thema | Stand |
-|---|---|
-| Neue Eintragstypen | Telnet, seriell, PowerShell/WinRM, Zugangsdaten, Notizen, FTP/SCP, iDRAC/iLO, VM-Konsolen, externe Starter, VPN vor der Sitzung, Web eingebettet (WebView). Siehe [SITZUNGSTYPEN.md](SITZUNGSTYPEN.md#kandidaten). |
-
----
-
 ## Offen
 
 ### Hohe Priorität
 
 | Punkt | Warum offen / nächster Schritt |
 |---|---|
-| **Test der Oberfläche** | RDP gegen echte Server (Kerberos, Gateway, Broker), Ordnerberechtigungen und Protokoll, SSH-Agent und Jump-Hosts, Installer-Update von Ende zu Ende. Macht der Benutzer selbst. |
-| **Installationsgröße** | 78,8 MiB statt der geplanten < 60 MiB. Haupttreiber: das Programm selbst (48 MB), die RDP-Bibliothek (9 MB) und die Grafikbibliotheken (16 MB). Mögliche Wege: Treiber nur bei Bedarf laden, Trimmen prüfen, Budget neu festlegen. Bis dahin schlägt der CI-Budget-Job fehl. |
+| **Test der Oberfläche** | RDP gegen echte Server (Kerberos, Gateway, Broker), Ordnerberechtigungen und Protokoll, SSH-Agent und Jump-Hosts, alle neuen Eintragstypen, Web-Tab, Installer-Update von Ende zu Ende. Macht der Benutzer selbst. |
+| **Installationsgröße** | 81 MiB statt der geplanten < 60 MiB. Haupttreiber: das Programm selbst (48 MB), die RDP-Bibliothek (9 MB) und die Grafikbibliotheken (16 MB). Mögliche Wege: Treiber nur bei Bedarf laden, Trimmen prüfen, Budget neu festlegen. Bis dahin schlägt der CI-Budget-Job fehl. |
 | **Authenticode-Signatur** | Damit Windows SmartScreen den Installer nicht blockiert. Braucht ein Code-Signing-Zertifikat. |
 
 ### Mittlere Priorität
@@ -77,6 +77,9 @@ Technische Hintergründe stehen in [TECHSTACK.md](TECHSTACK.md), die Sitzungstyp
 | RDP-Zwischenablage auf macOS/Linux | IronRDP liefert nur ein Windows-Backend. Extern über FreeRDP möglich. |
 | RDP-Drucker und mehrere Monitore eingebettet | IronRDP unterstützt es nicht. Extern möglich. |
 | SFTP: abgebrochene Übertragungen fortsetzen, Warteschlange | |
+| Rechte ändern über SCP-Rückfall und FTP | Heute nur über SFTP. |
+| Dokument-Anhänge | Heute nur Text. Braucht ein eigenes Speicherformat in allen Datenquellen. |
+| Web und Konsole eingebettet auf macOS/Linux | WebView2 und ConPTY gibt es nur unter Windows. Dort öffnen Standardbrowser bzw. externes Terminal. |
 | Plugin-Schnittstelle | Für eigene Sitzungstypen und Integrationen. |
 | GPU-Rendering mit weniger RAM | Mit GPU 143 MB im Leerlauf, davon ~95 MB Grafiktreiber. Standard bleibt Software-Rendering (47 MB). |
 

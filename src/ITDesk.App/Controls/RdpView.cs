@@ -21,8 +21,11 @@ public interface IRdpHost
 
     bool IsOffline { get; }
 
-    /// <summary>Sichtbare Größe des Controls in geräteunabhängigen Pixeln (gewünschte Desktopgröße).</summary>
-    void ViewSizeChanged(int width, int height);
+    /// <summary>Sichtbare Größe des Controls in geräteunabhängigen Pixeln und Skalierungsfaktor der Oberfläche (HiDPI).</summary>
+    void ViewSizeChanged(int width, int height, double scale);
+
+    /// <summary>Windows-Taste, Alt+Tab usw. per Tastatur-Hook abfangen, solange die Ansicht den Fokus hat.</summary>
+    bool CaptureSystemKeys { get; }
 
     /// <summary>Enter im getrennten Zustand.</summary>
     void RequestReconnect();
@@ -31,6 +34,7 @@ public interface IRdpHost
 /// <summary>
 /// Zeigt den Bildpuffer einer RDP-Sitzung (WriteableBitmap) und reicht Tastatur und Maus weiter.
 /// Strg+Tab / Strg+Umschalt+Tab bleiben der App (Tabwechsel); Strg+Alt+Ende sendet Strg+Alt+Entf.
+/// Auf HiDPI-Bildschirmen entspricht ein Server-Pixel einem physischen Pixel (der Server skaliert selbst).
 /// </summary>
 public sealed class RdpView : Control
 {
@@ -49,7 +53,7 @@ public sealed class RdpView : Control
     private WriteableBitmap? _remoteCursorImage;
     private bool _suppressText;   // Text zur gerade gedrückten Taste ist schon als Scancode unterwegs
     private WindowBase? _window;
-    private (int W, int H) _reportedSize;
+    private (int W, int H, double Scale) _reportedSize;
 
     public RdpView()
     {
@@ -87,19 +91,61 @@ public sealed class RdpView : Control
     {
         base.OnAttachedToVisualTree(e);
         _window = TopLevel.GetTopLevel(this) as WindowBase;
-        if (_window is not null) _window.Deactivated += OnWindowDeactivated;
+        if (_window is not null)
+        {
+            _window.Deactivated += OnWindowDeactivated;
+            _window.Activated += OnWindowActivated;
+            _window.ScalingChanged += OnScalingChanged;
+        }
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
-        if (_window is not null) _window.Deactivated -= OnWindowDeactivated;
+        if (_window is not null)
+        {
+            _window.Deactivated -= OnWindowDeactivated;
+            _window.Activated -= OnWindowActivated;
+            _window.ScalingChanged -= OnScalingChanged;
+        }
         _window = null;
+        if (OperatingSystem.IsWindows()) RdpKeyboardHook.Deactivate(this);
         _resizeTimer.Stop();
         _session?.ReleaseAll();
     }
 
-    private void OnWindowDeactivated(object? sender, EventArgs e) => _session?.ReleaseAll();
+    private void OnWindowDeactivated(object? sender, EventArgs e)
+    {
+        _session?.ReleaseAll();
+        UpdateKeyboardHook();
+    }
+
+    private void OnWindowActivated(object? sender, EventArgs e) => UpdateKeyboardHook();
+
+    /// <summary>Fenster auf einen Bildschirm mit anderer Skalierung verschoben: neue Größe/Skalierung melden.</summary>
+    private void OnScalingChanged(object? sender, EventArgs e)
+    {
+        InvalidateVisual();
+        ReportSize();
+    }
+
+    // ───────────────────────────── Tastatur-Hook (Windows-Taste, Alt+Tab) ─────────────────────────────
+
+    /// <summary>Hook nur, solange diese Ansicht den Fokus hat, das Fenster aktiv und die Sitzung verbunden ist.</summary>
+    private void UpdateKeyboardHook()
+    {
+        var want = OperatingSystem.IsWindows() && _host is { CaptureSystemKeys: true } && _session is { IsConnected: true }
+                   && IsKeyboardFocusWithin && _window is { IsActive: true };
+        if (!OperatingSystem.IsWindows()) return;
+        if (want) RdpKeyboardHook.Activate(this, SendHookedKey);
+        else RdpKeyboardHook.Deactivate(this);
+    }
+
+    /// <summary>Vom Hook abgefangene Taste an den Server.</summary>
+    private void SendHookedKey(RdpScancode key, bool pressed)
+    {
+        if (_session is { IsConnected: true } s) s.SendKey(key, pressed);
+    }
 
     // ───────────────────────────── Sitzung & Bild ─────────────────────────────
 
@@ -127,6 +173,7 @@ public sealed class RdpView : Control
             ReportSize();
         }
         SetRemoteCursor(null);
+        UpdateKeyboardHook();
     }
 
     private void OnFrameUpdated(RdpRect rect)
@@ -192,12 +239,13 @@ public sealed class RdpView : Control
     }
 
     /// <summary>
-    /// Zielrechteck: 1 Server-Pixel = 1 geräteunabhängiges Pixel; ist der Desktop größer als das Control
-    /// (Größenänderung läuft noch oder wird vom Server nicht unterstützt), wird gleichmäßig verkleinert.
+    /// Zielrechteck: 1 Server-Pixel = 1 physisches Pixel (bei 100 % = 1 geräteunabhängiges Pixel); ist der Desktop größer
+    /// als das Control (Größenänderung läuft noch oder wird vom Server nicht unterstützt), wird gleichmäßig verkleinert.
     /// </summary>
     private Rect DestRect(PixelSize size)
     {
-        var scale = Math.Min(1.0, Math.Min(Bounds.Width / size.Width, Bounds.Height / size.Height));
+        var dpi = RenderScaling();
+        var scale = Math.Min(1.0 / dpi, Math.Min(Bounds.Width / size.Width, Bounds.Height / size.Height));
         if (scale <= 0 || double.IsNaN(scale)) scale = 1;
         return new Rect(0, 0, size.Width * scale, size.Height * scale);
     }
@@ -217,13 +265,19 @@ public sealed class RdpView : Control
         }
     }
 
+    private double RenderScaling()
+    {
+        var s = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0;
+        return double.IsFinite(s) && s > 0 ? s : 1.0;
+    }
+
     private void ReportSize()
     {
         if (_host is null || Bounds.Width < 1 || Bounds.Height < 1) return;
-        var size = ((int)Math.Floor(Bounds.Width), (int)Math.Floor(Bounds.Height));
+        var size = ((int)Math.Floor(Bounds.Width), (int)Math.Floor(Bounds.Height), RenderScaling());
         if (size == _reportedSize) return;
         _reportedSize = size;
-        _host.ViewSizeChanged(size.Item1, size.Item2);
+        _host.ViewSizeChanged(size.Item1, size.Item2, size.Item3);
     }
 
     // ───────────────────────────── Zeiger ─────────────────────────────
@@ -334,6 +388,13 @@ public sealed class RdpView : Control
     {
         base.OnLostFocus(e);
         _session?.ReleaseAll();
+        UpdateKeyboardHook();
+    }
+
+    protected override void OnGotFocus(FocusChangedEventArgs e)
+    {
+        base.OnGotFocus(e);
+        UpdateKeyboardHook();
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
@@ -359,6 +420,20 @@ public sealed class RdpView : Control
             var del = new RdpScancode(0x53, true);
             s.SendKey(del, true);
             s.SendKey(del, false);
+            e.Handled = true;
+            return;
+        }
+
+        if (e.PhysicalKey == PhysicalKey.Pause)
+        {
+            // Strg+Pause = Untbr (E0 46), sonst Pause mit Präfix E1
+            if ((e.KeyModifiers & KeyModifiers.Control) != 0)
+            {
+                var brk = new RdpScancode(0x46, true);
+                s.SendKey(brk, true);
+                s.SendKey(brk, false);
+            }
+            else s.SendPause();
             e.Handled = true;
             return;
         }

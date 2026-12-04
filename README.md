@@ -48,6 +48,12 @@ dotnet run --project tools/DemoData
   - Text-Zwischenablage in beide Richtungen (Windows).
   - Strg+Tab bleibt beim Tabwechsel; Strg+Alt+Ende oder der Knopf „Strg+Alt+Entf“ senden Strg+Alt+Entf.
   - Extern über mstsc/FreeRDP weiterhin möglich: pro Sitzung („Extern starten“) oder über das Kontextmenü.
+- **RDP-Erweiterungen** (Abschnitt „RDP“ im Sitzungseditor):
+  - Kerberos (Negotiate) mit automatischem Rückfall auf NTLM; Umleitungen des Verbindungsbrokers werden verfolgt.
+  - HiDPI: der Skalierungsfaktor geht an den Server, das Bild ist gestochen scharf.
+  - Ton (lokal, auf dem Server oder aus), lokale Laufwerke und Smartcards (Windows).
+  - Windows-Taste und Alt+Tab an den Server (Windows, pro Sitzung einschaltbar), Pause-Taste.
+  - RD-Gateway, Drucker und mehrere Monitore starten automatisch extern über mstsc/FreeRDP; ebenso alles, was eingebettet nicht geht (Details in [docs/SITZUNGSTYPEN.md](docs/SITZUNGSTYPEN.md)).
 - **Team-Server – PostgreSQL oder Microsoft SQL Server** mit lokaler Kopie für den Offline-Betrieb:
   - Unterstützt: PostgreSQL 14 bis 18 sowie SQL Server 2016 SP1 bis 2025 (auch Express), jeweils unter Windows, Linux oder in Docker.
   - Datei → Team-Server hinzufügen … / Team-Server einrichten …; der Assistent richtet eine leere Datenbank ein (Schema, Rollen, erster Administrator) oder erzeugt ein SQL-Skript für den DBA.
@@ -111,7 +117,7 @@ dotnet run --project tools/DemoData
 | Strg+Tab / Strg+Umschalt+Tab | Tab wechseln |
 | Enter (nach Verbindungsende) | Erneut verbinden |
 
-Im RDP-Tab gehen alle Tasten an den Server – außer Strg+Tab / Strg+Umschalt+Tab (Tab wechseln). Strg+Alt+Ende sendet Strg+Alt+Entf, Enter nach Verbindungsende verbindet erneut.
+Im RDP-Tab gehen alle Tasten an den Server – außer Strg+Tab / Strg+Umschalt+Tab (Tab wechseln). Strg+Alt+Ende sendet Strg+Alt+Entf, Enter nach Verbindungsende verbindet erneut. Windows-Taste und Alt+Tab gehen nur an den Server, wenn das in der Sitzung („RDP“ → „Windows-Taste und Alt+Tab an den Server senden“) eingeschaltet ist.
 
 Bekannte Host-Schlüssel und bestätigte RDP-Zertifikate liegen in `%APPDATA%\IT-Desk\known_hosts.json` (macOS/Linux: `~/.config/IT-Desk/`).
 

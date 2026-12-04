@@ -94,6 +94,30 @@ public sealed class Entry : ItemBase
     /// <summary>RDP extern (mstsc / FreeRDP) statt im eingebetteten Tab öffnen.</summary>
     public bool RdpExternal { get; set; }
 
+    /// <summary>RD-Gateway („host“ oder „host:port“); gesetzt = Verbindung startet extern (mstsc / FreeRDP).</summary>
+    public string? RdpGateway { get; set; }
+
+    /// <summary>Eigener Benutzer für das Gateway (z. B. „DOMÄNE\benutzer“); null = Anmeldedaten der Sitzung.</summary>
+    public string? RdpGatewayUsername { get; set; }
+
+    /// <summary>Wo der Ton der Sitzung abgespielt wird.</summary>
+    public RdpAudioMode RdpAudio { get; set; }
+
+    /// <summary>Lokale Laufwerke im Server bereitstellen.</summary>
+    public bool RdpRedirectDrives { get; set; }
+
+    /// <summary>Lokale Drucker umleiten (nur extern möglich).</summary>
+    public bool RdpRedirectPrinters { get; set; }
+
+    /// <summary>Smartcards umleiten.</summary>
+    public bool RdpRedirectSmartCards { get; set; }
+
+    /// <summary>Alle Monitore verwenden (nur extern möglich).</summary>
+    public bool RdpMultiMonitor { get; set; }
+
+    /// <summary>Windows-Taste, Alt+Tab usw. an den Server senden, solange der Tab den Fokus hat (Windows).</summary>
+    public bool RdpSystemKeys { get; set; }
+
     // ---- SSH ----
 
     /// <summary>SSH-Schlüssel aus der Schlüsselverwaltung der Datenquelle.</summary>
@@ -119,6 +143,14 @@ public sealed class Entry : ItemBase
 
     /// <summary>Host, URL bzw. Fernwartungs-ID zur Anzeige.</summary>
     public string? Target => Type == ConnectionType.Web ? Url : Host;
+}
+
+/// <summary>Ton einer RDP-Sitzung: lokal abspielen, auf dem Server lassen oder aus.</summary>
+public enum RdpAudioMode
+{
+    Local = 0,
+    Remote = 1,
+    Off = 2,
 }
 
 /// <summary>Was beim Speichern eines Eintrags mit dem Passwort passieren soll.</summary>

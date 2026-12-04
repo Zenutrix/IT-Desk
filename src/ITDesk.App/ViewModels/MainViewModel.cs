@@ -1206,14 +1206,18 @@ public partial class MainViewModel : ViewModelBase
                 await OpenSshTabAsync(entry, password);
                 return;
             }
-            if (entry.Type == ConnectionType.Rdp && !external && !entry.RdpExternal)
+            // Was IronRDP nicht kann (Gateway, Drucker, Multi-Monitor …), startet automatisch extern.
+            var rdpExternalReason = entry.Type == ConnectionType.Rdp ? ITDesk.Protocols.Rdp.RdpExternalPolicy.ExternalReason(entry) : null;
+            if (entry.Type == ConnectionType.Rdp && !external && !entry.RdpExternal && rdpExternalReason is null)
             {
                 OpenRdpTab(entry, password);
                 return;
             }
             var result = await _launchers[entry.Type].LaunchAsync(entry, password);
             if (result.CopyPasswordToClipboard && password is not null) await CopySensitiveAsync(password);
-            StatusText = result.Message;
+            StatusText = rdpExternalReason is not null && !external && !entry.RdpExternal && result.Success
+                ? $"{result.Message} (extern wegen {rdpExternalReason})"
+                : result.Message;
         }
         catch (Exception ex)
         {
@@ -1242,7 +1246,10 @@ public partial class MainViewModel : ViewModelBase
         if (!LaunchGuard.IsSafeHost(entry.Host)) { StatusText = "Ungültiger oder fehlender Host."; return; }
         if (!LaunchGuard.IsValidPort(entry.Port)) { StatusText = "Ungültiger Port."; return; }
         var entryId = _entries.ContainsKey(entry.Id) ? entry.Id : (Guid?)null;
-        var tab = new RdpTabViewModel(this, entryId, entry.Name, entry.Host!, entry.Port ?? 3389, entry.Username, entry.Domain, password);
+        var tab = new RdpTabViewModel(this, entryId, entry.Name, entry.Host!, entry.Port ?? 3389, entry.Username, entry.Domain, password)
+        {
+            Extras = ITDesk.Protocols.Rdp.RdpExtras.From(entry),
+        };
         Tabs.Add(tab);
         SelectedTab = tab;
         StatusText = $"RDP-Sitzung „{entry.Name}“ geöffnet.";

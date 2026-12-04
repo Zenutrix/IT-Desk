@@ -36,6 +36,14 @@ internal sealed class EntryPayload
 
     // RDP
     public bool RdpExternal { get; set; }
+    public string? RdpGateway { get; set; }
+    public string? RdpGatewayUsername { get; set; }
+    public RdpAudioMode RdpAudio { get; set; }
+    public bool RdpRedirectDrives { get; set; }
+    public bool RdpRedirectPrinters { get; set; }
+    public bool RdpRedirectSmartCards { get; set; }
+    public bool RdpMultiMonitor { get; set; }
+    public bool RdpSystemKeys { get; set; }
 
     // SSH (ab Format 2)
     public Guid? SshKeyId { get; set; }

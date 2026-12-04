@@ -6,7 +6,7 @@
 
 | Typ | Umsetzung | Hinweise |
 |---|---|---|
-| RDP | eingebettet (IronRDP) oder extern (mstsc / FreeRDP) | NLA/TLS, Zertifikatsprüfung (TOFU), dynamische Größe, Text-Zwischenablage (Windows); extern pro Sitzung oder über das Kontextmenü |
+| RDP | eingebettet (IronRDP) oder extern (mstsc / FreeRDP) | NLA/TLS mit Kerberos oder NTLM, Zertifikatsprüfung (TOFU), dynamische Größe mit HiDPI-Skalierung, Verbindungsbroker, Ton, Laufwerke und Smartcard (Windows), Text-Zwischenablage (Windows), Windows-Taste/Alt+Tab; RD-Gateway, Drucker und Multi-Monitor automatisch extern |
 | SSH | eingebettet (eigenes Terminal) | Schlüssel aus Bibliothek, Agent (OpenSSH/Pageant), Jump-Host, Port-Weiterleitung, OTP, Hervorhebung |
 | SFTP | eingebettet (Dateibrowser-Tab) | aus jeder SSH-Sitzung („Dateien“) oder Kontextmenü |
 | Web | Standardbrowser, Favicon | eingebettet (WebView) geplant |
@@ -14,19 +14,25 @@
 | TeamViewer | extern (`-i ID`, sonst URI) | Passwort per Zwischenablage |
 | AnyDesk | extern (`--with-password` über stdin) | |
 
-### RDP eingebettet – offene Punkte
+### RDP eingebettet – Funktionsumfang und Rückfall auf extern
 
-| Punkt | Stand |
-|---|---|
-| Kerberos | Nur NTLM. Verlangt der Server Kerberos (NTLM per Richtlinie gesperrt), extern verbinden. |
-| Verbindungsbroker / Umleitung | Server-Umleitung (RD-Verbindungsbroker) wird erkannt und gemeldet, aber nicht verfolgt. |
-| RD-Gateway | Nicht unterstützt (IronRDP kann nur RDCleanPath über Devolutions Gateway). |
-| Zwischenablage auf macOS/Linux | IronRDP liefert nur ein Windows-Backend; dort bisher ohne Zwischenablage. Dateien über die Zwischenablage sind abgeschaltet. |
-| Windows-Taste, Alt+Tab | Systemkürzel fängt Windows ab, bevor sie das Fenster erreichen (bräuchte einen Tastatur-Hook). |
-| Pause-Taste | Nicht zugeordnet (Sonderfall E1-Präfix). |
-| HiDPI | Der Desktop wird in geräteunabhängigen Pixeln angefordert und hochskaliert; die Übergabe des Skalierungsfaktors an den Server fehlt noch. |
-| Ohne Display Control | Ältere Server ohne dynamische Größe: Bild wird verkleinert; beim nächsten Verbinden passt die Größe wieder. |
-| Ton, Laufwerke, Drucker, Smartcard, Multi-Monitor | Noch nicht umgesetzt. |
+Die Einstellungen stehen im Sitzungseditor im Abschnitt **RDP**. Was der eingebettete Tab (IronRDP) nicht kann, startet **automatisch extern** (Windows: mstsc, macOS/Linux: FreeRDP); die Statusleiste nennt den Grund. Für mstsc erzeugt IT-Desk dazu eine kurzlebige `.rdp`-Datei im Temp-Ordner (ohne Passwort, nach 45 Sekunden gelöscht); ohne besondere Einstellungen startet mstsc wie bisher mit `/v:` und seinen Standardwerten.
+
+| Punkt | Eingebettet | Extern |
+|---|---|---|
+| Kerberos | Ja: bei Hostnamen wird per Negotiate angemeldet – Kerberos, wenn zur Domäne des Benutzers ein KDC gefunden wird (KDC-Anfragen über TCP bzw. KDC-Proxy), sonst NTLM. Scheitert Kerberos selbst (kein KDC, unbekannter Dienstname, Ticket abgelehnt), folgt automatisch ein zweiter Versuch mit NTLM. Bei IP-Adressen gleich NTLM. | Lehnt der Server NTLM ab (NTLM gesperrt, „Protected Users“) und ist Kerberos nicht möglich, öffnet die Sitzung automatisch extern. |
+| Verbindungsbroker / Umleitung | Ja: die Umleitung wird verfolgt – Verbindung direkt zum Zielserver (FQDN, sonst Netzwerkadresse), auch bei Umleitung während der Sitzung; höchstens drei Umleitungen. | Enthält die Umleitung nur ein Routing-Token (kein Zielserver), kann IronRDP das Token nicht mitsenden → automatisch extern. |
+| RD-Gateway | – (IronRDP kann nur RDCleanPath über Devolutions Gateway) | Immer extern: mstsc `gatewayhostname`, FreeRDP 3 `/gateway:g:…`, FreeRDP 2 `/g:`. Ohne eigenen Gateway-Benutzer gelten die Sitzungsdaten auch fürs Gateway (`promptcredentialonce`); mit eigenem Benutzer fragt mstsc/FreeRDP das Gateway-Passwort selbst ab (es wird nicht gespeichert und nie auf die Befehlszeile gelegt). |
+| HiDPI | Ja: der Desktop wird in physischen Pixeln angefordert und der Skalierungsfaktor (DesktopScaleFactor/DeviceScaleFactor) über einen eigenen Display-Control-Kanal gemeldet, auch beim Wechsel auf einen Bildschirm mit anderer Skalierung. Ohne Display Control (ältere Server) bleibt die Auflösung, die Schrift dann klein. | – |
+| Windows-Taste, Alt+Tab | Ja (Windows, pro Sitzung einschaltbar): Low-Level-Tastatur-Hook wie bei mstsc, nur solange der RDP-Tab den Fokus hat und das Fenster aktiv ist (Windows-Taste, Alt+Tab, Alt+Esc, Strg+Esc, Alt+Leertaste). Win+L und Strg+Alt+Entf bleiben beim lokalen Windows. | – |
+| Pause-Taste | Ja (Präfix E1; Strg+Pause sendet Untbr). | – |
+| Ton | Ja: lokal abspielen (RDPSND), auf dem Server lassen oder aus. Ohne Audiogerät erscheint ein Hinweis. | mstsc `audiomode`, FreeRDP `/sound` bzw. `/audio-mode:` |
+| Laufwerke | Windows: alle lokalen Laufwerke (fest, wechselbar, Netzwerk) | macOS/Linux automatisch extern (`/drives`); mstsc `drivestoredirect:s:*` |
+| Smartcard | Windows: Durchreichen an den lokalen Smartcard-Dienst (WinSCard) | macOS/Linux automatisch extern (`/smartcard`) |
+| Drucker | – (IronRDP hat keine Druckerumleitung) | Immer extern (`redirectprinters`, `/printer`) |
+| Mehrere Monitore | – (ein Tab = ein Monitor) | Immer extern (`use multimon`, `/multimon`) |
+| Zwischenablage auf macOS/Linux | Nicht möglich: IronRDP liefert nur ein Windows-Backend, und die .NET-Bindings bieten keine Schnittstelle für ein eigenes. Unter Windows Text in beide Richtungen; Dateien über die Zwischenablage sind abgeschaltet. | FreeRDP bringt eine eigene Zwischenablage mit. |
+| Ohne Display Control | Ältere Server ohne dynamische Größe: Bild wird verkleinert; beim nächsten Verbinden passt die Größe wieder. | – |
 
 ## Kandidaten
 
@@ -37,7 +43,6 @@
 | **Telnet** | Alte Switches, Konsolenserver, Drucker | eingebettet im vorhandenen Terminal, eigener Telnet-Client (RFC 854, NAWS, kein Klartext-Passwort speichern ohne Warnung) | klein |
 | **Seriell (COM/USB-Konsole)** | Erstkonfiguration von Switches/Firewalls | eingebettet im Terminal über `System.IO.Ports`. Baudrate, Parität, Flusssteuerung pro Sitzung | klein–mittel |
 | **PowerShell Remoting / WinRM** | Windows-Server ohne RDP verwalten | extern (`pwsh -c Enter-PSSession`) oder eingebettet über ein PTY | mittel |
-| **RDP-Gateway / RD Web** | Zugriff über RD-Gateway | Gateway-Feld in RDP-Sitzungen, Übergabe an mstsc/FreeRDP (`/g:`) | klein |
 | **Zugangsdaten (ohne Verbindung)** | Admin-Konten, WLAN-Schlüssel, Lizenzen, Router-PINs | neuer Eintragstyp ohne Host: nur Felder, Passwort und OTP | klein |
 | **Dokument / Notiz** | Netzpläne, Checklisten pro Kunde | Eintragstyp mit Markdown-Text und Anhängen in der Datenquelle | mittel |
 

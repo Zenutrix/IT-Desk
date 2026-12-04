@@ -199,6 +199,14 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
         SelectedHighlight = HighlightOptions.FirstOrDefault(o => o.Mode == entry.HighlightMode && o.Id == entry.HighlightSetId) ?? HighlightOptions[0];
         UseAgent = entry.UseAgent;
         RdpExternal = entry.RdpExternal;
+        RdpGateway = entry.RdpGateway ?? "";
+        RdpGatewayUsername = entry.RdpGatewayUsername ?? "";
+        RdpAudioIndex = (int)entry.RdpAudio is >= 0 and <= 2 ? (int)entry.RdpAudio : 0;
+        RdpRedirectDrives = entry.RdpRedirectDrives;
+        RdpRedirectPrinters = entry.RdpRedirectPrinters;
+        RdpRedirectSmartCards = entry.RdpRedirectSmartCards;
+        RdpMultiMonitor = entry.RdpMultiMonitor;
+        RdpSystemKeys = entry.RdpSystemKeys;
         foreach (var pf in entry.PortForwards) PortForwards.Add(PortForwardRow.From(pf));
         HadOtp = entry.HasOtp;
         _otpTimer.Tick += (_, _) => OnPropertyChanged(nameof(OtpStatus));
@@ -415,6 +423,7 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
     private static readonly EditorSection SectionGeneral = new("general", "Verbindung", Icons.Link);
     private static readonly EditorSection SectionLogin = new("login", "Anmeldung", Icons.User);
     private static readonly EditorSection SectionSsh = new("ssh", "SSH", Icons.Ssh);
+    private static readonly EditorSection SectionRdp = new("rdp", "RDP", Icons.Rdp);
     private static readonly EditorSection SectionLook = new("look", "Darstellung", Icons.Star);
     private static readonly EditorSection SectionNotes = new("notes", "Notizen", Icons.Notes);
 
@@ -425,7 +434,9 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
     {
         EditorSection[] wanted = Type == ConnectionType.Ssh
             ? [SectionGeneral, SectionLogin, SectionSsh, SectionLook, SectionNotes]
-            : [SectionGeneral, SectionLogin, SectionLook, SectionNotes];
+            : Type == ConnectionType.Rdp
+                ? [SectionGeneral, SectionLogin, SectionRdp, SectionLook, SectionNotes]
+                : [SectionGeneral, SectionLogin, SectionLook, SectionNotes];
         if (Sections.SequenceEqual(wanted)) return;
         var selected = SelectedSection;
         Sections.Clear();
@@ -434,12 +445,13 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
     }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowGeneral), nameof(ShowLogin), nameof(ShowSsh), nameof(ShowLook), nameof(ShowNotes))]
+    [NotifyPropertyChangedFor(nameof(ShowGeneral), nameof(ShowLogin), nameof(ShowSsh), nameof(ShowRdp), nameof(ShowLook), nameof(ShowNotes))]
     public partial EditorSection? SelectedSection { get; set; }
 
     public bool ShowGeneral => SelectedSection?.Key is null or "general";
     public bool ShowLogin => SelectedSection?.Key == "login";
     public bool ShowSsh => SelectedSection?.Key == "ssh";
+    public bool ShowRdp => SelectedSection?.Key == "rdp";
     public bool ShowLook => SelectedSection?.Key == "look";
     public bool ShowNotes => SelectedSection?.Key == "notes";
 
@@ -485,6 +497,51 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
 
     /// <summary>RDP extern (mstsc / FreeRDP) statt eingebettet öffnen.</summary>
     [ObservableProperty] public partial bool RdpExternal { get; set; }
+
+    // ---- RDP: Gateway, Umleitungen, Tasten ----
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RdpExternalNote), nameof(HasRdpExternalNote), nameof(HasRdpGateway))]
+    public partial string RdpGateway { get; set; } = "";
+
+    public bool HasRdpGateway => !string.IsNullOrWhiteSpace(RdpGateway);
+
+    [ObservableProperty] public partial string RdpGatewayUsername { get; set; } = "";
+
+    public IReadOnlyList<string> RdpAudioOptions { get; } = ["Auf diesem Computer abspielen", "Auf dem Server abspielen", "Kein Ton"];
+    [ObservableProperty] public partial int RdpAudioIndex { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RdpExternalNote), nameof(HasRdpExternalNote))]
+    public partial bool RdpRedirectDrives { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RdpExternalNote), nameof(HasRdpExternalNote))]
+    public partial bool RdpRedirectPrinters { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RdpExternalNote), nameof(HasRdpExternalNote))]
+    public partial bool RdpRedirectSmartCards { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RdpExternalNote), nameof(HasRdpExternalNote))]
+    public partial bool RdpMultiMonitor { get; set; }
+
+    [ObservableProperty] public partial bool RdpSystemKeys { get; set; }
+
+    /// <summary>Hinweis, dass die Sitzung wegen dieser Einstellungen automatisch extern startet.</summary>
+    public string? RdpExternalNote => ITDesk.Protocols.Rdp.RdpExternalPolicy.ExternalReason(new ITDesk.Protocols.Rdp.RdpExtras
+    {
+        Gateway = NullIfEmpty(RdpGateway),
+        Drives = RdpRedirectDrives,
+        Printers = RdpRedirectPrinters,
+        SmartCards = RdpRedirectSmartCards,
+        MultiMonitor = RdpMultiMonitor,
+    }, OperatingSystem.IsWindows()) is { } reason
+        ? $"Startet automatisch extern (mstsc / FreeRDP) wegen: {reason}."
+        : null;
+
+    public bool HasRdpExternalNote => RdpExternalNote is not null;
     public System.Collections.ObjectModel.ObservableCollection<PortForwardRow> PortForwards { get; } = [];
     public IReadOnlyList<string> PortForwardKinds { get; } = PortForwardRow.KindNames;
 
@@ -631,6 +688,8 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
         else if (!RemoveOtp && OtpInput.Trim().Length > 0 && Totp.TryParse(OtpInput, out var otpError) is null) err = $"Einmalcode (OTP): {otpError}";
         else if (!LaunchGuard.IsSafeUser(NullIfEmpty(Username))) err = "Der Benutzername enthält ungültige Zeichen.";
         else if (IsRdp && !LaunchGuard.IsSafeUser(NullIfEmpty(Domain))) err = "Die Domäne enthält ungültige Zeichen.";
+        else if (IsRdp && NullIfEmpty(RdpGateway) is { } gw && !LaunchGuard.IsSafeHost(gw)) err = "RD-Gateway: Der Host enthält ungültige Zeichen.";
+        else if (IsRdp && !LaunchGuard.IsSafeUser(NullIfEmpty(RdpGatewayUsername))) err = "RD-Gateway: Der Benutzername enthält ungültige Zeichen.";
         else if (PortText.Trim().Length > 0)
         {
             if (int.TryParse(PortText.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var p) && p is > 0 and <= 65535) port = p;
@@ -650,7 +709,7 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
         if (err is not null)
         {
             Error = err;
-            GoTo(err.StartsWith("Port-Weiterleitung") ? "ssh" : err.Contains("Benutzername") || err.Contains("Domäne") || err.Contains("OTP") ? "login" : "general");
+            GoTo(err.StartsWith("Port-Weiterleitung") ? "ssh" : err.StartsWith("RD-Gateway") ? "rdp" : err.Contains("Benutzername") || err.Contains("Domäne") || err.Contains("OTP") ? "login" : "general");
             return Task.FromResult(false);
         }
 
@@ -669,6 +728,14 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
         Entry.HighlightSetId = IsSsh && SelectedHighlight?.Mode == HighlightMode.Set ? SelectedHighlight.Id : null;
         Entry.Domain = IsRdp ? NullIfEmpty(Domain) : null;
         Entry.RdpExternal = IsRdp && RdpExternal;
+        Entry.RdpGateway = IsRdp ? NullIfEmpty(RdpGateway) : null;
+        Entry.RdpGatewayUsername = IsRdp && Entry.RdpGateway is not null ? NullIfEmpty(RdpGatewayUsername) : null;
+        Entry.RdpAudio = IsRdp ? (RdpAudioMode)Math.Clamp(RdpAudioIndex, 0, 2) : RdpAudioMode.Local;
+        Entry.RdpRedirectDrives = IsRdp && RdpRedirectDrives;
+        Entry.RdpRedirectPrinters = IsRdp && RdpRedirectPrinters;
+        Entry.RdpRedirectSmartCards = IsRdp && RdpRedirectSmartCards;
+        Entry.RdpMultiMonitor = IsRdp && RdpMultiMonitor;
+        Entry.RdpSystemKeys = IsRdp && RdpSystemKeys;
         Entry.Description = NullIfEmpty(Description);
         Entry.Notes = string.IsNullOrWhiteSpace(Notes) ? null : Notes;
         Entry.IsFavorite = IsFavorite;

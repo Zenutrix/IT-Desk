@@ -118,6 +118,35 @@ public sealed class ItDeskFileV2Tests : IDisposable
     }
 
     [Fact]
+    public async Task Rdp_extras_roundtrip()
+    {
+        var rdp = new Entry
+        {
+            Name = "Gateway-Server", Type = ConnectionType.Rdp, Host = "rds.example.test",
+            RdpGateway = "gw.example.test:443", RdpGatewayUsername = @"EXAMPLE\gw", RdpAudio = RdpAudioMode.Remote,
+            RdpRedirectDrives = true, RdpRedirectPrinters = true, RdpRedirectSmartCards = true, RdpMultiMonitor = true, RdpSystemKeys = true,
+        };
+        var ssh = new Entry { Name = "Linux", Type = ConnectionType.Ssh, Host = "192.0.2.5", RdpGateway = "gw", RdpRedirectDrives = true }; // gilt nur für RDP
+        await using (var file = await ItDeskFile.CreateAsync(_path, Pw))
+        {
+            await file.SaveEntryAsync(rdp, PasswordChange.Keep);
+            await file.SaveEntryAsync(ssh, PasswordChange.Keep);
+        }
+        await using (var file = await ItDeskFile.OpenAsync(_path, Pw))
+        {
+            var entries = await file.GetEntriesAsync();
+            var r = entries.Single(x => x.Name == "Gateway-Server");
+            Assert.Equal("gw.example.test:443", r.RdpGateway);
+            Assert.Equal(@"EXAMPLE\gw", r.RdpGatewayUsername);
+            Assert.Equal(RdpAudioMode.Remote, r.RdpAudio);
+            Assert.True(r.RdpRedirectDrives && r.RdpRedirectPrinters && r.RdpRedirectSmartCards && r.RdpMultiMonitor && r.RdpSystemKeys);
+            var s = entries.Single(x => x.Name == "Linux");
+            Assert.Null(s.RdpGateway);
+            Assert.False(s.RdpRedirectDrives);
+        }
+    }
+
+    [Fact]
     public async Task Ssh_keys_keep_secret_separate_and_secret_can_stay_unchanged()
     {
         var key = new SshKey { Name = "Netzwerk", KeyType = "ssh-ed25519", Fingerprint = "SHA256:abc", PublicKey = "ssh-ed25519 AAAA test" };

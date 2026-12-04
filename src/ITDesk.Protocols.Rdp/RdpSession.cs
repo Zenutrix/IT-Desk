@@ -1,8 +1,11 @@
+using System.Buffers.Binary;
+using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Devolutions.IronRdp;
+using ITDesk.Core;
 
 namespace ITDesk.Protocols.Rdp;
 
@@ -29,6 +32,19 @@ public sealed class RdpSession : IDisposable
     private DecodedImage? _image;
     private InputDatabase? _input;
     private WinCliprdr? _cliprdr;
+    private NativeAudio? _audio;
+    private DirectDvcEventQueue? _dvcQueue;
+    private DirectDvcConfig? _dvcConfig; // muss so lange leben wie der Konnektor
+    private bool _rdpdrActive;
+    private Task? _pollLoop;
+    private volatile bool _authPhase, _kdcContacted, _kdcFailed;
+
+    // Eigenes Display Control (MS-RDPEDISP)
+    private (uint Channel, ulong Endpoint)? _dcChannel;
+    private bool _dcReady;
+    private int _scale = 100;
+    private (int W, int H, int Scale)? _desiredLayout;
+    private (int W, int H, int Scale)? _sentLayout;
     private byte[] _frame = [];
     private int _width, _height;
     private Task? _readLoop;
@@ -53,6 +69,9 @@ public sealed class RdpSession : IDisposable
     /// <summary>Zeigerform hat sich geändert.</summary>
     public event Action<RdpPointer>? PointerChanged;
 
+    /// <summary>Umleitung während der Sitzung ohne verwendbares Ziel (nur extern möglich).</summary>
+    public bool RedirectFailed { get; private set; }
+
     /// <summary>Verbindung beendet: null = regulär getrennt, sonst Fehlertext.</summary>
     public event Action<string?>? Closed;
 
@@ -66,6 +85,21 @@ public sealed class RdpSession : IDisposable
     public int Width => _width;
     public int Height => _height;
 
+    /// <summary>Host, mit dem tatsächlich verbunden wurde (nach Umleitung durch den Verbindungsbroker ggf. ein anderer).</summary>
+    public string? ConnectedHost { get; private set; }
+
+    /// <summary>Anmeldung lief über Kerberos (ein KDC wurde kontaktiert).</summary>
+    public bool UsedKerberos { get; private set; }
+
+    /// <summary>Während der Sitzung auf einen anderen Server umgeleitet: neu verbinden mit diesem Host.</summary>
+    public string? RedirectedTo { get; private set; }
+
+    /// <summary>Hinweis, falls Ton gewünscht, aber nicht verfügbar ist.</summary>
+    public string? AudioWarning { get; private set; }
+
+    /// <summary>Ton wird lokal abgespielt.</summary>
+    public bool AudioActive => _audio is not null;
+
     /// <summary>Zwischenablage aktiv (Windows und Kanal erfolgreich eingerichtet).</summary>
     public bool ClipboardActive => _cliprdr is not null;
 
@@ -77,13 +111,21 @@ public sealed class RdpSession : IDisposable
             lock (_stageLock)
             {
                 if (_stage is null || _nativeDisposed) return false;
+                if (_dvcQueue is not null) return _dcReady;
                 try { return _stage.DisplayControlState == DisplayControlState.Ready; }
                 catch (IronRdpException) { return false; }
             }
         }
     }
 
+    /// <summary>Skalierung in Prozent, die dem Server gemeldet wird.</summary>
+    public int ScaleFactor => _scale;
+
     // ───────────────────────────── Verbinden ─────────────────────────────
+
+    private const int MaxRedirects = 3;
+    private const int MaxKdcReplyLength = 1024 * 1024;
+    private const uint SmartCardDeviceId = 100; // Laufwerke bekommen IDs ab 1
 
     public async Task ConnectAsync(RdpConnectOptions options, CancellationToken ct = default)
     {
@@ -93,96 +135,161 @@ public sealed class RdpSession : IDisposable
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _cts.Token);
         var token = linked.Token;
         var host = RdpHelpers.Unbracket(options.Host);
-        var duringAuth = false;
+        var port = options.Port;
+        var package = RdpHelpers.PreferredPackage(host);
+        var redirects = 0;
+        _scale = RdpHelpers.NormalizeScale(options.ScaleFactor);
 
-        try
+        while (true)
         {
-            var (user, domain) = RdpHelpers.SplitUser(options.Username, options.Domain);
-            var (width, height) = RdpHelpers.NormalizeSize(options.Width, options.Height);
-            var config = BuildConfig(user, domain, options.Password, width, height);
-
-            // TCP
-            _tcp = new TcpClient { NoDelay = true };
-            using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(token))
+            _authPhase = false;
+            _kdcContacted = false;
+            _kdcFailed = false;
+            try
             {
-                timeout.CancelAfter(ConnectTimeout);
-                try
-                {
-                    await _tcp.ConnectAsync(host, options.Port, timeout.Token).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (!token.IsCancellationRequested)
-                {
-                    throw new TimeoutException();
-                }
+                var result = await ConnectOnceAsync(host, port, options, package, token).ConfigureAwait(false);
+                StartSession(result);
+                ConnectedHost = host;
+                UsedKerberos = _kdcContacted;
+                return;
             }
-            var clientAddr = _tcp.Client.LocalEndPoint?.ToString() ?? throw new IOException("Kein lokaler Endpunkt.");
-
-            // X.224-Aushandlung bis zum TLS-Upgrade
-            var connector = ClientConnector.New(config, clientAddr);
-            connector.WithDynamicChannelDisplayControl();
-            AttachClipboard(connector);
-
-            var writeBuf = WriteBuf.New();
-            var framedTcp = new Framed<NetworkStream>(_tcp.GetStream());
-            while (!connector.ShouldPerformSecurityUpgrade())
-                await Connection.SingleSequenceStep(connector, writeBuf, framedTcp, token).ConfigureAwait(false);
-
-            // TLS mit eigener Zertifikatsprüfung (IronRDP selbst prüft nichts)
-            var serverPublicKey = await UpgradeToTlsAsync(host, options.Port, token).ConfigureAwait(false);
-            var framed = new Framed<SslStream>(_ssl!);
-            connector.MarkSecurityUpgradeAsDone();
-
-            // NLA (CredSSP) – hier gehen die Zugangsdaten an den Server
-            if (connector.ShouldPerformCredssp())
+            catch (ServerRedirectionException rex) when (!token.IsCancellationRequested)
             {
-                duringAuth = true;
-                await PerformCredsspAsync(connector, host, serverPublicKey, writeBuf, framed, token).ConfigureAwait(false);
-                if (connector.ShouldPerformCredssp()) connector.MarkCredsspAsDone();
+                // Verbindungsbroker: der Server wartet, bis wir trennen, dann direkt zum Zielserver.
+                CleanupAttempt();
+                var target = await RedirectTargetAsync(rex.Redirection, token).ConfigureAwait(false);
+                if (target is null)
+                    throw new RdpConnectException(RdpErrorKind.NeedsExternal, "Der Verbindungsbroker leitet mit einem Routing-Token um – dem kann die eingebettete Sitzung nicht folgen.", rex);
+                if (++redirects > MaxRedirects)
+                    throw new RdpConnectException(RdpErrorKind.NeedsExternal, "Der Verbindungsbroker leitet wiederholt um.", rex);
+                host = target;
+                port = 3389;
+                package = RdpHelpers.PreferredPackage(host);
             }
-
-            // Restliche Verbindungsphasen (Lizenzierung, Fähigkeiten, Finalisierung)
-            while (!connector.DynState.IsTerminal())
-                await Connection.SingleSequenceStep(connector, writeBuf, framed, token).ConfigureAwait(false);
-            duringAuth = false;
-
-            var state = connector.ConsumeAndCastToClientConnectorState();
-            ConnectionResult result = state.EnumType switch
+            catch (Exception ex) when (!token.IsCancellationRequested && _authPhase && package == CredsspPackage.Negotiate
+                                       && RdpHelpers.ShouldRetryWithNtlm(RdpHelpers.Detail(ex), _kdcFailed, _kdcContacted))
             {
-                ClientConnectorStateType.Connected => state.GetConnectedResult(),
-                ClientConnectorStateType.Redirected => throw new ServerRedirectionException(state.GetRedirectedResult()),
-                _ => throw new RdpConnectException(RdpErrorKind.Other, "Verbindungsaufbau fehlgeschlagen."),
-            };
-
-            lock (_stageLock)
-            {
-                var size = result.DesktopSize;
-                _width = size.Width;
-                _height = size.Height;
-                _image = DecodedImage.New(PixelFormat.BgrA32, size.Width, size.Height);
-                _stage = ActiveStage.New(result);
-                _input = InputDatabase.New();
+                // Kerberos klappte nicht (kein KDC, unbekannter Dienstname, Ticket abgelehnt) – mit NTLM erneut.
+                CleanupAttempt();
+                package = CredsspPackage.Ntlm;
             }
-            lock (_frameLock) _frame = new byte[_width * _height * BytesPerPixel];
-            _framed = framed;
-            _connected = true;
-
-            _readLoop = Task.Run(ReadLoopAsync);
-            if (_cliprdr is not null)
+            catch (Exception ex)
             {
-                _clipboardThread = new Thread(ClipboardLoop) { IsBackground = true, Name = "RDP-Zwischenablage" };
-                _clipboardThread.Start();
+                CleanupAttempt();
+                DisposeNative();
+                if (token.IsCancellationRequested) throw new RdpConnectException(RdpErrorKind.Canceled, "Verbindungsaufbau abgebrochen.", ex);
+                if (_authPhase && package == CredsspPackage.Ntlm && RdpHelpers.IsNtlmRejected(RdpHelpers.Detail(ex)))
+                    throw new RdpConnectException(RdpErrorKind.NeedsExternal, "Der Server lehnt NTLM ab und Kerberos ist eingebettet nicht möglich (Host per IP-Adresse oder kein KDC erreichbar).", ex);
+                throw RdpHelpers.Describe(ex, _authPhase);
             }
-        }
-        catch (Exception ex)
-        {
-            CloseTransport();
-            DisposeNative();
-            if (token.IsCancellationRequested) throw new RdpConnectException(RdpErrorKind.Canceled, "Verbindungsaufbau abgebrochen.", ex);
-            throw RdpHelpers.Describe(ex, duringAuth);
         }
     }
 
-    private static Config BuildConfig(string user, string? domain, string? password, int width, int height)
+    /// <summary>Ein Verbindungsversuch bis „verbunden“ (oder Ausnahme, auch <see cref="ServerRedirectionException"/>).</summary>
+    private async Task<ConnectionResult> ConnectOnceAsync(string host, int port, RdpConnectOptions options, CredsspPackage package, CancellationToken token)
+    {
+        var (user, domain) = RdpHelpers.SplitUser(options.Username, options.Domain);
+        var (width, height) = RdpHelpers.NormalizeSize(options.Width, options.Height);
+        var extras = options.Extras;
+        var config = BuildConfig(user, domain, options.Password, width, height, extras);
+
+        // TCP
+        _tcp = new TcpClient { NoDelay = true };
+        using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(token))
+        {
+            timeout.CancelAfter(ConnectTimeout);
+            try
+            {
+                await _tcp.ConnectAsync(host, port, timeout.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested)
+            {
+                throw new TimeoutException();
+            }
+        }
+        var clientAddr = _tcp.Client.LocalEndPoint?.ToString() ?? throw new IOException("Kein lokaler Endpunkt.");
+
+        // X.224-Aushandlung bis zum TLS-Upgrade
+        var connector = ClientConnector.New(config, clientAddr);
+        AttachDisplayControl(connector);
+        AttachAudio(connector, extras);
+        AttachSmartCard(connector, extras);
+        AttachClipboard(connector);
+
+        var writeBuf = WriteBuf.New();
+        var framedTcp = new Framed<NetworkStream>(_tcp.GetStream());
+        while (!connector.ShouldPerformSecurityUpgrade())
+            await Connection.SingleSequenceStep(connector, writeBuf, framedTcp, token).ConfigureAwait(false);
+
+        // TLS mit eigener Zertifikatsprüfung (IronRDP selbst prüft nichts)
+        var serverPublicKey = await UpgradeToTlsAsync(host, port, token).ConfigureAwait(false);
+        var framed = new Framed<SslStream>(_ssl!);
+        connector.MarkSecurityUpgradeAsDone();
+
+        // NLA (CredSSP) – hier gehen die Zugangsdaten an den Server
+        if (connector.ShouldPerformCredssp())
+        {
+            _authPhase = true;
+            await PerformCredsspAsync(connector, host, serverPublicKey, writeBuf, framed, package, token).ConfigureAwait(false);
+            if (connector.ShouldPerformCredssp()) connector.MarkCredsspAsDone();
+        }
+
+        // Restliche Verbindungsphasen (Lizenzierung, Fähigkeiten, Finalisierung)
+        while (!connector.DynState.IsTerminal())
+            await Connection.SingleSequenceStep(connector, writeBuf, framed, token).ConfigureAwait(false);
+        _authPhase = false;
+
+        var state = connector.ConsumeAndCastToClientConnectorState();
+        _framed = framed;
+        return state.EnumType switch
+        {
+            ClientConnectorStateType.Connected => state.GetConnectedResult(),
+            ClientConnectorStateType.Redirected => throw new ServerRedirectionException(state.GetRedirectedResult()),
+            _ => throw new RdpConnectException(RdpErrorKind.Other, "Verbindungsaufbau fehlgeschlagen."),
+        };
+    }
+
+    private void StartSession(ConnectionResult result)
+    {
+        lock (_stageLock)
+        {
+            var size = result.DesktopSize;
+            _width = size.Width;
+            _height = size.Height;
+            _image = DecodedImage.New(PixelFormat.BgrA32, size.Width, size.Height);
+            _stage = ActiveStage.New(result);
+            _input = InputDatabase.New();
+        }
+        lock (_frameLock) _frame = new byte[_width * _height * BytesPerPixel];
+        _connected = true;
+
+        _readLoop = Task.Run(ReadLoopAsync);
+        if (_cliprdr is not null)
+        {
+            _clipboardThread = new Thread(ClipboardLoop) { IsBackground = true, Name = "RDP-Zwischenablage" };
+            _clipboardThread.Start();
+        }
+        if (_audio is not null || _rdpdrActive) _pollLoop = Task.Run(PollLoopAsync);
+    }
+
+    /// <summary>Reste eines gescheiterten Versuchs wegräumen (Transport, Kanäle) – die Sitzung selbst bleibt nutzbar.</summary>
+    private void CleanupAttempt()
+    {
+        CloseTransport();
+        _framed = null;
+        _ssl = null;
+        _tcp = null;
+        try { _cliprdr?.Dispose(); } catch (Exception) { }
+        try { _audio?.Dispose(); } catch (Exception) { }
+        _cliprdr = null;
+        _audio = null;
+        _dvcQueue = null;
+        _dvcConfig = null;
+        _rdpdrActive = false;
+        _dcChannel = null;
+    }
+
+    private static Config BuildConfig(string user, string? domain, string? password, int width, int height, RdpExtras extras)
     {
         var b = ConfigBuilder.New();
         b.WithUsernameAndPassword(user, password ?? "");
@@ -200,7 +307,36 @@ public sealed class RdpSession : IDisposable
         b.KeyboardFunctionalKeysCount = 12;
         b.KeyboardSubtype = 0;
         b.KeyboardLayout = KeyboardLayout.Current();
+        b.AudioPlaybackMode = extras.Audio switch
+        {
+            RdpAudioMode.Remote => AudioPlaybackMode.Server,
+            RdpAudioMode.Off => AudioPlaybackMode.Disabled,
+            _ => AudioPlaybackMode.Client,
+        };
+        if (extras.Drives && OperatingSystem.IsWindows())
+        {
+            foreach (var (name, root) in LocalDrives())
+            {
+                try { b.AddRedirectedDrive(name, root, false); }
+                catch (IronRdpException) { /* Laufwerk auslassen */ }
+            }
+        }
         return b.Build();
+    }
+
+    /// <summary>Lokale Laufwerke für die Umleitung (fest, wechselbar, Netzwerk) – Name = Laufwerksbuchstabe.</summary>
+    private static IEnumerable<(string Name, string Root)> LocalDrives()
+    {
+        DriveInfo[] drives;
+        try { drives = DriveInfo.GetDrives(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { yield break; }
+        foreach (var d in drives)
+        {
+            if (d.DriveType is not (DriveType.Fixed or DriveType.Removable or DriveType.Network)) continue;
+            var root = d.RootDirectory.FullName;
+            if (root.Length < 2 || root[1] != ':') continue;
+            yield return (root[..1].ToUpperInvariant(), root);
+        }
     }
 
     /// <summary>Rechnername für den Server (höchstens 15 Zeichen wie NetBIOS).</summary>
@@ -208,6 +344,69 @@ public sealed class RdpSession : IDisposable
     {
         var name = Environment.MachineName;
         return name.Length > 15 ? name[..15] : name;
+    }
+
+    /// <summary>
+    /// Display Control (MS-RDPEDISP) als eigener dynamischer Kanal: so kann die Sitzung neben der Größe
+    /// auch den Skalierungsfaktor (HiDPI) melden, was der eingebaute Kanal von IronRDP nicht anbietet.
+    /// </summary>
+    private void AttachDisplayControl(ClientConnector connector)
+    {
+        try
+        {
+            var queue = DirectDvcEventQueue.New(256);
+            _dvcQueue = queue;
+            _dvcConfig = DirectDvcConfig.New(queue.Sink);
+            _dvcConfig.AddChannel(RdpHelpers.DisplayControlChannel);
+            connector.WithDynamicChannelDirect(_dvcConfig);
+        }
+        catch (IronRdpException)
+        {
+            // Rückfall auf den eingebauten Kanal (ohne Skalierungsfaktor)
+            _dvcQueue = null;
+            _dvcConfig = null;
+            connector.WithDynamicChannelDisplayControl();
+        }
+    }
+
+    private void AttachAudio(ClientConnector connector, RdpExtras extras)
+    {
+        AudioWarning = null;
+        if (extras.Audio != RdpAudioMode.Local) return;
+        try
+        {
+            var audio = NativeAudio.New(true, false, "", "", 0);
+            try
+            {
+                connector.WithNativeAudio(audio);
+                _audio = audio;
+            }
+            catch
+            {
+                audio.Dispose();
+                throw;
+            }
+        }
+        catch (Exception)
+        {
+            AudioWarning = "Ton ist eingebettet nicht verfügbar (kein Audiogerät?).";
+        }
+    }
+
+    private void AttachSmartCard(ClientConnector connector, RdpExtras extras)
+    {
+        // Laufwerke hängt IronRDP selbst an (aus der Konfiguration); Smartcard = Durchreichen an WinSCard (nur Windows).
+        _rdpdrActive = extras.Drives && OperatingSystem.IsWindows();
+        if (!extras.SmartCards || !OperatingSystem.IsWindows()) return;
+        try
+        {
+            connector.WithStaticChannelRdpdr(ClientName(), SmartCardDeviceId);
+            _rdpdrActive = true;
+        }
+        catch (IronRdpException)
+        {
+            // ohne Smartcard weiter
+        }
     }
 
     private void AttachClipboard(ClientConnector connector)
@@ -224,6 +423,33 @@ public sealed class RdpSession : IDisposable
             // Zwischenablage ist optional – Sitzung läuft auch ohne.
             _cliprdr = null;
         }
+    }
+
+    private static async Task<string?> RedirectTargetAsync(ServerRedirection redirection, CancellationToken ct)
+    {
+        static string? Get(Func<string> get)
+        {
+            try { return get(); }
+            catch (Exception) { return null; }
+        }
+        var fqdn = Get(redirection.GetTargetFqdn);
+        var address = Get(redirection.GetTargetNetAddress);
+        var netbios = Get(redirection.GetTargetNetbiosName);
+        var fqdnResolvable = false;
+        if (RdpHelpers.PickRedirectTarget(fqdn, null, null) is { } f)
+        {
+            try
+            {
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                timeout.CancelAfter(TimeSpan.FromSeconds(3));
+                fqdnResolvable = (await Dns.GetHostAddressesAsync(f, timeout.Token).ConfigureAwait(false)).Length > 0;
+            }
+            catch (Exception ex) when (ex is SocketException or OperationCanceledException or ArgumentException)
+            {
+                fqdnResolvable = false;
+            }
+        }
+        return RdpHelpers.PickRedirectTarget(fqdn, address, netbios, _ => fqdnResolvable);
     }
 
     private async Task<byte[]> UpgradeToTlsAsync(string host, int port, CancellationToken ct)
@@ -276,10 +502,11 @@ public sealed class RdpSession : IDisposable
     public static string Fingerprint(ReadOnlySpan<byte> rawCertificate) =>
         "SHA256:" + Convert.ToBase64String(SHA256.HashData(rawCertificate)).TrimEnd('=');
 
-    private static async Task PerformCredsspAsync(ClientConnector connector, string host, byte[] serverPublicKey, WriteBuf writeBuf,
-        Framed<SslStream> framed, CancellationToken ct)
+    private async Task PerformCredsspAsync(ClientConnector connector, string host, byte[] serverPublicKey, WriteBuf writeBuf,
+        Framed<SslStream> framed, CredsspPackage package, CancellationToken ct)
     {
-        var init = CredsspSequence.Init(connector, host, serverPublicKey, CredsspPackage.Ntlm, null!);
+        // Negotiate ohne Kerberos-Konfiguration: KDC wird aus der Domäne des Benutzers gesucht, sonst NTLM.
+        var init = CredsspSequence.Init(connector, host, serverPublicKey, package, null!);
         var sequence = init.GetCredsspSequence();
         var tsRequest = init.GetTsRequest();
 
@@ -287,12 +514,7 @@ public sealed class RdpSession : IDisposable
         {
             ClientState clientState;
             using (var generator = sequence.ProcessTsRequest(tsRequest))
-            {
-                var state = generator.Start();
-                if (!state.IsCompleted())
-                    throw new RdpConnectException(RdpErrorKind.Authentication, "Der Server verlangt eine Kerberos-Anmeldung – das wird eingebettet noch nicht unterstützt. Bitte extern verbinden.");
-                clientState = state.ClientStateIfCompleted;
-            }
+                clientState = await ResolveGeneratorAsync(generator, ct).ConfigureAwait(false);
 
             writeBuf.Clear();
             var written = sequence.HandleProcessResult(clientState, writeBuf);
@@ -310,6 +532,71 @@ public sealed class RdpSession : IDisposable
             if (decoded is null) break;
             tsRequest = decoded;
         }
+    }
+
+    /// <summary>CredSSP-Schritt ausführen; Kerberos unterbricht ihn für Anfragen an den KDC, die wir hier stellen.</summary>
+    private async Task<ClientState> ResolveGeneratorAsync(CredsspProcessGenerator generator, CancellationToken ct)
+    {
+        var state = generator.Start();
+        while (!state.IsCompleted())
+        {
+            if (!state.IsSuspended()) throw new RdpConnectException(RdpErrorKind.Authentication, "Anmeldung (NLA) in unerwartetem Zustand.");
+            var request = state.NetworkRequestIfSuspended ?? throw new RdpConnectException(RdpErrorKind.Authentication, "Anmeldung (NLA): KDC-Anfrage fehlt.");
+            _kdcContacted = true;
+            byte[] response;
+            try
+            {
+                var url = new Uri(request.Url);
+                var data = ToBytes(request.Data);
+                response = request.Protocol switch
+                {
+                    NetworkRequestProtocol.Tcp => await KdcTcpAsync(url, data, ct).ConfigureAwait(false),
+                    NetworkRequestProtocol.Http or NetworkRequestProtocol.Https => await KdcProxyAsync(url, data, ct).ConfigureAwait(false),
+                    _ => throw new IOException($"KDC-Protokoll {request.Protocol} wird nicht unterstützt."),
+                };
+            }
+            catch (Exception ex) when (ex is IOException or SocketException or HttpRequestException or UriFormatException
+                                       || (ex is OperationCanceledException && !ct.IsCancellationRequested))
+            {
+                _kdcFailed = true;
+                throw new RdpConnectException(RdpErrorKind.Network, "Kerberos: KDC nicht erreichbar.", ex);
+            }
+            state = generator.Resume(response);
+        }
+        return state.ClientStateIfCompleted;
+    }
+
+    /// <summary>Kerberos über TCP (RFC 4120, 7.2.2): Anfrage und Antwort mit 4-Byte-Längenpräfix (big endian), je Anfrage eine Verbindung.</summary>
+    private static async Task<byte[]> KdcTcpAsync(Uri url, byte[] data, CancellationToken ct)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(ConnectTimeout);
+        using var client = new TcpClient();
+        await client.ConnectAsync(url.DnsSafeHost, url.Port < 0 ? 88 : url.Port, timeout.Token).ConfigureAwait(false);
+        var stream = client.GetStream();
+        await stream.WriteAsync(data, timeout.Token).ConfigureAwait(false);
+        var header = new byte[4];
+        await stream.ReadExactlyAsync(header, timeout.Token).ConfigureAwait(false);
+        var length = BinaryPrimitives.ReadUInt32BigEndian(header);
+        if (length > MaxKdcReplyLength) throw new IOException("Antwort des KDC ist zu groß.");
+        var response = new byte[4 + (int)length];
+        header.CopyTo(response, 0);
+        await stream.ReadExactlyAsync(response.AsMemory(4), timeout.Token).ConfigureAwait(false);
+        return response;
+    }
+
+    private static readonly HttpClient KdcProxyClient = new() { Timeout = TimeSpan.FromSeconds(15) };
+
+    /// <summary>KDC-Proxy (MS-KKDCP): Nachricht per HTTP POST.</summary>
+    private static async Task<byte[]> KdcProxyAsync(Uri url, byte[] data, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = new ByteArrayContent(data) };
+        request.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/kerberos");
+        using var response = await KdcProxyClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        var bytes = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
+        if (bytes.Length > MaxKdcReplyLength) throw new IOException("Antwort des KDC ist zu groß.");
+        return bytes;
     }
 
     // ───────────────────────────── Laufende Sitzung ─────────────────────────────
@@ -330,6 +617,7 @@ public sealed class RdpSession : IDisposable
                     outputs = _stage!.Process(_image!, action, payload);
                 }
                 if (!await HandleOutputsAsync(outputs).ConfigureAwait(false)) break;
+                await DrainDvcEventsAsync().ConfigureAwait(false);
             }
         }
         catch (Exception ex) when (_cts.IsCancellationRequested && ex is OperationCanceledException or ObjectDisposedException or IOException or IronRdpLibException)
@@ -375,8 +663,13 @@ public sealed class RdpSession : IDisposable
                             PointerChanged?.Invoke(new RdpPointer(RdpPointerKind.Bitmap, p.Width, p.Height, p.HotspotX, p.HotspotY, ToBytes(p.Data)));
                         break;
                     case ActiveStageOutputType.DeactivateAll:
-                        await ReactivateAsync().ConfigureAwait(false);
+                        if (!await ReactivateAsync().ConfigureAwait(false)) return false;
                         break;
+                    case ActiveStageOutputType.ServerRedirection:
+                        // Umleitung während der Sitzung (z. B. nach Neuverteilung durch den Broker): neu verbinden.
+                        RedirectedTo = await RedirectTargetAsync(output.ServerRedirection, _cts.Token).ConfigureAwait(false);
+                        RedirectFailed = RedirectedTo is null;
+                        return false;
                     case ActiveStageOutputType.Terminate:
                         return false;
                 }
@@ -403,23 +696,33 @@ public sealed class RdpSession : IDisposable
     }
 
     /// <summary>Server hat die Sitzung deaktiviert (z. B. nach Größenänderung): neue Aktivierung, neuer Bildpuffer.</summary>
-    private async Task ReactivateAsync()
+    private async Task<bool> ReactivateAsync()
     {
         ConnectionActivationSequence sequence;
         lock (_stageLock)
         {
-            if (_nativeDisposed) return;
+            if (_nativeDisposed) return false;
             sequence = _stage!.CreateConnectionActivation();
         }
         var writeBuf = WriteBuf.New();
-        while (sequence.State.Type != ConnectionActivationStateType.Finalized)
+        while (true)
+        {
+            var type = sequence.State.Type;
+            if (type == ConnectionActivationStateType.Finalized) break;
+            if (type == ConnectionActivationStateType.Redirected)
+            {
+                RedirectedTo = await RedirectTargetAsync(sequence.State.Redirected, _cts.Token).ConfigureAwait(false);
+                RedirectFailed = RedirectedTo is null;
+                return false;
+            }
             await Connection.SingleSequenceStep(sequence, writeBuf, _framed!, _cts.Token).ConfigureAwait(false);
+        }
 
         var finalized = sequence.State.Finalized;
         var size = finalized.DesktopSize;
         lock (_stageLock)
         {
-            if (_nativeDisposed) return;
+            if (_nativeDisposed) return false;
             var old = _image;
             _image = DecodedImage.New(PixelFormat.BgrA32, size.Width, size.Height);
             old?.Dispose();
@@ -431,6 +734,102 @@ public sealed class RdpSession : IDisposable
             lock (_frameLock) _frame = new byte[_width * _height * BytesPerPixel];
         }
         DesktopResized?.Invoke(size.Width, size.Height);
+        return true;
+    }
+
+    /// <summary>Ereignisse des eigenen Display-Control-Kanals verarbeiten (Fähigkeiten → gewünschtes Layout senden).</summary>
+    private async Task DrainDvcEventsAsync()
+    {
+        if (_dvcQueue is not { } queue) return;
+        byte[]? frame = null;
+        lock (_stageLock)
+        {
+            if (_nativeDisposed) return;
+            while (true)
+            {
+                DirectDvcEvent? ev;
+                try { ev = queue.NextEvent(); }
+                catch (IronRdpException) { break; } // Überlauf – Kanal ist dann unbrauchbar
+                if (ev is null) break;
+                using (ev)
+                {
+                    switch (ev.Kind)
+                    {
+                        case DirectDvcEventKind.Opened:
+                            _dcChannel = (ev.ChannelId, ev.EndpointId);
+                            _dcReady = false;
+                            break;
+                        case DirectDvcEventKind.Closed:
+                            _dcChannel = null;
+                            _dcReady = false;
+                            break;
+                        case DirectDvcEventKind.Data:
+                            var data = ToBytes(ev.TakeData());
+                            if (RdpHelpers.ParseDisplayControlCaps(data) is not null)
+                            {
+                                _dcReady = true;
+                                _sentLayout = null;
+                                frame = EncodeDesiredLayoutLocked(force: true) ?? frame;
+                            }
+                            break;
+                    }
+                }
+            }
+        }
+        if (frame is not null) await WriteAsync(frame).ConfigureAwait(false);
+    }
+
+    /// <summary>Gewünschtes Layout kodieren, falls es sich vom gesendeten bzw. aktuellen unterscheidet (unter _stageLock).</summary>
+    private byte[]? EncodeDesiredLayoutLocked(bool force)
+    {
+        if (!_dcReady || _dcChannel is not { } ch || _stage is null) return null;
+        var desired = _desiredLayout ?? (_width, _height, _scale);
+        if (_sentLayout == desired) return null;
+        // Nach dem Verbinden passt die Größe meist schon – dann nur bei abweichender Skalierung senden.
+        if (force && _desiredLayout is null && desired.Scale == 100) return null;
+        if (!force && desired.W == _width && desired.H == _height && desired.Scale == (_sentLayout?.Scale ?? 100)) return null;
+        try
+        {
+            using var vec = _stage.SendDirectDvcData(ch.Channel, ch.Endpoint, RdpHelpers.EncodeMonitorLayout(desired.W, desired.H, desired.Scale));
+            _sentLayout = desired;
+            return ToBytes(vec);
+        }
+        catch (IronRdpException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Audio und verzögerte RDPDR-Antworten (Smartcard) regelmäßig abholen.</summary>
+    private async Task PollLoopAsync()
+    {
+        var token = _cts.Token;
+        try
+        {
+            while (!token.IsCancellationRequested && _connected)
+            {
+                await Task.Delay(50, token).ConfigureAwait(false);
+                var batches = new List<ActiveStageOutputIterator>(2);
+                lock (_stageLock)
+                {
+                    if (_nativeDisposed || _stage is null) return;
+                    try
+                    {
+                        if (_audio is { } audio) batches.Add(_stage.PollAudio(audio));
+                        if (_rdpdrActive) batches.Add(_stage.PollRdpdrDeferred());
+                    }
+                    catch (IronRdpException)
+                    {
+                        // einzelne Fehler beenden die Sitzung nicht
+                    }
+                }
+                foreach (var b in batches) await WriteResponseFramesAsync(b).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // beendet
+        }
     }
 
     /// <summary>
@@ -561,6 +960,17 @@ public sealed class RdpSession : IDisposable
         foreach (var b in buttons) SendMouseButton(b, false);
     }
 
+    /// <summary>Pause-Taste (Präfix E1, das IronRDP nicht kodieren kann – daher selbst gebautes Fast-Path-Paket).</summary>
+    public void SendPause()
+    {
+        if (!_connected) return;
+        lock (_stageLock)
+        {
+            if (_nativeDisposed || _input is null) return;
+        }
+        Send(RdpHelpers.EncodePause());
+    }
+
     /// <summary>Strg+Alt+Entf an den Server senden (lokal nicht abfangbar).</summary>
     public void SendCtrlAltDel()
     {
@@ -603,7 +1013,8 @@ public sealed class RdpSession : IDisposable
     /// Neue Desktopgröße anfordern (Display Control). False, wenn der Server das nicht unterstützt –
     /// dann bleibt die Größe bis zur nächsten Verbindung.
     /// </summary>
-    public bool Resize(int width, int height)
+    /// <param name="scalePercent">Skalierung (100 = 96 DPI); null = bisherige.</param>
+    public bool Resize(int width, int height, int? scalePercent = null)
     {
         if (!_connected) return false;
         var (w, h) = RdpHelpers.NormalizeSize(width, height);
@@ -611,6 +1022,15 @@ public sealed class RdpSession : IDisposable
         lock (_stageLock)
         {
             if (_nativeDisposed || _stage is null) return false;
+            if (scalePercent is { } sp) _scale = RdpHelpers.NormalizeScale(sp);
+            if (_dvcQueue is not null)
+            {
+                // Eigenes Display Control: Wunsch merken; ist der Kanal noch nicht bereit, wird er gesendet, sobald er es ist.
+                _desiredLayout = (w, h, _scale);
+                if (!_dcReady) return false;
+                if (EncodeDesiredLayoutLocked(force: false) is { } frame) _ = WriteAsync(frame);
+                return true;
+            }
             if (w == _width && h == _height) return true;
             try
             {
@@ -693,11 +1113,20 @@ public sealed class RdpSession : IDisposable
         {
             try
             {
-                ActiveStageOutputIterator? outputs = null;
+                ActiveStageOutputIterator? stopAudio = null, outputs = null;
                 lock (_stageLock)
                 {
-                    if (!_nativeDisposed && _stage is not null) outputs = _stage.GracefulShutdown();
+                    if (!_nativeDisposed && _stage is not null)
+                    {
+                        if (_audio is { } audio)
+                        {
+                            try { stopAudio = _stage.StopAudio(audio); }
+                            catch (IronRdpException) { /* egal */ }
+                        }
+                        outputs = _stage.GracefulShutdown();
+                    }
                 }
+                if (stopAudio is not null) await WriteResponseFramesAsync(stopAudio).ConfigureAwait(false);
                 if (outputs is not null) await WriteResponseFramesAsync(outputs).ConfigureAwait(false);
                 if (_readLoop is { } loop) await Task.WhenAny(loop, Task.Delay(TimeSpan.FromSeconds(2))).ConfigureAwait(false);
             }
@@ -746,14 +1175,19 @@ public sealed class RdpSession : IDisposable
         CloseTransport();
 
         // Native Objekte erst freigeben, wenn Lese- und Zwischenablage-Schleife sicher beendet sind.
-        var loop = _readLoop ?? Task.CompletedTask;
+        var loops = Task.WhenAll(_readLoop ?? Task.CompletedTask, _pollLoop ?? Task.CompletedTask);
         var clipThread = _clipboardThread;
         var cliprdr = _cliprdr;
-        _ = loop.ContinueWith(_ =>
+        var audio = _audio;
+        var dvcQueue = _dvcQueue;
+        var dvcConfig = _dvcConfig;
+        _ = loops.ContinueWith(_ =>
         {
             clipThread?.Join(TimeSpan.FromSeconds(2));
             DisposeNative();
             cliprdr?.Dispose();
+            audio?.Dispose();
+            dvcQueue?.Dispose();
             _cts.Dispose();
         }, TaskScheduler.Default);
     }

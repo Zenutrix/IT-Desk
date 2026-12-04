@@ -10,6 +10,14 @@ namespace ITDesk.Protocols.Console;
 /// und verbindet sie mit dem Terminal-Tab. Passwörter werden nie in der Befehlszeile übergeben, höchstens über
 /// Umgebungsvariablen des Kindprozesses (<see cref="Environment"/>).
 /// </summary>
+/// <summary>Prüfung ohne Plattformbindung (für Aufrufer auf allen Systemen).</summary>
+public static class ConPty
+{
+    /// <summary>Pseudokonsole verfügbar (ab Windows 10 1809).</summary>
+    [SupportedOSPlatformGuard("windows")]
+    public static bool IsSupported => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17763);
+}
+
 [SupportedOSPlatform("windows")]
 public sealed partial class PseudoConsoleProcess(string executable, IReadOnlyList<string> arguments, string description) : IConsoleTransport
 {
@@ -27,7 +35,7 @@ public sealed partial class PseudoConsoleProcess(string executable, IReadOnlyLis
     public string Description => description;
 
     /// <summary>Pseudokonsole verfügbar (ab Windows 10 1809).</summary>
-    public static bool IsSupported => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17763);
+    public static bool IsSupported => ConPty.IsSupported;
 
     public event Action<ReadOnlyMemory<byte>>? DataReceived;
     public event Action<string?>? Closed;

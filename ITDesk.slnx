@@ -9,6 +9,7 @@
     <Project Path="src/ITDesk.Data.Sqlite/ITDesk.Data.Sqlite.csproj" />
     <Project Path="src/ITDesk.Data.SqlServer/ITDesk.Data.SqlServer.csproj" />
     <Project Path="src/ITDesk.Protocols.Console/ITDesk.Protocols.Console.csproj" />
+    <Project Path="src/ITDesk.Protocols.Ftp/ITDesk.Protocols.Ftp.csproj" />
     <Project Path="src/ITDesk.Protocols.Rdp/ITDesk.Protocols.Rdp.csproj" />
     <Project Path="src/ITDesk.Protocols.Remote/ITDesk.Protocols.Remote.csproj" />
     <Project Path="src/ITDesk.Protocols.Ssh/ITDesk.Protocols.Ssh.csproj" />

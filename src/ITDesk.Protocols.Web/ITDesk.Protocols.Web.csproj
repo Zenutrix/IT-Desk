@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
     <ProjectReference Include="..\ITDesk.Core\ITDesk.Core.csproj" />
@@ -8,6 +8,25 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
+
+  <!--
+    Eingebetteter Browser (Windows): aus dem offiziellen WebView2-SDK wird nur der native Loader (WebView2Loader.dll)
+    verwendet. Die .NET-Hülle des SDK nutzt klassisches COM-Interop und ist nicht Native-AOT-tauglich; die Anbindung
+    steht daher in WebView2Browser.cs.
+  -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" ExcludeAssets="all" GeneratePathProperty="true" />
+  </ItemGroup>
+  <PropertyGroup>
+    <WebView2Arch Condition="'$(RuntimeIdentifier)' == 'win-arm64'">arm64</WebView2Arch>
+    <WebView2Arch Condition="'$(RuntimeIdentifier)' == 'win-x86'">x86</WebView2Arch>
+    <WebView2Arch Condition="'$(WebView2Arch)' == '' and ('$(RuntimeIdentifier)' == 'win-x64' or ('$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Windows'))))">x64</WebView2Arch>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(WebView2Arch)' != ''">
+    <None Include="$(PkgMicrosoft_Web_WebView2)\build\native\$(WebView2Arch)\WebView2Loader.dll" Link="WebView2Loader.dll"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
 
 </Project>

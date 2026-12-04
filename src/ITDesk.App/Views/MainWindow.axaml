@@ -45,6 +45,9 @@
         <DataTemplate DataType="vm:SshTabViewModel"><v:SshTabView /></DataTemplate>
         <DataTemplate DataType="vm:SftpTabViewModel"><v:SftpTabView /></DataTemplate>
         <DataTemplate DataType="vm:RdpTabViewModel"><v:RdpTabView /></DataTemplate>
+        <DataTemplate DataType="vm:ConsoleTabViewModel"><v:ConsoleTabView /></DataTemplate>
+        <DataTemplate DataType="vm:WebTabViewModel"><v:WebTabView /></DataTemplate>
+        <DataTemplate DataType="vm:DocumentTabViewModel"><v:DocumentTabView /></DataTemplate>
         <DataTemplate DataType="vm:TerminalSettingsDialogViewModel"><v:TerminalSettingsDialogView /></DataTemplate>
         <DataTemplate DataType="vm:SshKeysDialogViewModel"><v:SshKeysDialogView /></DataTemplate>
         <DataTemplate DataType="vm:HighlightDialogViewModel"><v:HighlightDialogView /></DataTemplate>
@@ -522,8 +525,9 @@
                                 <TreeView.ContextMenu>
                                     <ContextMenu>
                                         <MenuItem Header="Sitzung öffnen" Command="{Binding ConnectCommand}" />
-                                        <MenuItem Header="Extern öffnen (Terminal / mstsc)" Command="{Binding ConnectExternalCommand}" />
+                                        <MenuItem Header="Extern öffnen (Terminal / mstsc / Browser)" Command="{Binding ConnectExternalCommand}" />
                                         <MenuItem Header="Dateien (SFTP) öffnen" Command="{Binding OpenSftpCommand}" />
+                                        <MenuItem Header="Seriell über LAN (SOL) öffnen" Command="{Binding OpenIpmiSolCommand}" />
                                         <Separator />
                                         <MenuItem Header="Neuer Eintrag …" Command="{Binding NewItemCommand}" InputGesture="Ctrl+N" />
                                         <MenuItem Header="Neue RDP-Sitzung" Command="{Binding NewEntryCommand}" CommandParameter="{x:Static core:ConnectionType.Rdp}" />

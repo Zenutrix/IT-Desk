@@ -49,9 +49,11 @@ public static class RemotePath
 }
 
 /// <summary>SFTP-Verbindung zum Durchsuchen sowie Hoch- und Herunterladen von Dateien. Alle Methoden laufen im Hintergrund.</summary>
-public sealed class SftpSession : SshConnectionBase
+public sealed class SftpSession : SshConnectionBase, IRemoteFileSystem
 {
     private SftpClient? _client;
+
+    public string Protocol => "SFTP";
 
     public bool IsConnected => _client?.IsConnected == true;
 

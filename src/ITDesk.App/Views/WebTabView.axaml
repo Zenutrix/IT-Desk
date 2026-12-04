@@ -1,0 +1,52 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ITDesk.App.ViewModels"
+             xmlns:c="using:ITDesk.App.Controls"
+             x:Class="ITDesk.App.Views.WebTabView"
+             x:DataType="vm:WebTabViewModel">
+    <DockPanel>
+        <!-- Adressleiste -->
+        <Border DockPanel.Dock="Top" Padding="8,6" Background="{DynamicResource ChromeBrush}" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1">
+            <Grid ColumnDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto">
+                <Button Command="{Binding BackCommand}" Padding="7" ToolTip.Tip="Zurück" Background="Transparent" BorderThickness="0">
+                    <c:IconPath Data="M15,5 L8,12 L15,19" Width="15" Height="15" />
+                </Button>
+                <Button Grid.Column="1" Command="{Binding ForwardCommand}" Padding="7" ToolTip.Tip="Vorwärts" Background="Transparent" BorderThickness="0">
+                    <c:IconPath Data="{x:Static c:Icons.ChevronRight}" Width="15" Height="15" />
+                </Button>
+                <Button Grid.Column="2" Command="{Binding ReloadCommand}" Padding="7" ToolTip.Tip="Neu laden" Background="Transparent" BorderThickness="0">
+                    <c:IconPath Data="{x:Static c:Icons.Refresh}" Width="15" Height="15" />
+                </Button>
+                <Button Grid.Column="3" Command="{Binding HomeCommand}" Padding="7" ToolTip.Tip="Startadresse der Sitzung" Background="Transparent" BorderThickness="0">
+                    <c:IconPath Data="{x:Static c:Icons.Home}" Width="15" Height="15" />
+                </Button>
+                <TextBox x:Name="AddressBox" Grid.Column="4" Margin="6,0" Text="{Binding Address}" FontSize="12" VerticalContentAlignment="Center" />
+                <Button Grid.Column="5" Command="{Binding FillCredentialsCommand}" IsVisible="{Binding HasCredentials}" Padding="10,5" CornerRadius="6" Margin="0,0,6,0"
+                        ToolTip.Tip="Benutzername und Passwort der Sitzung in das Anmeldeformular eintragen (ohne Absenden)">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <c:IconPath Data="{x:Static c:Icons.Key}" Width="14" Height="14" />
+                        <TextBlock Text="Anmeldedaten einfügen" FontSize="12" />
+                    </StackPanel>
+                </Button>
+                <Button Grid.Column="6" Command="{Binding OpenExternalCommand}" Padding="10,5" CornerRadius="6" ToolTip.Tip="Diese Seite im Standardbrowser öffnen">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <c:IconPath Data="{x:Static c:Icons.Open}" Width="14" Height="14" />
+                        <TextBlock Text="Im Browser" FontSize="12" />
+                    </StackPanel>
+                </Button>
+            </Grid>
+        </Border>
+        <!-- Hinweise / Fehler -->
+        <Border DockPanel.Dock="Top" Background="#13253B" Padding="12,6" IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+                <Ellipse Width="8" Height="8" Fill="{Binding StateBrush}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                <TextBlock Grid.Column="1" Text="{Binding StatusText}" Foreground="#D8E3F0" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
+                <Button Grid.Column="2" Command="{Binding CloseCommand}" Padding="12,4" FontSize="12" CornerRadius="6" Content="Tab schließen" IsVisible="{Binding IsFailed}" />
+            </Grid>
+        </Border>
+        <Border DockPanel.Dock="Top" Height="2" IsVisible="{Binding IsLoading}">
+            <ProgressBar IsIndeterminate="True" MinHeight="2" Height="2" Background="Transparent" />
+        </Border>
+        <c:WebViewHost Browser="{Binding Browser}" IsVisible="{Binding ShowBrowser}" />
+    </DockPanel>
+</UserControl>

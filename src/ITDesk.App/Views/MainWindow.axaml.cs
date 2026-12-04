@@ -52,7 +52,7 @@ public partial class MainWindow : Window, IUiHost
             this.GetVisualDescendants().OfType<RdpView>().FirstOrDefault(t => t.IsEffectivelyVisible)?.Focus();
             return;
         }
-        if (Vm is not { HasDialog: false, SelectedTab: SshTabViewModel }) return;
+        if (Vm is not { HasDialog: false, SelectedTab: SshTabViewModel or ConsoleTabViewModel }) return;
         this.GetVisualDescendants().OfType<TerminalView>().FirstOrDefault(t => t.IsEffectivelyVisible)?.Focus();
     }
 

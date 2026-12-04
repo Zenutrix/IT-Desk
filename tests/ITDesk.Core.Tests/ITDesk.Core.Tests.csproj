@@ -31,6 +31,7 @@
     <ProjectReference Include="..\..\src\ITDesk.Protocols.Rdp\ITDesk.Protocols.Rdp.csproj" />
     <ProjectReference Include="..\..\src\ITDesk.Protocols.Console\ITDesk.Protocols.Console.csproj" />
     <ProjectReference Include="..\..\src\ITDesk.Protocols.Remote\ITDesk.Protocols.Remote.csproj" />
+    <ProjectReference Include="..\..\src\ITDesk.Protocols.Ftp\ITDesk.Protocols.Ftp.csproj" />
   </ItemGroup>
 
   <!-- RDP-Tastenzuordnung (lebt in der App, braucht nur Avalonia.Input) -->

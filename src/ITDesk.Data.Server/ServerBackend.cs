@@ -58,6 +58,11 @@ public abstract class ServerBackend : IAsyncDisposable
     /// <summary>Löscht (vormerkend) alles unterhalb von Ordner @id, außer @id selbst.</summary>
     public abstract string DeleteSubtreeSql { get; }
 
+    /// <summary>
+    /// Liefert (Spalte 0) die Ordner, die der angemeldete Benutzer wegen einer Ordnerberechtigung sehen, aber nicht ändern darf.
+    /// </summary>
+    public abstract string ReadOnlyFoldersSql { get; }
+
     /// <summary>Isolationsstufe für einen konsistenten Abruf aller Tabellen.</summary>
     public abstract IsolationLevel SnapshotIsolation { get; }
 

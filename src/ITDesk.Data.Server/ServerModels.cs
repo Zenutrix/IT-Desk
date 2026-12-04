@@ -24,6 +24,31 @@ public static class ServerRoles
 /// <summary>Benutzer einer Server-Datenquelle (Ansicht für die Benutzerverwaltung).</summary>
 public sealed record ServerUser(string Login, string? DisplayName, ServerRole Role, bool MustChangePassword, DateTimeOffset CreatedAt, string CreatedBy);
 
+/// <summary>Mitglied einer Ordnerberechtigung: darf den Ordner sehen und – mit <see cref="CanEdit"/> und passender Rolle – ändern.</summary>
+public sealed record FolderAclMember(string Login, bool CanEdit);
+
+/// <summary>
+/// Eingeschränkter Ordner: Er und alles darunter ist nur für die <see cref="Members"/> sichtbar (Administratoren sehen immer alles).
+/// Keine Mitglieder = nur Administratoren.
+/// </summary>
+public sealed record FolderAcl(Guid FolderId, IReadOnlyList<FolderAclMember> Members, DateTimeOffset UpdatedAt, string UpdatedBy);
+
+/// <summary>Filter und Seite für das Änderungsprotokoll.</summary>
+public sealed record AuditQuery(
+    string? Login = null,
+    IReadOnlyList<string>? Tables = null,
+    DateTimeOffset? From = null,
+    DateTimeOffset? To = null,
+    string? Item = null,
+    int Offset = 0,
+    int Limit = 100);
+
+/// <summary>Eine Zeile des Änderungsprotokolls (<c>itdesk.audit</c>).</summary>
+public sealed record AuditRecord(long Id, DateTimeOffset At, string Login, string Table, string Item, string Operation, long? Version);
+
+/// <summary>Eine Seite des Protokolls samt Gesamtzahl der Treffer.</summary>
+public sealed record AuditPage(IReadOnlyList<AuditRecord> Records, long Total);
+
 /// <summary>Zustand einer Datenbank aus Sicht der Einrichtung.</summary>
 public enum ServerStatus
 {

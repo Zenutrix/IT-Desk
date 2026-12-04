@@ -285,6 +285,7 @@ public partial class MainViewModel : ViewModelBase
     {
         RevealedPassword = null;
         CredentialsStep = 0;
+        NotifyTeamCommands();
     }
 
     [ObservableProperty]
@@ -738,6 +739,7 @@ public partial class MainViewModel : ViewModelBase
         OnPropertyChanged(nameof(IsServerSource));
         OnPropertyChanged(nameof(IsServerAdmin));
         ManageServerUsersCommand.NotifyCanExecuteChanged();
+        NotifyTeamCommands();
         ChangeServerPasswordCommand.NotifyCanExecuteChanged();
         SyncServerCommand.NotifyCanExecuteChanged();
     }

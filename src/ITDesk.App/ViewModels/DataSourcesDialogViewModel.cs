@@ -3,7 +3,7 @@ using System.Diagnostics;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ITDesk.App.Services;
-using ITDesk.Data.PostgreSql;
+using ITDesk.Data.Server;
 
 namespace ITDesk.App.ViewModels;
 
@@ -28,7 +28,7 @@ public sealed partial class DataSourceRow : ObservableObject
     public bool IsServer => _server is not null;
     public bool IsFile => _server is null;
     public string Name => _server?.DisplayName ?? System.IO.Path.GetFileNameWithoutExtension(Path);
-    public string Kind => _server is { } s ? $"PostgreSQL · {s.Username}@{s.Host}:{s.Port}" : "Lokale Datei";
+    public string Kind => _server is { } s ? $"{s.Product} · {s.Username}@{s.Host}:{s.Port}" : "Lokale Datei";
     public string Location => _server is null ? Path : $"Datenbank {_server.Database} · TLS: {TlsText(_server.Tls)}";
     public Avalonia.Media.Geometry Icon => IsServer ? Controls.Icons.Database : Controls.Icons.File;
     public bool IsMissing => _server is null && !File.Exists(Path);

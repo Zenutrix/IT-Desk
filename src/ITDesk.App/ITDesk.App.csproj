@@ -31,6 +31,7 @@
     <ProjectReference Include="..\ITDesk.Crypto\ITDesk.Crypto.csproj" />
     <ProjectReference Include="..\ITDesk.Data.Sqlite\ITDesk.Data.Sqlite.csproj" />
     <ProjectReference Include="..\ITDesk.Data.PostgreSql\ITDesk.Data.PostgreSql.csproj" />
+    <ProjectReference Include="..\ITDesk.Data.Server\ITDesk.Data.Server.csproj" />
     <ProjectReference Include="..\ITDesk.Data.SqlServer\ITDesk.Data.SqlServer.csproj" />
     <ProjectReference Include="..\ITDesk.Protocols.Rdp\ITDesk.Protocols.Rdp.csproj" />
     <ProjectReference Include="..\ITDesk.Protocols.Remote\ITDesk.Protocols.Remote.csproj" />

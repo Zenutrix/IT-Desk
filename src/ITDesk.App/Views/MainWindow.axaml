@@ -79,8 +79,8 @@
                                 <MenuItem Header="Lokale Datei hinzufügen …" Command="{Binding OpenFileCommand}" InputGesture="Ctrl+O" />
                                 <MenuItem Header="Neue lokale Datei anlegen …" Command="{Binding NewFileCommand}" />
                                 <Separator />
-                                <MenuItem Header="PostgreSQL-Server hinzufügen …" Command="{Binding ConnectServerCommand}" />
-                                <MenuItem Header="PostgreSQL-Server einrichten …" Command="{Binding SetupServerCommand}" />
+                                <MenuItem Header="Team-Server hinzufügen (PostgreSQL, SQL Server) …" Command="{Binding ConnectServerCommand}" />
+                                <MenuItem Header="Team-Server einrichten …" Command="{Binding SetupServerCommand}" />
                                 <MenuItem Header="Microsoft SQL Server (folgt)" IsEnabled="False" />
                                 <Separator />
                                 <MenuItem Header="Einrichtungsassistent …" Command="{Binding RunWelcomeCommand}" />
@@ -330,7 +330,7 @@
                     <Button Command="{Binding ConnectServerCommand}" HorizontalAlignment="Stretch" Padding="16,12" CornerRadius="6" Margin="0,-8,0,0">
                         <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center">
                             <c:IconPath Data="{x:Static c:Icons.Database}" Width="20" Height="20" />
-                            <TextBlock Text="Mit Team-Server verbinden (PostgreSQL)" VerticalAlignment="Center" />
+                            <TextBlock Text="Mit Team-Server verbinden (PostgreSQL, SQL Server)" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
 
@@ -361,7 +361,7 @@
                     </StackPanel>
 
                     <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,0"
-                               Text="Eine .itdesk-Datei ist vollständig verschlüsselt (Argon2id + XChaCha20-Poly1305). Team-Server (PostgreSQL) verschlüsseln Ende-zu-Ende pro Benutzer; SQL Server folgt." />
+                               Text="Eine .itdesk-Datei ist vollständig verschlüsselt (Argon2id + XChaCha20-Poly1305). Team-Server (PostgreSQL oder SQL Server) verschlüsseln Ende-zu-Ende pro Benutzer." />
                 </StackPanel>
             </ScrollViewer>
 
@@ -443,7 +443,7 @@
                                                         Padding="8,6" CornerRadius="6" Command="{Binding ConnectServerCommand}">
                                                     <StackPanel Orientation="Horizontal" Spacing="10">
                                                         <c:IconPath Data="{x:Static c:Icons.Database}" Width="16" Height="16" />
-                                                        <TextBlock Text="PostgreSQL-Server hinzufügen …" />
+                                                        <TextBlock Text="Team-Server hinzufügen (PostgreSQL, SQL Server) …" />
                                                     </StackPanel>
                                                 </Button>
                                                 <Separator Margin="0,4" />

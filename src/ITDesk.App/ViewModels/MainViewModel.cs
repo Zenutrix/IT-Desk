@@ -5,7 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using ITDesk.App.Services;
 using ITDesk.Core;
 using ITDesk.Core.Updates;
-using ITDesk.Data.PostgreSql;
+using ITDesk.Data.Server;
 using ITDesk.Data.Sqlite;
 using ITDesk.Protocols.Rdp;
 using ITDesk.Protocols.Remote;
@@ -265,7 +265,7 @@ public partial class MainViewModel : ViewModelBase
         if (_source is null) return;
         SourceState = _source.State;
         PendingChanges = _source.PendingChanges;
-        if (_source is PgDataSource pg) DataSourceLocation = ServerLocationText(pg);
+        if (_source is ServerDataSource pg) DataSourceLocation = ServerLocationText(pg);
         NotifyServerProperties();
     }
 
@@ -340,7 +340,7 @@ public partial class MainViewModel : ViewModelBase
             await OpenPathAsync(last, TakeDevPassword());
     }
 
-    /// <summary>Einrichtungsassistent: lokale Datei, PostgreSQL-Server oder (später) SQL Server.</summary>
+    /// <summary>Einrichtungsassistent: lokale Datei, PostgreSQL oder SQL Server.</summary>
     [RelayCommand]
     private async Task RunWelcome()
     {
@@ -351,7 +351,8 @@ public partial class MainViewModel : ViewModelBase
         {
             case WelcomeChoice.NewFile: await NewFile(); break;
             case WelcomeChoice.OpenFile: await OpenFile(); break;
-            case WelcomeChoice.PostgreSql: await ConnectServerAsync(null); break;
+            case WelcomeChoice.ConnectServer: await ConnectServerAsync(null, kind: dlg.Kind); break;
+            case WelcomeChoice.SetupServer: await SetupServerAsync(null, dlg.Kind); break;
         }
     }
 
@@ -540,10 +541,10 @@ public partial class MainViewModel : ViewModelBase
         await ReloadLibraryAsync();
 
         DataSourceName = source.DisplayName;
-        DataSourceLocation = source is PgDataSource pg ? ServerLocationText(pg) : source.Location;
+        DataSourceLocation = source is ServerDataSource pg ? ServerLocationText(pg) : source.Location;
         source.StateChanged += OnSourceStateChanged;
         source.RemoteChanged += OnRemoteChanged;
-        if (source is PgDataSource pgSource) pgSource.Notice += OnServerNotice;
+        if (source is ServerDataSource pgSource) pgSource.Notice += OnServerNotice;
         UpdateSourceState();
         FilterText = "";
         IsOpen = true;
@@ -692,7 +693,7 @@ public partial class MainViewModel : ViewModelBase
         {
             _source.StateChanged -= OnSourceStateChanged;
             _source.RemoteChanged -= OnRemoteChanged;
-            if (_source is PgDataSource pgSource) pgSource.Notice -= OnServerNotice;
+            if (_source is ServerDataSource pgSource) pgSource.Notice -= OnServerNotice;
             await _source.DisposeAsync();
         }
         _source = null;
@@ -721,16 +722,16 @@ public partial class MainViewModel : ViewModelBase
     }
 
 
-    // ---- Server-Datenquellen (PostgreSQL) --------------------------------------------------
+    // ---- Server-Datenquellen (PostgreSQL, SQL Server) -----------------------------------------------
 
     /// <summary>Datei oder gespeicherte Server-Adresse.</summary>
     private static bool IsAvailable(string location) => ServerProfile.IsServerLocation(location) || File.Exists(location);
 
-    private static string ServerLocationText(PgDataSource pg) =>
+    private static string ServerLocationText(ServerDataSource pg) =>
         $"{pg.Login} · {pg.Profile.Host}:{pg.Profile.Port} · {pg.Role.Display()}";
 
-    public bool IsServerSource => _source is PgDataSource;
-    public bool IsServerAdmin => _source is PgDataSource { IsAdmin: true };
+    public bool IsServerSource => _source is ServerDataSource;
+    public bool IsServerAdmin => _source is ServerDataSource { IsAdmin: true };
 
     private void NotifyServerProperties()
     {
@@ -750,14 +751,14 @@ public partial class MainViewModel : ViewModelBase
     /// <summary>Geöffneter bzw. zuletzt verwendeter Server als Vorbelegung (inkl. TLS-Einstellung).</summary>
     private ServerProfile? LastServer()
     {
-        if (_source is PgDataSource pg) return pg.Profile;
+        if (_source is ServerDataSource pg) return pg.Profile;
         foreach (var location in _settings.RecentFiles)
             if (ServerProfile.TryParse(location, out var profile)) return profile;
         return null;
     }
 
     /// <summary>Anmeldung an einer Team-Datenbank; bietet bei leerer Datenbank die Einrichtung an.</summary>
-    private async Task ConnectServerAsync(ServerProfile? preset, bool useRemembered = true)
+    private async Task ConnectServerAsync(ServerProfile? preset, bool useRemembered = true, ServerKind kind = ServerKind.PostgreSql)
     {
         string? rememberedError = null;
         if (preset is not null && useRemembered && CredentialStore.Get(preset.ToLocation()) is { } remembered)
@@ -765,7 +766,7 @@ public partial class MainViewModel : ViewModelBase
             StatusText = $"Verbinde mit {preset.DisplayName} …";
             try
             {
-                var auto = await PgDataSource.OpenAsync(preset, remembered);
+                var auto = await ServerDataSource.OpenAsync(preset, remembered);
                 await AttachServerAsync(auto);
                 return;
             }
@@ -773,24 +774,24 @@ public partial class MainViewModel : ViewModelBase
             catch (Exception ex) { rememberedError = ex.Message; }
         }
 
-        var dlg = new ServerConnectDialogViewModel(preset) { Error = rememberedError };
+        var dlg = new ServerConnectDialogViewModel(preset, kind) { Error = rememberedError };
         if (await ShowDialogAsync(dlg) && dlg.Opened is { } opened)
         {
             await AttachServerAsync(opened);
             return;
         }
         // Kein verschachtelter Dialog: erst schließen, dann den Assistenten öffnen.
-        if (dlg.SetupRequested) await SetupServerAsync(dlg.Draft(dlg.Username.Trim().ToLowerInvariant()));
+        if (dlg.SetupRequested) await SetupServerAsync(dlg.Draft(dlg.Username.Trim().ToLowerInvariant()), dlg.Kind);
     }
 
-    private async Task SetupServerAsync(ServerProfile? preset)
+    private async Task SetupServerAsync(ServerProfile? preset, ServerKind kind = ServerKind.PostgreSql)
     {
-        var dlg = new ServerSetupDialogViewModel(preset, name => Host?.PickDownloadTargetAsync(name) ?? Task.FromResult<string?>(null));
+        var dlg = new ServerSetupDialogViewModel(preset, name => Host?.PickDownloadTargetAsync(name) ?? Task.FromResult<string?>(null), kind);
         if (!await ShowDialogAsync(dlg)) return;
         if (dlg.UpgradedOnly)
         {
             StatusText = "Datenbank ist auf dem aktuellen Stand. Jetzt mit dem eigenen Konto anmelden.";
-            await ConnectServerAsync(preset is null ? null : dlg.Draft(preset.Username));
+            await ConnectServerAsync(preset is null ? null : dlg.Draft(preset.Username), kind: dlg.Kind);
             return;
         }
         if (dlg.AdminProfile is not { } admin) return;
@@ -799,7 +800,8 @@ public partial class MainViewModel : ViewModelBase
         StatusText = "Server eingerichtet. Anmeldung als Administrator, Team-Schlüssel wird erzeugt …";
         try
         {
-            var opened = await PgDataSource.OpenAsync(admin, dlg.AdminPassword);
+            var opened = await ServerDataSource.OpenAsync(admin, dlg.AdminPassword);
+            if (dlg.RememberPassword && dlg.CanRemember) CredentialStore.Set(opened.Location, dlg.AdminPassword);
             dlg.AdminPassword = dlg.AdminPasswordRepeat = "";
             await AttachServerAsync(opened);
             StatusText = "Server eingerichtet und verbunden. Weitere Benutzer unter Extras → Benutzer & Rechte.";
@@ -811,7 +813,7 @@ public partial class MainViewModel : ViewModelBase
         }
     }
 
-    private async Task AttachServerAsync(PgDataSource source)
+    private async Task AttachServerAsync(ServerDataSource source)
     {
         try
         {
@@ -846,7 +848,7 @@ public partial class MainViewModel : ViewModelBase
     [RelayCommand(CanExecute = nameof(CanManageServerUsers))]
     private async Task ManageServerUsers()
     {
-        if (_source is not PgDataSource pg) return;
+        if (_source is not ServerDataSource pg) return;
         await ShowDialogAsync(new ServerUsersDialogViewModel(pg, async pw => { if (pw is not null) await CopySensitiveAsync(pw); }));
         UpdateSourceState();
     }
@@ -856,7 +858,7 @@ public partial class MainViewModel : ViewModelBase
     [RelayCommand(CanExecute = nameof(CanChangeServerPassword))]
     private async Task ChangeServerPassword()
     {
-        if (_source is not PgDataSource pg) return;
+        if (_source is not ServerDataSource pg) return;
         if (await ShowDialogAsync(new ChangePasswordDialogViewModel(pg, forced: false))) StatusText = "Passwort geändert.";
     }
 
@@ -866,7 +868,7 @@ public partial class MainViewModel : ViewModelBase
     [RelayCommand(CanExecute = nameof(CanSyncServer))]
     private async Task SyncServer()
     {
-        if (_source is not PgDataSource pg) return;
+        if (_source is not ServerDataSource pg) return;
         StatusText = "Gleiche mit dem Server ab …";
         try
         {

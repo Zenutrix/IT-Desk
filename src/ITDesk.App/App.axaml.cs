@@ -18,7 +18,9 @@ public partial class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             ITDesk.Data.Sqlite.ItDeskFile.ClientVersion = ITDesk.App.Services.UpdateService.Current.ToString();
-            ITDesk.Data.PostgreSql.PgDataSource.ClientVersion = ITDesk.Data.Sqlite.ItDeskFile.ClientVersion;
+            ITDesk.Data.Server.ServerDataSource.ClientVersion = ITDesk.Data.Sqlite.ItDeskFile.ClientVersion;
+            ITDesk.Data.Server.ServerProviders.Register(ITDesk.Data.PostgreSql.PgProvider.Instance);
+            ITDesk.Data.Server.ServerProviders.Register(ITDesk.Data.SqlServer.SqlProvider.Instance);
             var vm = new MainViewModel();
             var window = new MainWindow { DataContext = vm };
             vm.Host = window;

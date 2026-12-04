@@ -2,12 +2,13 @@
 
 IT-Desk kann seine Daten statt in einer `.itdesk`-Datei auf einem **PostgreSQL-Server** ablegen, den sich ein Team teilt.
 Diese Anleitung führt von einem leeren Server bis zur ersten Anmeldung.
+Für Microsoft SQL Server gibt es eine eigene Anleitung: [SQLSERVER-SETUP.md](SQLSERVER-SETUP.md).
 
 **Kurzfassung:**
 
 1. PostgreSQL ab Version 14 installieren (Linux, Windows oder Docker).
 2. Netzwerkzugriff und TLS einrichten.
-3. In IT-Desk **Datei → Server einrichten …** wählen. Der Assistent legt Datenbank, Schema, Rollen und den ersten Administrator an.
+3. In IT-Desk beim ersten Start **PostgreSQL → Neue Team-Datenbank einrichten** wählen (später: **Datei → Team-Server einrichten …**). Der Assistent legt Datenbank, Schema, Rollen und den ersten Administrator an.
 4. Als Administrator weitere Benutzer anlegen: **Extras → Benutzer & Rechte …**.
 
 ---
@@ -84,7 +85,18 @@ Die Rechte werden **auf dem Server** durchgesetzt (PostgreSQL-Rollen und Row-Lev
 
 ## 2. PostgreSQL installieren
 
-Unterstützt wird **PostgreSQL 14 oder neuer**, empfohlen ist die aktuelle Version (17).
+Unterstützt wird **PostgreSQL 14 oder neuer**:
+
+| Version | Unterstützt |
+|---------|-------------|
+| PostgreSQL 18 | ja |
+| PostgreSQL 17 | ja (empfohlen) |
+| PostgreSQL 16 | ja |
+| PostgreSQL 15 | ja |
+| PostgreSQL 14 | ja |
+| PostgreSQL 13 und älter | nein |
+
+Läuft unter Linux, Windows und in Docker, ebenso bei Cloud-Diensten wie Azure Database for PostgreSQL oder Amazon RDS. Dort ist das Einrichtungskonto der vom Dienst angelegte Administrator, nicht `postgres`.
 
 ### Linux (Debian/Ubuntu)
 
@@ -228,14 +240,17 @@ Damit der Standardmodus („Zertifikat prüfen“) funktioniert, `server.crt` au
 
 Die meisten neuen Server sind leer. Der Assistent richtet alles in einem Schritt ein.
 
-1. IT-Desk starten und **Datei → Server einrichten …** wählen. Alternativ im Verbinden-Dialog auf **Server einrichten …** klicken.
+1. IT-Desk starten.
+   - Beim ersten Start: Kachel **PostgreSQL** → **Neue Team-Datenbank einrichten**.
+   - Später: **Datei → Team-Server einrichten …** oder im Verbinden-Dialog **Server einrichten …**.
 2. **Server:** Name oder IP, Port (5432) und Datenbank (z. B. `itdesk`) eintragen. Existiert die Datenbank noch nicht, wird sie angelegt.
 3. **Einrichtungskonto:** `postgres` oder ein anderer Superuser.
    - Alternativ geht der Eigentümer der Datenbank, wenn er `CREATEROLE` hat. Um die Datenbank neu anzulegen, braucht er zusätzlich `CREATEDB`.
    - Das Passwort wird nur für die Einrichtung verwendet und **nicht gespeichert**.
    - Mit **Verbindung prüfen** siehst du vorab Version, Rechte und Zustand der Datenbank.
-4. **IT-Desk-Administrator:** ein eigenes Konto, z. B. `admin.anna`, mit sicherem Passwort. Der Würfel-Knopf erzeugt eines.
+4. **IT-Desk-Administrator:** ein eigenes Konto. Vorgeschlagen wird `admin.<dein Windows-Name>`. Der Würfel-Knopf erzeugt ein sicheres Passwort.
    - Erlaubte Zeichen: Kleinbuchstaben, Ziffern, `.`, `-` und `_`. Der Name beginnt mit einem Buchstaben.
+   - Mit **Passwort auf diesem Gerät merken** bist du nach der Einrichtung und bei jedem Start direkt angemeldet.
 5. **Einrichten** klicken. IT-Desk meldet sich danach direkt als Administrator an und erzeugt dabei den Team-Schlüssel.
 
 Der Assistent darf erneut ausgeführt werden: Er spielt nur fehlende Schema-Stände ein, z. B. nach einem IT-Desk-Update. Bestehende Daten bleiben erhalten.
@@ -252,9 +267,9 @@ Wenn ein Datenbank-Administrator das Schema selbst einspielen soll:
 3. Der DBA spielt es ein:
    ```bash
    createdb -h db01 -U postgres -E UTF8 -T template0 itdesk     # falls die Datenbank noch fehlt
-   psql -h db01 -U postgres -f itdesk-setup-itdesk.sql
+   psql -h db01 -U postgres -d itdesk -f itdesk-setup-postgresql.sql
    ```
-4. Danach in IT-Desk mit **Datei → Mit Server verbinden …** als Administrator anmelden. Dabei entsteht der Team-Schlüssel.
+4. Danach in IT-Desk mit **Datei → Team-Server hinzufügen …** als Administrator anmelden. Dabei entsteht der Team-Schlüssel.
 
 ---
 
@@ -329,7 +344,7 @@ Für Entwicklung und Tests liegt unter `tools/dev-postgres/` eine fertige Konfig
    ```powershell
    docker compose -f tools/dev-postgres/docker-compose.yml up -d
    ```
-3. In IT-Desk **Datei → Server einrichten …** wählen:
+3. In IT-Desk **Datei → Team-Server einrichten …** wählen:
    - Server `localhost`, Port `55432`, Datenbank `itdesk`
    - Verbindung „Unverschlüsselt“
    - Einrichtungskonto `postgres` mit dem Passwort aus `.env`

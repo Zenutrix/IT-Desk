@@ -1,15 +1,15 @@
 using System.Data;
+using System.Data.Common;
 using ITDesk.Core;
 using ITDesk.Crypto;
 using ITDesk.Data.Common;
-using Npgsql;
-using NpgsqlTypes;
 
-namespace ITDesk.Data.PostgreSql;
+namespace ITDesk.Data.Server;
 
 /// <summary>
-/// Team-Datenquelle auf einem PostgreSQL-Server. Alle Inhalte werden im Client Ende-zu-Ende verschlüsselt
-/// (gleiches Datensatzformat wie die <c>.itdesk</c>-Datei); der Server sieht nur IDs, Ordnerstruktur, Versionen und Zeitstempel.
+/// Team-Datenquelle auf einem Datenbankserver (PostgreSQL oder SQL Server). Alle Inhalte werden im Client
+/// Ende-zu-Ende verschlüsselt (gleiches Datensatzformat wie die <c>.itdesk</c>-Datei); der Server sieht nur IDs,
+/// Ordnerstruktur, Versionen und Zeitstempel. Datenbankspezifisches steckt in <see cref="ServerBackend"/>.
 /// <list type="bullet">
 /// <item>Anmeldung mit eigenem Datenbank-Login; dasselbe Passwort schützt den privaten Schlüssel des Benutzers.</item>
 /// <item>Rechte über Rollen (Nur lesen / Bearbeiten / Administrator) und Row-Level-Security auf dem Server.</item>
@@ -17,28 +17,26 @@ namespace ITDesk.Data.PostgreSql;
 ///   sofort (online) bzw. nach dem Wiederverbinden (offline) zum Server übertragen.</item>
 /// <item>Gleichzeitige Änderungen werden über Versionsnummern erkannt. Online: <see cref="ConflictException"/>.
 ///   Offline gemachte Sitzungs-Änderungen landen bei einem Konflikt als Kopie neben der Server-Fassung (<see cref="Notice"/>).</item>
-/// <item>Änderungen anderer kommen per LISTEN/NOTIFY sofort an (<see cref="RemoteChanged"/>).</item>
+/// <item>Änderungen anderer kommen sofort an (<see cref="RemoteChanged"/>).</item>
 /// <item>Beim Entfernen eines Benutzers wird der Team-Schlüssel gewechselt und alles neu verschlüsselt.</item>
 /// </list>
 /// </summary>
-public sealed class PgDataSource : IDataSource
+public sealed class ServerDataSource : IDataSource
 {
     /// <summary>Version des laufenden Programms; wird von der App beim Start gesetzt (für die Versionssperre).</summary>
     public static string? ClientVersion { get; set; }
 
-    private const string Channel = "itdesk_changes";
     private const string CheckText = "itdesk-team-vault-check";
     private static string CheckPurpose(int generation) => $"vault-check:{generation}";
 
     private readonly SemaphoreSlim _gate = new(1, 1);   // Server-Vorgänge (Abgleich, Verwaltung) nacheinander
     private readonly Lock _cacheLock = new();           // Cache, Codec und Schlüsselwechsel
     private readonly LocalCache _cache;
-    private readonly string _appName;
     private readonly UserPrivateKey _userKey;
     private readonly CancellationTokenSource _cts = new();
     private readonly Timer _debounce;
     private readonly List<string> _noticeBacklog = [];
-    private NpgsqlDataSource _ds;
+    private readonly ServerBackend _db;
     private Vault _vault;
     private RecordCodec _codec;
     private int _keyGeneration;
@@ -48,26 +46,24 @@ public sealed class PgDataSource : IDataSource
     private Task? _listener;
     private DataSourceState _state;
     private int _syncQueued;
-    private string? _lastXmin; // pro Instanz: eine zweite Instanz mit derselben lokalen Kopie hat ihren eigenen Stand
+    private string? _lastMarker; // pro Instanz: eine zweite Instanz mit derselben lokalen Kopie hat ihren eigenen Stand
     private string? _lastNotice;
     private bool _disposed;
 
-    private PgDataSource(ServerProfile profile, NpgsqlDataSource ds, string appName, LocalCache cache, UserPrivateKey userKey, Vault vault,
-        CachedKeys keys, DataSourceState state)
+    private ServerDataSource(ServerBackend db, LocalCache cache, UserPrivateKey userKey, Vault vault, CachedKeys keys, DataSourceState state)
     {
-        Profile = profile;
-        _ds = ds;
-        _appName = appName;
+        Profile = db.Profile;
+        _db = db;
         _cache = cache;
         _userKey = userKey;
         _vault = vault;
-        _codec = new RecordCodec(vault, profile.Username);
+        _codec = new RecordCodec(vault, Profile.Username);
         _keyGeneration = keys.KeyGeneration;
         _material = keys.Material;
         _wrappedVault = keys.VaultKey;
         _check = keys.Check;
         _state = state;
-        _lastXmin = cache.LastXmin;
+        _lastMarker = cache.SyncMarker;
         Role = keys.Role;
         UserDisplayName = keys.DisplayName;
         MustChangePassword = keys.MustChangePassword;
@@ -123,18 +119,18 @@ public sealed class PgDataSource : IDataSource
     /// die lokale Kopie geöffnet (Zustand <see cref="DataSourceState.Offline"/>). Wirft <see cref="ServerNotSetUpException"/>,
     /// wenn IT-Desk dort noch nicht eingerichtet ist, und <see cref="WrongPasswordException"/> bei falschem Passwort.
     /// </summary>
-    public static async Task<PgDataSource> OpenAsync(ServerProfile profile, string password, CancellationToken ct = default)
+    public static async Task<ServerDataSource> OpenAsync(ServerProfile profile, string password, CancellationToken ct = default)
     {
         if (!ServerProfile.IsValidLogin(profile.Username))
             throw new ArgumentException("Ungültiger Benutzername (nur Kleinbuchstaben, Ziffern, Punkt, Bindestrich, Unterstrich).");
 
         var appName = $"IT-Desk {ClientVersion ?? "dev"} {Guid.NewGuid():N}";
         if (appName.Length > 60) appName = appName[..60];
-        var ds = profile.CreateDataSource(password, appName);
+        var db = ServerProviders.For(profile.Kind).CreateBackend(profile, password, appName);
         LocalCache? cache = null;
         UserPrivateKey? userKey = null;
         Vault? vault = null;
-        PgDataSource? source = null;
+        ServerDataSource? source = null;
         try
         {
             cache = LocalCache.Open(profile);
@@ -142,15 +138,15 @@ public sealed class PgDataSource : IDataSource
             var state = DataSourceState.Online;
             try
             {
-                (userKey, vault, keys) = await ConnectAsync(ds, profile, password, cache, ct);
+                (userKey, vault, keys) = await ConnectAsync(db, password, cache, ct);
             }
-            catch (Exception ex) when (PgErrors.IsConnectionProblem(ex) && cache.ReadKeys() is not null)
+            catch (Exception ex) when (db.IsConnectionProblem(ex) && cache.ReadKeys() is not null)
             {
                 (userKey, vault, keys) = await UnlockOfflineAsync(cache, profile, password, ct);
                 state = DataSourceState.Offline;
             }
 
-            source = new PgDataSource(profile, ds, appName, cache, userKey, vault, keys, state);
+            source = new ServerDataSource(db, cache, userKey, vault, keys, state);
             if (state == DataSourceState.Online)
             {
                 try { await source.SyncLockedAsync(raise: false, ct); }
@@ -161,39 +157,40 @@ public sealed class PgDataSource : IDataSource
         }
         catch (Exception ex)
         {
+            var translated = db.Translate(ex);
             if (source is not null) await source.DisposeAsync();
             else
             {
                 vault?.Dispose();
                 userKey?.Dispose();
                 cache?.Dispose();
-                await ds.DisposeAsync();
+                await db.DisposeAsync();
             }
-            throw PgErrors.Translate(ex, profile);
+            throw translated;
         }
     }
 
-    private static async Task<(UserPrivateKey, Vault, CachedKeys)> ConnectAsync(NpgsqlDataSource ds, ServerProfile profile, string password,
-        LocalCache cache, CancellationToken ct)
+    private static async Task<(UserPrivateKey, Vault, CachedKeys)> ConnectAsync(ServerBackend db, string password, LocalCache cache, CancellationToken ct)
     {
-        await using var conn = await ds.OpenConnectionAsync(ct);
-        if (!await PgSchema.ScalarAsync<bool>(conn, null, "SELECT to_regclass('itdesk.schema_info') IS NOT NULL", ct))
+        var profile = db.Profile;
+        await using var conn = await db.OpenAsync(ct);
+        if (!await ServerBackend.ScalarAsync<bool>(conn, null, db.SchemaExistsSql, ct))
             throw new ServerNotSetUpException($"IT-Desk ist in der Datenbank „{profile.Database}“ auf {profile.Host} noch nicht eingerichtet.");
-        if (await PgSchema.ScalarAsync<bool>(conn, null, "SELECT rolsuper FROM pg_roles WHERE rolname = current_user", ct))
-            throw new DataSourceException("Bitte nicht mit einem Superuser anmelden, sondern mit dem eigenen IT-Desk-Benutzer (z. B. dem bei der Einrichtung angelegten Administrator).");
+        if (await ServerBackend.ScalarAsync<bool>(conn, null, db.PrivilegedSql, ct))
+            throw new DataSourceException("Bitte nicht mit einem Administratorkonto des Datenbankservers anmelden, sondern mit dem eigenen IT-Desk-Benutzer (z. B. dem bei der Einrichtung angelegten Administrator).");
 
         var info = await SchemaInfo.ReadAsync(conn, null, ct);
-        if (info.CheckClient() is { } tooOld) throw new DataSourceException(tooOld);
-        if (info.SchemaVersion < PgSchema.CurrentVersion)
+        if (info.CheckClient(db.ClientSchema) is { } tooOld) throw new DataSourceException(tooOld);
+        if (info.SchemaVersion < db.CurrentSchema)
             throw new DataSourceSetupException("Die Datenbank hat einen älteren Schema-Stand. Bitte „Server einrichten“ mit dem Einrichtungskonto ausführen, um sie zu aktualisieren.");
 
-        var row = await ReadOwnRowAsync(conn, null, ct);
-        if (row is null && cache.ReadKeys() is not null && !await PgSchema.ScalarAsync<bool>(conn, null, "SELECT itdesk.is_admin()", ct))
+        var row = await ReadOwnRowAsync(db, conn, null, ct);
+        if (row is null && cache.ReadKeys() is not null && !await ServerBackend.ScalarAsync<bool>(conn, null, db.IsAdminSql, ct))
         {
             cache.Clear();
             throw new AccessRevokedException();
         }
-        row ??= await BootstrapAsync(conn, profile.Username, password, ct);
+        row ??= await BootstrapAsync(db, conn, profile.Username, password, ct);
 
         var (generation, check) = await ReadVaultAsync(conn, null, ct)
             ?? throw new DataSourceException("Der Team-Schlüssel fehlt in der Datenbank.");
@@ -290,12 +287,12 @@ public sealed class PgDataSource : IDataSource
 
     private sealed record OwnRow(string? DisplayName, ServerRole Role, UserKeyMaterial Material, byte[] VaultKey, int KeyGeneration, bool MustChangePassword);
 
-    private static async Task<OwnRow?> ReadOwnRowAsync(NpgsqlConnection conn, NpgsqlTransaction? tx, CancellationToken ct)
+    private static async Task<OwnRow?> ReadOwnRowAsync(ServerBackend db, DbConnection conn, DbTransaction? tx, CancellationToken ct)
     {
-        await using var cmd = new NpgsqlCommand("""
+        await using var cmd = ServerBackend.Command(conn, tx, $"""
             SELECT display_name, role, public_key, private_key, kdf_salt, kdf_mem, kdf_passes, vault_key, key_generation, must_change_password
-            FROM itdesk.users WHERE login = current_user
-            """, conn, tx);
+            FROM itdesk.users WHERE login = {db.CurrentUser}
+            """);
         await using var r = await cmd.ExecuteReaderAsync(ct);
         if (!await r.ReadAsync(ct)) return null;
         return new OwnRow(
@@ -314,9 +311,9 @@ public sealed class PgDataSource : IDataSource
             r.GetBoolean(9));
     }
 
-    private static async Task<(int Generation, byte[] Check)?> ReadVaultAsync(NpgsqlConnection conn, NpgsqlTransaction? tx, CancellationToken ct)
+    private static async Task<(int Generation, byte[] Check)?> ReadVaultAsync(DbConnection conn, DbTransaction? tx, CancellationToken ct)
     {
-        await using var cmd = new NpgsqlCommand("SELECT key_generation, check_blob FROM itdesk.vault WHERE id = 1", conn, tx);
+        await using var cmd = ServerBackend.Command(conn, tx, "SELECT key_generation, check_blob FROM itdesk.vault WHERE id = 1");
         await using var r = await cmd.ExecuteReaderAsync(ct);
         return await r.ReadAsync(ct) ? (r.GetInt32(0), r.GetFieldValue<byte[]>(1)) : null;
     }
@@ -328,49 +325,49 @@ public sealed class PgDataSource : IDataSource
     }
 
     /// <summary>Erste Anmeldung des Administrators nach der Einrichtung: Schlüsselpaar und Team-Schlüssel erzeugen.</summary>
-    private static async Task<OwnRow> BootstrapAsync(NpgsqlConnection conn, string login, string password, CancellationToken ct)
+    private static async Task<OwnRow> BootstrapAsync(ServerBackend db, DbConnection conn, string login, string password, CancellationToken ct)
     {
-        if (!await PgSchema.ScalarAsync<bool>(conn, null, "SELECT itdesk.is_admin()", ct))
+        if (!await ServerBackend.ScalarAsync<bool>(conn, null, db.IsAdminSql, ct))
             throw new DataSourceException($"Für das Konto „{login}“ ist in IT-Desk noch kein Zugang eingerichtet. Ein Administrator kann dich unter Extras → Benutzer & Rechte anlegen.");
 
         var material = await Task.Run(() => TeamCrypto.CreateUserKeys(password), ct);
         await using var tx = await conn.BeginTransactionAsync(ct);
-        await PgSchema.ExecAsync(conn, tx, $"SELECT pg_advisory_xact_lock({PgSchema.VaultLockKey})", ct);
-        if (await ReadOwnRowAsync(conn, tx, ct) is { } existing) return existing; // gleichzeitig schon angelegt
+        await db.LockVaultAsync(conn, tx, exclusive: true, ct);
+        if (await ReadOwnRowAsync(db, conn, tx, ct) is { } existing) return existing; // gleichzeitig schon angelegt
         if (await ReadVaultAsync(conn, tx, ct) is not null)
             throw new DataSourceException($"Für das Konto „{login}“ fehlt der Schlüssel. Ein anderer Administrator muss dir unter Extras → Benutzer & Rechte Zugang geben.");
 
         using var team = Vault.CreateTeam();
         const int generation = 1;
-        await using (var cmd = new NpgsqlCommand("INSERT INTO itdesk.vault(id, key_generation, check_blob) VALUES (1, @g, @c)", conn, tx))
+        await using (var cmd = ServerBackend.Command(conn, tx, "INSERT INTO itdesk.vault(id, key_generation, check_blob) VALUES (1, @g, @c)"))
         {
-            cmd.Parameters.AddWithValue("g", generation);
-            cmd.Parameters.AddWithValue("c", team.EncryptString(CheckText, CheckPurpose(generation)));
+            ServerBackend.Add(cmd, "g", generation, DbType.Int32);
+            ServerBackend.Add(cmd, "c", team.EncryptString(CheckText, CheckPurpose(generation)), DbType.Binary);
             await cmd.ExecuteNonQueryAsync(ct);
         }
         await InsertUserRowAsync(conn, tx, login, null, ServerRole.Admin, material, TeamCrypto.WrapVaultFor(team, material.PublicKey, login), generation, mustChange: false, ct);
         await tx.CommitAsync(ct);
-        return (await ReadOwnRowAsync(conn, null, ct))!;
+        return (await ReadOwnRowAsync(db, conn, null, ct))!;
     }
 
-    private static async Task InsertUserRowAsync(NpgsqlConnection conn, NpgsqlTransaction tx, string login, string? displayName, ServerRole role,
+    private static async Task InsertUserRowAsync(DbConnection conn, DbTransaction tx, string login, string? displayName, ServerRole role,
         UserKeyMaterial material, byte[] wrappedVault, int generation, bool mustChange, CancellationToken ct)
     {
-        await using var cmd = new NpgsqlCommand("""
+        await using var cmd = ServerBackend.Command(conn, tx, """
             INSERT INTO itdesk.users(login, display_name, role, public_key, private_key, kdf_salt, kdf_mem, kdf_passes, vault_key, key_generation, must_change_password)
             VALUES (@l, @n, @r, @pub, @priv, @salt, @mem, @passes, @vk, @g, @must)
-            """, conn, tx);
-        cmd.Parameters.AddWithValue("l", login);
-        cmd.Parameters.Add(new NpgsqlParameter("n", NpgsqlDbType.Text) { Value = (object?)Clean(displayName) ?? DBNull.Value });
-        cmd.Parameters.AddWithValue("r", role.ToDb());
-        cmd.Parameters.AddWithValue("pub", material.PublicKey);
-        cmd.Parameters.AddWithValue("priv", material.WrappedPrivateKey);
-        cmd.Parameters.AddWithValue("salt", material.Salt);
-        cmd.Parameters.AddWithValue("mem", material.MemoryKiB);
-        cmd.Parameters.AddWithValue("passes", material.Passes);
-        cmd.Parameters.AddWithValue("vk", wrappedVault);
-        cmd.Parameters.AddWithValue("g", generation);
-        cmd.Parameters.AddWithValue("must", mustChange);
+            """);
+        ServerBackend.Add(cmd, "l", login, DbType.String);
+        ServerBackend.Add(cmd, "n", Clean(displayName), DbType.String);
+        ServerBackend.Add(cmd, "r", role.ToDb(), DbType.String);
+        ServerBackend.Add(cmd, "pub", material.PublicKey, DbType.Binary);
+        ServerBackend.Add(cmd, "priv", material.WrappedPrivateKey, DbType.Binary);
+        ServerBackend.Add(cmd, "salt", material.Salt, DbType.Binary);
+        ServerBackend.Add(cmd, "mem", material.MemoryKiB, DbType.Int32);
+        ServerBackend.Add(cmd, "passes", material.Passes, DbType.Int32);
+        ServerBackend.Add(cmd, "vk", wrappedVault, DbType.Binary);
+        ServerBackend.Add(cmd, "g", generation, DbType.Int32);
+        ServerBackend.Add(cmd, "must", mustChange, DbType.Boolean);
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
@@ -382,30 +379,29 @@ public sealed class PgDataSource : IDataSource
     /// Führt einen Server-Vorgang (Benutzerverwaltung, Passwort, Schlüsselwechsel) in einer Transaktion aus. Schreiben:
     /// geteilte Sperre auf den Team-Schlüssel, damit nie mit einem gerade ersetzten Schlüssel geschrieben wird.
     /// </summary>
-    private async Task<T> RunAsync<T>(Mode mode, Func<NpgsqlConnection, NpgsqlTransaction, Task<T>> body, CancellationToken ct)
+    private async Task<T> RunAsync<T>(Mode mode, Func<DbConnection, DbTransaction, Task<T>> body, CancellationToken ct)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         await _gate.WaitAsync(ct);
         try
         {
-            await using var conn = await _ds.OpenConnectionAsync(ct);
-            await using var tx = await conn.BeginTransactionAsync(mode == Mode.Read ? IsolationLevel.RepeatableRead : IsolationLevel.ReadCommitted, ct);
-            if (mode != Mode.Read)
-                await PgSchema.ExecAsync(conn, tx, $"SELECT pg_advisory_xact_lock{(mode == Mode.Exclusive ? "" : "_shared")}({PgSchema.VaultLockKey})", ct);
+            await using var conn = await _db.OpenAsync(ct);
+            await using var tx = await conn.BeginTransactionAsync(mode == Mode.Read ? _db.SnapshotIsolation : IsolationLevel.ReadCommitted, ct);
+            if (mode != Mode.Read) await _db.LockVaultAsync(conn, tx, mode == Mode.Exclusive, ct);
             await EnsureCurrentKeyAsync(conn, tx, ct);
             var result = await body(conn, tx);
             await tx.CommitAsync(ct);
             SetState(DataSourceState.Online);
             return result;
         }
-        catch (Exception ex) when (PgErrors.IsConnectionProblem(ex))
+        catch (Exception ex) when (_db.IsConnectionProblem(ex))
         {
             SetState(DataSourceState.Offline);
-            throw PgErrors.Translate(ex, Profile);
+            throw _db.Translate(ex);
         }
         catch (Exception ex)
         {
-            throw PgErrors.Translate(ex, Profile);
+            throw _db.Translate(ex);
         }
         finally
         {
@@ -413,24 +409,24 @@ public sealed class PgDataSource : IDataSource
         }
     }
 
-    private Task RunAsync(Mode mode, Func<NpgsqlConnection, NpgsqlTransaction, Task> body, CancellationToken ct) =>
+    private Task RunAsync(Mode mode, Func<DbConnection, DbTransaction, Task> body, CancellationToken ct) =>
         RunAsync<bool>(mode, async (c, t) => { await body(c, t); return true; }, ct);
 
     /// <summary>
     /// Prüft, ob der Zugang noch besteht, übernimmt Rollenänderungen und wechselt nach einem Schlüsselwechsel auf den neuen
     /// Team-Schlüssel (der lokale Cache wird dabei mit umgeschlüsselt).
     /// </summary>
-    private async Task EnsureCurrentKeyAsync(NpgsqlConnection conn, NpgsqlTransaction tx, CancellationToken ct)
+    private async Task EnsureCurrentKeyAsync(DbConnection conn, DbTransaction tx, CancellationToken ct)
     {
         int generation, userGeneration;
         byte[] check, wrapped;
         ServerRole role;
         bool mustChange;
         string? displayName;
-        await using (var cmd = new NpgsqlCommand("""
+        await using (var cmd = ServerBackend.Command(conn, tx, $"""
             SELECT v.key_generation, v.check_blob, u.key_generation, u.vault_key, u.role, u.must_change_password, u.display_name
-            FROM itdesk.vault v LEFT JOIN itdesk.users u ON u.login = current_user WHERE v.id = 1
-            """, conn, tx))
+            FROM itdesk.vault v LEFT JOIN itdesk.users u ON u.login = {_db.CurrentUser} WHERE v.id = 1
+            """))
         await using (var r = await cmd.ExecuteReaderAsync(ct))
         {
             if (!await r.ReadAsync(ct)) throw new DataSourceException("Der Team-Schlüssel fehlt in der Datenbank.");
@@ -485,7 +481,7 @@ public sealed class PgDataSource : IDataSource
             {
                 if (_cache.PendingCount > 0) lost = "Nach dem Wechsel des Team-Schlüssels konnten lokale, noch nicht übertragene Änderungen nicht übernommen werden.";
                 _cache.Reset(pending: true);
-                _lastXmin = null;
+                _lastMarker = null;
             }
             _vault = vault;
             _codec = new RecordCodec(vault, Login);
@@ -600,13 +596,13 @@ public sealed class PgDataSource : IDataSource
             if (_disposed) return;
             await SyncCoreAsync(rows.Select(r => (r.Row.Table, r.Row.Id)).ToHashSet(), ct);
         }
-        catch (Exception ex) when (PgErrors.IsConnectionProblem(ex))
+        catch (Exception ex) when (_db.IsConnectionProblem(ex))
         {
             SetState(DataSourceState.Offline); // Änderung bleibt vorgemerkt
         }
         catch (Exception ex)
         {
-            throw PgErrors.Translate(ex, Profile);
+            throw _db.Translate(ex);
         }
         finally
         {
@@ -806,10 +802,10 @@ public sealed class PgDataSource : IDataSource
             Interlocked.Exchange(ref _syncQueued, 0);
             changes = await SyncCoreAsync(null, ct);
         }
-        catch (Exception ex) when (PgErrors.IsConnectionProblem(ex))
+        catch (Exception ex) when (_db.IsConnectionProblem(ex))
         {
             SetState(DataSourceState.Offline);
-            throw PgErrors.Translate(ex, Profile);
+            throw _db.Translate(ex);
         }
         catch (AccessRevokedException)
         {
@@ -819,7 +815,7 @@ public sealed class PgDataSource : IDataSource
         }
         catch (Exception ex)
         {
-            throw PgErrors.Translate(ex, Profile);
+            throw _db.Translate(ex);
         }
         finally
         {
@@ -861,7 +857,7 @@ public sealed class PgDataSource : IDataSource
     {
         var changes = 0;
         Exception? error = null;
-        await using (var conn = await _ds.OpenConnectionAsync(ct))
+        await using (var conn = await _db.OpenAsync(ct))
         {
             for (var pass = 0; pass < 3; pass++)
             {
@@ -881,14 +877,14 @@ public sealed class PgDataSource : IDataSource
         return changes;
     }
 
-    private async Task<(int Changes, Exception? Error, bool Copies)> PushAsync(NpgsqlConnection conn, HashSet<(string, Guid)>? interactive, CancellationToken ct)
+    private async Task<(int Changes, Exception? Error, bool Copies)> PushAsync(DbConnection conn, HashSet<(string, Guid)>? interactive, CancellationToken ct)
     {
         var done = new List<PendingRow>();
         var conflicts = new List<(PendingRow P, CacheRow? Server)>();
-        var rejected = new List<(PendingRow P, CacheRow? Server, PostgresException Error)>();
+        var rejected = new List<(PendingRow P, CacheRow? Server, Exception Error)>();
         await using (var tx = await conn.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct))
         {
-            await PgSchema.ExecAsync(conn, tx, $"SELECT pg_advisory_xact_lock_shared({PgSchema.VaultLockKey})", ct);
+            await _db.LockVaultAsync(conn, tx, exclusive: false, ct);
             await EnsureCurrentKeyAsync(conn, tx, ct); // erst danach laden: nach einem Schlüsselwechsel ist die Kopie umgeschlüsselt
             List<PendingRow> pending;
             lock (_cacheLock) pending = _cache.Pending();
@@ -909,10 +905,10 @@ public sealed class PgDataSource : IDataSource
                     }
                     await tx.ReleaseAsync("row", ct);
                 }
-                catch (PostgresException pe) when (!PgErrors.IsConnectionProblem(pe))
+                catch (Exception ex) when (_db.IsServerError(ex) && !_db.IsConnectionProblem(ex))
                 {
                     await tx.RollbackAsync("row", ct);
-                    rejected.Add((p, await FetchRowAsync(conn, tx, p.Row.Table, p.Row.Id, ct), pe));
+                    rejected.Add((p, await FetchRowAsync(conn, tx, p.Row.Table, p.Row.Id, ct), ex));
                 }
             }
             await tx.CommitAsync(ct);
@@ -948,12 +944,12 @@ public sealed class PgDataSource : IDataSource
                         : $"Deine Änderung an „{name}“ wurde verworfen, weil es inzwischen von jemand anderem geändert wurde.");
                 }
             }
-            foreach (var (p, server, pe) in rejected)
+            foreach (var (p, server, ex) in rejected)
             {
                 changes++;
                 var name = NameOf(p.Row) ?? NameOf(server) ?? "Datensatz";
                 _cache.ReplaceFromServer(server, p.Row.Table, p.Row.Id);
-                var translated = PgErrors.Translate(pe, Profile);
+                var translated = _db.Translate(ex);
                 if (interactive?.Contains((p.Row.Table, p.Row.Id)) == true) error ??= translated;
                 else notices.Add($"Die Änderung an „{name}“ wurde vom Server abgelehnt und verworfen: {translated.Message}");
             }
@@ -962,69 +958,61 @@ public sealed class PgDataSource : IDataSource
         return (changes, error, copies);
     }
 
-    private static async Task<bool> PushRowAsync(NpgsqlConnection conn, NpgsqlTransaction tx, PendingRow p, CancellationToken ct)
+    private async Task<bool> PushRowAsync(DbConnection conn, DbTransaction tx, PendingRow p, CancellationToken ct)
     {
         var r = p.Row;
-        var insert = p.BaseVersion == 0;
-        var sql = r.Table switch
+        var sql = p.BaseVersion == 0 ? _db.InsertRowSql(r.Table) : r.Table switch
         {
-            LocalCache.Folders => insert
-                ? "INSERT INTO itdesk.folders(id, parent_id, version, updated_at, deleted, data) VALUES (@id, @parent, @ver, @ts, @del, @data) ON CONFLICT (id) DO NOTHING"
-                : "UPDATE itdesk.folders SET parent_id = @parent, version = @ver, updated_at = @ts, deleted = @del, data = @data WHERE id = @id AND version = @base",
-            LocalCache.Entries => insert
-                ? "INSERT INTO itdesk.entries(id, folder_id, version, updated_at, deleted, data, secret, otp) VALUES (@id, @parent, @ver, @ts, @del, @data, @secret, @otp) ON CONFLICT (id) DO NOTHING"
-                : "UPDATE itdesk.entries SET folder_id = @parent, version = @ver, updated_at = @ts, deleted = @del, data = @data, secret = @secret, otp = @otp WHERE id = @id AND version = @base",
-            _ => insert
-                ? "INSERT INTO itdesk.objects(id, kind, version, updated_at, deleted, data, secret) VALUES (@id, @kind, @ver, @ts, @del, @data, @secret) ON CONFLICT (id) DO NOTHING"
-                : "UPDATE itdesk.objects SET version = @ver, updated_at = @ts, deleted = @del, data = @data, secret = @secret WHERE id = @id AND kind = @kind AND version = @base",
+            LocalCache.Folders => "UPDATE itdesk.folders SET parent_id = @parent, version = @ver, updated_at = @ts, deleted = @del, data = @data WHERE id = @id AND version = @base",
+            LocalCache.Entries => "UPDATE itdesk.entries SET folder_id = @parent, version = @ver, updated_at = @ts, deleted = @del, data = @data, secret = @secret, otp = @otp WHERE id = @id AND version = @base",
+            _ => "UPDATE itdesk.objects SET version = @ver, updated_at = @ts, deleted = @del, data = @data, secret = @secret WHERE id = @id AND kind = @kind AND version = @base",
         };
-        await using var cmd = new NpgsqlCommand(sql, conn, tx);
-        cmd.Parameters.AddWithValue("id", r.Id);
-        AddUuid(cmd, "parent", r.Parent);
-        cmd.Parameters.Add(new NpgsqlParameter("kind", NpgsqlDbType.Text) { Value = (object?)r.Kind ?? DBNull.Value });
-        cmd.Parameters.AddWithValue("ver", r.Version);
-        cmd.Parameters.AddWithValue("base", p.BaseVersion);
-        cmd.Parameters.AddWithValue("ts", r.UpdatedAt.UtcDateTime);
-        cmd.Parameters.AddWithValue("del", r.Deleted);
-        cmd.Parameters.AddWithValue("data", r.Data);
-        AddBytes(cmd, "secret", r.Secret);
-        AddBytes(cmd, "otp", r.Otp);
+        await using var cmd = ServerBackend.Command(conn, tx, sql);
+        ServerBackend.Add(cmd, "id", r.Id, DbType.Guid);
+        if (r.Table != LocalCache.Objects) ServerBackend.Add(cmd, "parent", r.Parent, DbType.Guid);
+        if (r.Table == LocalCache.Objects) ServerBackend.Add(cmd, "kind", r.Kind, DbType.String);
+        ServerBackend.Add(cmd, "ver", r.Version, DbType.Int64);
+        if (p.BaseVersion != 0) ServerBackend.Add(cmd, "base", p.BaseVersion, DbType.Int64);
+        ServerBackend.Add(cmd, "ts", r.UpdatedAt.ToUniversalTime(), DbType.DateTimeOffset);
+        ServerBackend.Add(cmd, "del", r.Deleted, DbType.Boolean);
+        ServerBackend.Add(cmd, "data", r.Data, DbType.Binary);
+        if (r.Table != LocalCache.Folders) ServerBackend.Add(cmd, "secret", r.Secret, DbType.Binary);
+        if (r.Table == LocalCache.Entries) ServerBackend.Add(cmd, "otp", r.Otp, DbType.Binary);
         if (await cmd.ExecuteNonQueryAsync(ct) == 0) return false;
 
         if (r.Table == LocalCache.Folders && r.Deleted)
         {
             // Was andere inzwischen in den Ordner gelegt haben, mit löschen (die lokale Kopie kennt es evtl. noch nicht).
-            await using var sub = new NpgsqlCommand("""
-                WITH RECURSIVE sub(id) AS (
-                    SELECT @id::uuid UNION SELECT f.id FROM itdesk.folders f JOIN sub ON f.parent_id = sub.id WHERE NOT f.deleted),
-                e AS (
-                    UPDATE itdesk.entries SET deleted = true, version = version + 1, updated_at = now(), secret = NULL, otp = NULL
-                    WHERE folder_id IN (SELECT id FROM sub) AND NOT deleted RETURNING 1)
-                UPDATE itdesk.folders SET deleted = true, version = version + 1, updated_at = now()
-                WHERE id IN (SELECT id FROM sub) AND id <> @id AND NOT deleted
-                """, conn, tx);
-            sub.Parameters.AddWithValue("id", r.Id);
+            await using var sub = ServerBackend.Command(conn, tx, _db.DeleteSubtreeSql);
+            ServerBackend.Add(sub, "id", r.Id, DbType.Guid);
             await sub.ExecuteNonQueryAsync(ct);
         }
         return true;
     }
 
     /// <summary>Holt alles, was sich seit dem letzten Abruf geändert hat (beim ersten Mal: alles).</summary>
-    private async Task<int> PullAsync(NpgsqlConnection conn, CancellationToken ct)
+    private async Task<int> PullAsync(DbConnection conn, CancellationToken ct)
     {
         var rows = new List<CacheRow>();
-        string xmin;
+        string marker;
         string? since;
-        await using (var tx = await conn.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct))
+        await using (var tx = await conn.BeginTransactionAsync(_db.SnapshotIsolation, ct))
         {
-            // Erste Abfrage legt den Schnappschuss fest. Alles mit txid >= xmin war darin evtl. noch nicht sichtbar → nächstes Mal erneut holen.
-            xmin = await PgSchema.ScalarAsync<string>(conn, tx, "SELECT pg_snapshot_xmin(pg_current_snapshot())::text", ct);
+            // Marke zuerst: Alles mit Marke ≥ diesem Wert war im Schnappschuss evtl. noch nicht sichtbar → nächstes Mal erneut holen.
+            marker = await _db.SyncMarkerAsync(conn, tx, ct);
             await EnsureCurrentKeyAsync(conn, tx, ct);
-            since = _lastXmin;
+            since = _lastMarker;
             foreach (var table in (string[])[LocalCache.Folders, LocalCache.Entries, LocalCache.Objects])
             {
-                await using var cmd = new NpgsqlCommand(SelectSql(table) + (since is null ? " WHERE NOT deleted" : " WHERE txid >= @x::xid8"), conn, tx);
-                if (since is not null) cmd.Parameters.Add(new NpgsqlParameter("x", NpgsqlDbType.Text) { Value = since });
+                await using var cmd = ServerBackend.Command(conn, tx, _db.SelectRowsSql(table) + (since is null ? " WHERE deleted = @f" : " WHERE " + _db.ChangedSinceSql));
+                if (since is null) ServerBackend.Add(cmd, "f", false, DbType.Boolean);
+                else
+                {
+                    var p = cmd.CreateParameter();
+                    p.ParameterName = "x";
+                    p.Value = _db.MarkerValue(since);
+                    cmd.Parameters.Add(p);
+                }
                 await using var r = await cmd.ExecuteReaderAsync(ct);
                 while (await r.ReadAsync(ct)) rows.Add(ReadCacheRow(table, r));
             }
@@ -1033,36 +1021,29 @@ public sealed class PgDataSource : IDataSource
         lock (_cacheLock)
         {
             var changed = _cache.ApplyFromServer(rows, full: since is null);
-            _cache.LastXmin = _lastXmin = xmin;
+            _cache.SyncMarker = _lastMarker = marker;
             // Inkrementell zählt jede gemeldete Zeile: Eine zweite Instanz mit derselben lokalen Kopie hat sie evtl. schon eingetragen,
             // die Oberfläche dieser Instanz muss trotzdem neu laden.
             return since is null ? changed : rows.Count;
         }
     }
 
-    private static string SelectSql(string table) => table switch
-    {
-        LocalCache.Folders => "SELECT id, parent_id, NULL::text, version, updated_at, deleted, data, NULL::bytea, NULL::bytea FROM itdesk.folders",
-        LocalCache.Entries => "SELECT id, folder_id, NULL::text, version, updated_at, deleted, data, secret, otp FROM itdesk.entries",
-        _ => "SELECT id, NULL::uuid, kind, version, updated_at, deleted, data, secret, NULL::bytea FROM itdesk.objects",
-    };
-
-    private static CacheRow ReadCacheRow(string table, NpgsqlDataReader r) => new(
+    private static CacheRow ReadCacheRow(string table, DbDataReader r) => new(
         table,
         r.GetGuid(0),
         r.IsDBNull(1) ? null : r.GetGuid(1),
         r.IsDBNull(2) ? null : r.GetString(2),
         r.GetInt64(3),
-        Time(r, 4),
+        r.GetFieldValue<DateTimeOffset>(4),
         r.GetBoolean(5),
         r.GetFieldValue<byte[]>(6),
         r.IsDBNull(7) ? null : r.GetFieldValue<byte[]>(7),
         r.IsDBNull(8) ? null : r.GetFieldValue<byte[]>(8));
 
-    private static async Task<CacheRow?> FetchRowAsync(NpgsqlConnection conn, NpgsqlTransaction tx, string table, Guid id, CancellationToken ct)
+    private async Task<CacheRow?> FetchRowAsync(DbConnection conn, DbTransaction tx, string table, Guid id, CancellationToken ct)
     {
-        await using var cmd = new NpgsqlCommand(SelectSql(table) + " WHERE id = @id", conn, tx);
-        cmd.Parameters.AddWithValue("id", id);
+        await using var cmd = ServerBackend.Command(conn, tx, _db.SelectRowsSql(table) + " WHERE id = @id");
+        ServerBackend.Add(cmd, "id", id, DbType.Guid);
         await using var r = await cmd.ExecuteReaderAsync(ct);
         return await r.ReadAsync(ct) ? ReadCacheRow(table, r) : null;
     }
@@ -1120,12 +1101,12 @@ public sealed class PgDataSource : IDataSource
         return RunAsync<IReadOnlyList<ServerUser>>(Mode.Read, async (conn, tx) =>
         {
             var list = new List<ServerUser>();
-            await using var cmd = new NpgsqlCommand(
-                "SELECT login, display_name, role, must_change_password, created_at, created_by FROM itdesk.users ORDER BY login", conn, tx);
+            await using var cmd = ServerBackend.Command(conn, tx,
+                "SELECT login, display_name, role, must_change_password, created_at, created_by FROM itdesk.users ORDER BY login");
             await using var r = await cmd.ExecuteReaderAsync(ct);
             while (await r.ReadAsync(ct))
                 list.Add(new ServerUser(r.GetString(0), r.IsDBNull(1) ? null : r.GetString(1), ServerRoles.FromDb(r.GetString(2)),
-                    r.GetBoolean(3), Time(r, 4), r.GetString(5)));
+                    r.GetBoolean(3), r.GetFieldValue<DateTimeOffset>(4), r.GetString(5)));
             return list;
         }, ct);
     }
@@ -1141,12 +1122,11 @@ public sealed class PgDataSource : IDataSource
         if (!ServerProfile.IsValidLogin(login))
             throw new ArgumentException("Der Benutzername darf nur Kleinbuchstaben, Ziffern, Punkt, Bindestrich und Unterstrich enthalten und muss mit einem Buchstaben beginnen (2–63 Zeichen).");
         var material = await Task.Run(() => TeamCrypto.CreateUserKeys(initialPassword), ct);
-        var verifier = Scram.CreateVerifier(initialPassword);
         await RunAsync(Mode.Write, async (conn, tx) =>
         {
             await InsertUserRowAsync(conn, tx, login, displayName, role, material,
                 TeamCrypto.WrapVaultFor(_vault, material.PublicKey, login), _keyGeneration, mustChange: true, ct);
-            await CallAsync(conn, tx, "SELECT itdesk.admin_create_login(@a, @b, @c)", ct, login, verifier, role.ToDb());
+            await _db.CreateLoginAsync(conn, tx, login, initialPassword, role, ct);
         }, ct);
     }
 
@@ -1154,18 +1134,18 @@ public sealed class PgDataSource : IDataSource
     public Task SetUserRoleAsync(string login, ServerRole role, CancellationToken ct = default)
     {
         RequireAdmin();
-        return RunAsync(Mode.Write, (conn, tx) => CallAsync(conn, tx, "SELECT itdesk.admin_set_role(@a, @b)", ct, login, role.ToDb()), ct);
+        return RunAsync(Mode.Write, (conn, tx) => _db.SetRoleAsync(conn, tx, login, role, ct), ct);
     }
 
-    /// <summary>Anzeigename eines Benutzers ändern (Administratoren; jeder für sich selbst über <see cref="ChangeOwnPasswordAsync"/> nicht nötig).</summary>
+    /// <summary>Anzeigename eines Benutzers ändern (Administratoren).</summary>
     public Task SetUserDisplayNameAsync(string login, string? displayName, CancellationToken ct = default)
     {
         RequireAdmin();
         return RunAsync(Mode.Write, async (conn, tx) =>
         {
-            await using var cmd = new NpgsqlCommand("UPDATE itdesk.users SET display_name = @n, updated_at = now() WHERE login = @l", conn, tx);
-            cmd.Parameters.Add(new NpgsqlParameter("n", NpgsqlDbType.Text) { Value = (object?)Clean(displayName) ?? DBNull.Value });
-            cmd.Parameters.AddWithValue("l", login);
+            await using var cmd = ServerBackend.Command(conn, tx, $"UPDATE itdesk.users SET display_name = @n, updated_at = {_db.Now} WHERE login = @l");
+            ServerBackend.Add(cmd, "n", Clean(displayName), DbType.String);
+            ServerBackend.Add(cmd, "l", login, DbType.String);
             await cmd.ExecuteNonQueryAsync(ct);
         }, ct);
     }
@@ -1179,26 +1159,26 @@ public sealed class PgDataSource : IDataSource
         RequireAdmin();
         if (login == Login) throw new ArgumentException("Das eigene Passwort bitte über „Passwort ändern“ ändern.");
         var material = await Task.Run(() => TeamCrypto.CreateUserKeys(newPassword), ct);
-        var verifier = Scram.CreateVerifier(newPassword);
         await RunAsync(Mode.Write, async (conn, tx) =>
         {
-            await using (var cmd = new NpgsqlCommand("""
+            await using (var cmd = ServerBackend.Command(conn, tx, $"""
                 UPDATE itdesk.users SET public_key = @pub, private_key = @priv, kdf_salt = @salt, kdf_mem = @mem, kdf_passes = @passes,
-                  vault_key = @vk, key_generation = @g, must_change_password = true, updated_at = now()
+                  vault_key = @vk, key_generation = @g, must_change_password = @must, updated_at = {_db.Now}
                 WHERE login = @l
-                """, conn, tx))
+                """))
             {
-                cmd.Parameters.AddWithValue("pub", material.PublicKey);
-                cmd.Parameters.AddWithValue("priv", material.WrappedPrivateKey);
-                cmd.Parameters.AddWithValue("salt", material.Salt);
-                cmd.Parameters.AddWithValue("mem", material.MemoryKiB);
-                cmd.Parameters.AddWithValue("passes", material.Passes);
-                cmd.Parameters.AddWithValue("vk", TeamCrypto.WrapVaultFor(_vault, material.PublicKey, login));
-                cmd.Parameters.AddWithValue("g", _keyGeneration);
-                cmd.Parameters.AddWithValue("l", login);
+                ServerBackend.Add(cmd, "pub", material.PublicKey, DbType.Binary);
+                ServerBackend.Add(cmd, "priv", material.WrappedPrivateKey, DbType.Binary);
+                ServerBackend.Add(cmd, "salt", material.Salt, DbType.Binary);
+                ServerBackend.Add(cmd, "mem", material.MemoryKiB, DbType.Int32);
+                ServerBackend.Add(cmd, "passes", material.Passes, DbType.Int32);
+                ServerBackend.Add(cmd, "vk", TeamCrypto.WrapVaultFor(_vault, material.PublicKey, login), DbType.Binary);
+                ServerBackend.Add(cmd, "g", _keyGeneration, DbType.Int32);
+                ServerBackend.Add(cmd, "must", true, DbType.Boolean);
+                ServerBackend.Add(cmd, "l", login, DbType.String);
                 if (await cmd.ExecuteNonQueryAsync(ct) == 0) throw new DataSourceException($"Unbekannter Benutzer „{login}“.");
             }
-            await CallAsync(conn, tx, "SELECT itdesk.admin_set_password(@a, @b)", ct, login, verifier);
+            await _db.SetPasswordAsync(conn, tx, login, newPassword, ct);
         }, ct);
     }
 
@@ -1212,7 +1192,6 @@ public sealed class PgDataSource : IDataSource
         if (login == Login) throw new ArgumentException("Das eigene Konto kann nicht entfernt werden.");
         return RotateKeyAsync(login, ct);
     }
-
 
     /// <summary>Team-Schlüssel wechseln und alle Datensätze neu verschlüsseln (z. B. nach Verdacht auf Kompromittierung).</summary>
     public Task RotateKeyAsync(CancellationToken ct = default)
@@ -1229,36 +1208,36 @@ public sealed class PgDataSource : IDataSource
             {
                 var generation = _keyGeneration + 1;
                 if (removeLogin is not null)
-                    await CallAsync(conn, tx, "SELECT itdesk.admin_drop_login(@a)", ct, removeLogin);
+                    await _db.DropLoginAsync(conn, tx, removeLogin, ct);
 
                 var old = _vault;
-                await ReencryptAsync(conn, tx, "SELECT id, data FROM itdesk.folders", "UPDATE itdesk.folders SET data = $2 WHERE id = $1",
+                await ReencryptAsync(conn, tx, "SELECT id, data FROM itdesk.folders", "UPDATE itdesk.folders SET data = @p1 WHERE id = @p0",
                     r => [r.GetGuid(0), RecordCodec.Reencrypt(old, next, r.GetFieldValue<byte[]>(1), RecordCodec.FolderPurpose(r.GetGuid(0)))], ct);
-                await ReencryptAsync(conn, tx, "SELECT id, data, secret, otp FROM itdesk.entries", "UPDATE itdesk.entries SET data = $2, secret = $3, otp = $4 WHERE id = $1",
+                await ReencryptAsync(conn, tx, "SELECT id, data, secret, otp FROM itdesk.entries", "UPDATE itdesk.entries SET data = @p1, secret = @p2, otp = @p3 WHERE id = @p0",
                     r =>
                     {
                         var id = r.GetGuid(0);
                         return [id,
                             RecordCodec.Reencrypt(old, next, r.GetFieldValue<byte[]>(1), RecordCodec.EntryPurpose(id)),
-                            r.IsDBNull(2) ? DBNull.Value : RecordCodec.Reencrypt(old, next, r.GetFieldValue<byte[]>(2), RecordCodec.SecretPurpose(id)),
-                            r.IsDBNull(3) ? DBNull.Value : RecordCodec.Reencrypt(old, next, r.GetFieldValue<byte[]>(3), RecordCodec.OtpPurpose(id))];
+                            r.IsDBNull(2) ? null : RecordCodec.Reencrypt(old, next, r.GetFieldValue<byte[]>(2), RecordCodec.SecretPurpose(id)),
+                            r.IsDBNull(3) ? null : RecordCodec.Reencrypt(old, next, r.GetFieldValue<byte[]>(3), RecordCodec.OtpPurpose(id))];
                     }, ct);
-                await ReencryptAsync(conn, tx, "SELECT id, kind, data, secret FROM itdesk.objects", "UPDATE itdesk.objects SET data = $2, secret = $3 WHERE id = $1",
+                await ReencryptAsync(conn, tx, "SELECT id, kind, data, secret FROM itdesk.objects", "UPDATE itdesk.objects SET data = @p1, secret = @p2 WHERE id = @p0",
                     r =>
                     {
                         var id = r.GetGuid(0);
                         var kind = r.GetString(1);
                         return [id,
                             RecordCodec.Reencrypt(old, next, r.GetFieldValue<byte[]>(2), RecordCodec.ObjectPurpose(kind, id)),
-                            r.IsDBNull(3) ? DBNull.Value : RecordCodec.Reencrypt(old, next, r.GetFieldValue<byte[]>(3), RecordCodec.ObjectSecretPurpose(kind, id))];
+                            r.IsDBNull(3) ? null : RecordCodec.Reencrypt(old, next, r.GetFieldValue<byte[]>(3), RecordCodec.ObjectSecretPurpose(kind, id))];
                     }, ct);
-                await ReencryptAsync(conn, tx, "SELECT login, public_key FROM itdesk.users", "UPDATE itdesk.users SET vault_key = $2, key_generation = $3 WHERE login = $1",
+                await ReencryptAsync(conn, tx, "SELECT login, public_key FROM itdesk.users", "UPDATE itdesk.users SET vault_key = @p1, key_generation = @p2 WHERE login = @p0",
                     r => [r.GetString(0), TeamCrypto.WrapVaultFor(next, r.GetFieldValue<byte[]>(1), r.GetString(0)), generation], ct);
 
-                await using var cmd = new NpgsqlCommand(
-                    "UPDATE itdesk.vault SET key_generation = @g, check_blob = @c, updated_at = now(), updated_by = session_user WHERE id = 1", conn, tx);
-                cmd.Parameters.AddWithValue("g", generation);
-                cmd.Parameters.AddWithValue("c", next.EncryptString(CheckText, CheckPurpose(generation)));
+                await using var cmd = ServerBackend.Command(conn, tx,
+                    $"UPDATE itdesk.vault SET key_generation = @g, check_blob = @c, updated_at = {_db.Now}, updated_by = {_db.CurrentUser} WHERE id = 1");
+                ServerBackend.Add(cmd, "g", generation, DbType.Int32);
+                ServerBackend.Add(cmd, "c", next.EncryptString(CheckText, CheckPurpose(generation)), DbType.Binary);
                 await cmd.ExecuteNonQueryAsync(ct);
             }, ct);
         }
@@ -1268,25 +1247,27 @@ public sealed class PgDataSource : IDataSource
         catch (DataSourceException) when (_state == DataSourceState.Offline) { /* holt der Listener nach */ }
     }
 
-    /// <summary>Liest alle Zeilen, berechnet die neuen Werte und schreibt sie gebündelt zurück.</summary>
-    private static async Task ReencryptAsync(NpgsqlConnection conn, NpgsqlTransaction tx, string select, string update,
-        Func<NpgsqlDataReader, object[]> map, CancellationToken ct)
+    /// <summary>Liest alle Zeilen, berechnet die neuen Werte und schreibt sie zurück (Parameter @p0, @p1, …).</summary>
+    private static async Task ReencryptAsync(DbConnection conn, DbTransaction tx, string select, string update,
+        Func<DbDataReader, object?[]> map, CancellationToken ct)
     {
-        var rows = new List<object[]>();
-        await using (var cmd = new NpgsqlCommand(select, conn, tx))
+        var rows = new List<object?[]>();
+        await using (var cmd = ServerBackend.Command(conn, tx, select))
         await using (var r = await cmd.ExecuteReaderAsync(ct))
             while (await r.ReadAsync(ct)) rows.Add(map(r));
 
-        foreach (var chunk in rows.Chunk(200))
+        foreach (var values in rows)
         {
-            await using var batch = new NpgsqlBatch(conn, tx);
-            foreach (var values in chunk)
-            {
-                var bc = new NpgsqlBatchCommand(update);
-                foreach (var v in values) bc.Parameters.Add(new NpgsqlParameter { Value = v });
-                batch.BatchCommands.Add(bc);
-            }
-            await batch.ExecuteNonQueryAsync(ct);
+            await using var cmd = ServerBackend.Command(conn, tx, update);
+            for (var i = 0; i < values.Length; i++)
+                ServerBackend.Add(cmd, "p" + i, values[i], values[i] switch
+                {
+                    Guid => DbType.Guid,
+                    string => DbType.String,
+                    int => DbType.Int32,
+                    _ => DbType.Binary,
+                });
+            await cmd.ExecuteNonQueryAsync(ct);
         }
     }
 
@@ -1300,33 +1281,31 @@ public sealed class PgDataSource : IDataSource
             throw new ArgumentException($"Das neue Passwort muss mindestens {Vault.MinPasswordLength} Zeichen haben.");
         if (newPassword == currentPassword)
             throw new ArgumentException("Das neue Passwort muss sich vom bisherigen unterscheiden.");
-        var verifier = Scram.CreateVerifier(newPassword);
         UserKeyMaterial? updated = null;
         await RunAsync(Mode.Write, async (conn, tx) =>
         {
-            var row = await ReadOwnRowAsync(conn, tx, ct) ?? throw new AccessRevokedException();
+            var row = await ReadOwnRowAsync(_db, conn, tx, ct) ?? throw new AccessRevokedException();
             try { updated = await Task.Run(() => TeamCrypto.ChangePassword(row.Material, currentPassword, newPassword), ct); }
             catch (WrongPasswordException) { throw new WrongPasswordException("Das bisherige Passwort ist falsch."); }
 
-            await using (var cmd = new NpgsqlCommand("""
+            await using (var cmd = ServerBackend.Command(conn, tx, $"""
                 UPDATE itdesk.users SET private_key = @priv, kdf_salt = @salt, kdf_mem = @mem, kdf_passes = @passes,
-                  must_change_password = false, updated_at = now()
-                WHERE login = current_user
-                """, conn, tx))
+                  must_change_password = @must, updated_at = {_db.Now}
+                WHERE login = {_db.CurrentUser}
+                """))
             {
-                cmd.Parameters.AddWithValue("priv", updated.WrappedPrivateKey);
-                cmd.Parameters.AddWithValue("salt", updated.Salt);
-                cmd.Parameters.AddWithValue("mem", updated.MemoryKiB);
-                cmd.Parameters.AddWithValue("passes", updated.Passes);
+                ServerBackend.Add(cmd, "priv", updated.WrappedPrivateKey, DbType.Binary);
+                ServerBackend.Add(cmd, "salt", updated.Salt, DbType.Binary);
+                ServerBackend.Add(cmd, "mem", updated.MemoryKiB, DbType.Int32);
+                ServerBackend.Add(cmd, "passes", updated.Passes, DbType.Int32);
+                ServerBackend.Add(cmd, "must", false, DbType.Boolean);
                 await cmd.ExecuteNonQueryAsync(ct);
             }
-            // DDL kennt keine Parameter; der SCRAM-Hash besteht nur aus Base64-Zeichen und wird zusätzlich maskiert.
-            await PgSchema.ExecAsync(conn, tx, $"ALTER ROLE CURRENT_USER PASSWORD {PgSchema.Literal(verifier)}", ct);
+            await _db.SetOwnPasswordAsync(conn, tx, Login, currentPassword, newPassword, ct);
         }, ct);
 
         // Neues Passwort schützt ab jetzt auch die lokale Kopie; neue Verbindungen mit dem neuen Passwort aufbauen.
         await _gate.WaitAsync(ct);
-        var old = _ds;
         try
         {
             lock (_cacheLock)
@@ -1335,24 +1314,15 @@ public sealed class PgDataSource : IDataSource
                 MustChangePassword = false;
                 SaveKeysLocked();
             }
-            _ds = Profile.CreateDataSource(newPassword, _appName);
+            await _db.ChangePasswordAsync(newPassword);
         }
         finally
         {
             _gate.Release();
         }
-        await old.DisposeAsync();
     }
 
-    private static async Task CallAsync(NpgsqlConnection conn, NpgsqlTransaction tx, string sql, CancellationToken ct, params string[] args)
-    {
-        await using var cmd = new NpgsqlCommand(sql, conn, tx);
-        for (var i = 0; i < args.Length; i++)
-            cmd.Parameters.Add(new NpgsqlParameter(((char)('a' + i)).ToString(), NpgsqlDbType.Text) { Value = args[i] });
-        await cmd.ExecuteNonQueryAsync(ct);
-    }
-
-    // ───────────────────────────── Änderungen anderer (LISTEN/NOTIFY) ─────────────────────────────
+    // ───────────────────────────── Änderungen anderer ─────────────────────────────
 
     private async Task ListenLoopAsync(CancellationToken ct)
     {
@@ -1362,19 +1332,17 @@ public sealed class PgDataSource : IDataSource
         {
             try
             {
-                await using var conn = await _ds.OpenConnectionAsync(ct);
-                conn.Notification += OnNotification;
-                await PgSchema.ExecAsync(conn, null, $"LISTEN {Channel}", ct);
+                await using var conn = await _db.OpenAsync(ct);
                 delay = TimeSpan.FromSeconds(2);
                 loginRejected = false;
                 await BackgroundSyncAsync(ct); // nach (Wieder-)Verbindung: Ausstehendes senden, Verpasstes holen
-                while (!ct.IsCancellationRequested) await conn.WaitAsync(ct);
+                await _db.WatchAsync(conn, ScheduleSync, ct);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 return;
             }
-            catch (PostgresException pe) when (pe.SqlState == "28P01")
+            catch (Exception ex) when (_db.IsLoginRejected(ex))
             {
                 SetState(DataSourceState.Offline);
                 if (!loginRejected)
@@ -1393,11 +1361,6 @@ public sealed class PgDataSource : IDataSource
         }
     }
 
-    private void OnNotification(object sender, NpgsqlNotificationEventArgs e)
-    {
-        if (e.Payload != _appName) ScheduleSync(); // eigene Änderungen ignorieren
-    }
-
     // Mehrere Änderungen kurz hintereinander (z. B. Schlüsselwechsel) nur einmal abgleichen.
     private void ScheduleSync()
     {
@@ -1405,15 +1368,6 @@ public sealed class PgDataSource : IDataSource
     }
 
     // ───────────────────────────── Hilfsfunktionen ─────────────────────────────
-
-    private static DateTimeOffset Time(NpgsqlDataReader r, int i) =>
-        new(DateTime.SpecifyKind(r.GetFieldValue<DateTime>(i), DateTimeKind.Utc));
-
-    private static void AddUuid(NpgsqlCommand cmd, string name, Guid? value) =>
-        cmd.Parameters.Add(new NpgsqlParameter(name, NpgsqlDbType.Uuid) { Value = value.HasValue ? value.Value : DBNull.Value });
-
-    private static void AddBytes(NpgsqlCommand cmd, string name, byte[]? value) =>
-        cmd.Parameters.Add(new NpgsqlParameter(name, NpgsqlDbType.Bytea) { Value = (object?)value ?? DBNull.Value });
 
     private static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
@@ -1444,7 +1398,7 @@ public sealed class PgDataSource : IDataSource
                 _userKey.Dispose();
                 _cache.Dispose();
             }
-            await _ds.DisposeAsync();
+            await _db.DisposeAsync();
         }
         finally
         {

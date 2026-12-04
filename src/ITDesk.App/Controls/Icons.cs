@@ -64,6 +64,13 @@ public static class Icons
 
     // Zusätzliche Symbole für die freie Auswahl
     public static readonly Geometry Building = P("M4,21 V4 H14 V21 M14,9 H20 V21 M2.5,21 H21.5 M7,7.5 H8.5 M10,7.5 H11.5 M7,11 H8.5 M10,11 H11.5 M7,14.5 H8.5 M10,14.5 H11.5 M16.5,12.5 H17.5 M16.5,16 H17.5");
+    // Datenquellen im Startassistenten (eigene Zeichnungen, keine Herstellerlogos).
+    /// <summary>Lokale, verschlüsselte Datei: Dokument mit Schloss.</summary>
+    public static readonly Geometry LocalVault = P("M6,3 H14 L19,8 V21 H6 Z M14,3 V8 H19 M9.5,14.5 H15.5 V19 H9.5 Z M10.75,14.5 V12.75 C10.75,10.6 14.25,10.6 14.25,12.75 V14.5");
+    /// <summary>PostgreSQL: Elefantenkopf mit Rüssel.</summary>
+    public static readonly Geometry PostgreSqlMark = P("M9,5 C5,4 3,7 4,10.5 C4.8,13 7,13.5 9,12.5 M9,5 C10.5,3.8 13.5,3.6 15.5,4.5 C18.5,5.8 19.5,9.5 18,12.5 C17.2,14 16.5,15 16.5,17 V19.5 C16.5,20.8 15,21 14.5,19.8 M9,12.5 C10.5,14 12.5,14.5 14,13.8 M14.2,8.6 L14.25,8.6");
+    /// <summary>Microsoft SQL Server: Datenbank-Stapel mit Fahne.</summary>
+    public static readonly Geometry SqlServerMark = P("M4,7 C4,4.6 16,4.6 16,7 C16,9.4 4,9.4 4,7 Z M4,7 V18 C4,20.4 16,20.4 16,18 V7 M4,12.5 C4,14.9 16,14.9 16,12.5 M19.5,3 V14 M19.5,3.5 L22,5.5 L19.5,7.5");
     public static readonly Geometry Database = P("M5,6 C5,3.3 19,3.3 19,6 C19,8.7 5,8.7 5,6 Z M5,6 V18 C5,20.7 19,20.7 19,18 V6 M5,12 C5,14.7 19,14.7 19,12");
     public static readonly Geometry Cloud = P("M7,18.5 H17.5 A4,4 0 0 0 17.2,10.5 A5.5,5.5 0 0 0 6.6,11.6 A3.5,3.5 0 0 0 7,18.5 Z");
     public static readonly Geometry Shield = P("M12,3 L19.5,6 V11.5 C19.5,16 16.5,19.5 12,21 C7.5,19.5 4.5,16 4.5,11.5 V6 Z M9,12 L11.2,14.2 L15.2,10");
@@ -106,6 +113,9 @@ public static class Icons
     public static readonly IBrush VncBrush = Palette.Brush(Palette.Teal);
     public static readonly IBrush TeamViewerBrush = Palette.Brush(Palette.Blue);
     public static readonly IBrush AnyDeskBrush = Palette.Brush(Palette.Red);
+    public static readonly IBrush LocalSourceBrush = Palette.Brush(Palette.Green);
+    public static readonly IBrush PostgreSqlBrush = Palette.Brush(Palette.Blue);
+    public static readonly IBrush SqlServerBrush = Palette.Brush(Palette.Red);
     public static readonly IBrush FavoriteBrush = Palette.Brush(Palette.Favorite);
 
     public static IBrush BrushForType(ConnectionType t) => t switch

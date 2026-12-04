@@ -3,11 +3,11 @@
   <ItemGroup>
     <ProjectReference Include="..\ITDesk.Core\ITDesk.Core.csproj" />
     <ProjectReference Include="..\ITDesk.Data.Common\ITDesk.Data.Common.csproj" />
+    <ProjectReference Include="..\ITDesk.Data.Server\ITDesk.Data.Server.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Npgsql" Version="11.0.0" />
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0" />
   </ItemGroup>
 
   <ItemGroup>

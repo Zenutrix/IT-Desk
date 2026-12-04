@@ -741,19 +741,94 @@ public sealed partial class PortForwardRow : ObservableObject
         int.TryParse(text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out port) && port is > 0 and <= 65535;
 }
 
-public enum WelcomeChoice { None, NewFile, OpenFile, PostgreSql }
+public enum WelcomeChoice { None, NewFile, OpenFile, ConnectServer, SetupServer }
 
-/// <summary>Einrichtungsassistent beim ersten Start: Womit soll IT-Desk arbeiten?</summary>
+/// <summary>Art der Datenquelle im Startassistenten.</summary>
+public enum WelcomeSource { Local, PostgreSql, SqlServer }
+
+/// <summary>
+/// Einrichtungsassistent beim ersten Start (und Datei → Datenquellen → Assistent): Schritt 1 wählt die Art der
+/// Datenquelle, Schritt 2 zeigt die passenden Wege (Datei anlegen/öffnen bzw. Server verbinden/einrichten) samt
+/// unterstützten Versionen und Anleitung.
+/// </summary>
 public sealed partial class WelcomeDialogViewModel : DialogViewModel
 {
+    public const string PgGuideUrl = "https://github.com/Zenutrix/IT-Desk/blob/main/docs/SERVER-SETUP.md";
+    public const string SqlGuideUrl = "https://github.com/Zenutrix/IT-Desk/blob/main/docs/SQLSERVER-SETUP.md";
+
     public override string Title => "Willkommen bei IT-Desk";
     public WelcomeChoice Choice { get; private set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsStart), nameof(IsLocal), nameof(IsServer), nameof(SourceTitle), nameof(SourceIcon),
+        nameof(SourceBrush), nameof(SourceText), nameof(Versions), nameof(GuideUrl), nameof(Kind))]
+    public partial WelcomeSource? Source { get; set; }
+
+    public bool IsStart => Source is null;
+    public bool IsLocal => Source == WelcomeSource.Local;
+    public bool IsServer => Source is WelcomeSource.PostgreSql or WelcomeSource.SqlServer;
+
+    /// <summary>Gewählter Servertyp für die anschließenden Dialoge.</summary>
+    public ITDesk.Data.Server.ServerKind Kind =>
+        Source == WelcomeSource.SqlServer ? ITDesk.Data.Server.ServerKind.SqlServer : ITDesk.Data.Server.ServerKind.PostgreSql;
+
+    public string SourceTitle => Source switch
+    {
+        WelcomeSource.Local => "Lokale Datei",
+        WelcomeSource.PostgreSql => "Team-Server: PostgreSQL",
+        WelcomeSource.SqlServer => "Team-Server: Microsoft SQL Server",
+        _ => "",
+    };
+
+    public Avalonia.Media.Geometry SourceIcon => Source switch
+    {
+        WelcomeSource.PostgreSql => Controls.Icons.PostgreSqlMark,
+        WelcomeSource.SqlServer => Controls.Icons.SqlServerMark,
+        _ => Controls.Icons.LocalVault,
+    };
+
+    public Avalonia.Media.IBrush SourceBrush => Source switch
+    {
+        WelcomeSource.PostgreSql => Controls.Icons.PostgreSqlBrush,
+        WelcomeSource.SqlServer => Controls.Icons.SqlServerBrush,
+        _ => Controls.Icons.LocalSourceBrush,
+    };
+
+    public string SourceText => Source switch
+    {
+        WelcomeSource.Local => "Alles liegt in einer verschlüsselten .itdesk-Datei – für dich allein, z. B. im Dokumente-Ordner oder auf einem Netzlaufwerk. Kein Server nötig.",
+        WelcomeSource.PostgreSql => "Gemeinsam im Team: Ende-zu-Ende verschlüsselt, eigene Anmeldung und Rechte pro Benutzer, lokale Kopie für unterwegs. Eine leere Datenbank richtet der Assistent in einem Schritt ein.",
+        WelcomeSource.SqlServer => "Gemeinsam im Team auf einem vorhandenen SQL Server: Ende-zu-Ende verschlüsselt, Benutzer nur in der IT-Desk-Datenbank, Rechte pro Benutzer, lokale Kopie für unterwegs.",
+        _ => "",
+    };
+
+    public string Versions => Source switch
+    {
+        WelcomeSource.PostgreSql => "Unterstützt: PostgreSQL 14, 15, 16, 17 und 18 (Linux, Windows, Docker, Cloud-Dienste wie Azure Database for PostgreSQL oder Amazon RDS).",
+        WelcomeSource.SqlServer => "Unterstützt: SQL Server 2016 SP1, 2017, 2019, 2022 und 2025 – Express, Standard, Enterprise und Developer, unter Windows, Linux und in Docker.",
+        _ => "",
+    };
+
+    public string GuideUrl => Source == WelcomeSource.SqlServer ? SqlGuideUrl : PgGuideUrl;
+
+    [RelayCommand]
+    private void Pick(WelcomeSource source) => Source = source;
+
+    [RelayCommand]
+    private void Back() => Source = null;
 
     [RelayCommand]
     private void Choose(WelcomeChoice choice)
     {
         Choice = choice;
         ConfirmCommand.Execute(null);
+    }
+
+    [RelayCommand]
+    private void OpenGuide()
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(GuideUrl) { UseShellExecute = true }); }
+        catch (Exception ex) { Error = $"Browser konnte nicht geöffnet werden: {ex.Message}"; }
     }
 }
 

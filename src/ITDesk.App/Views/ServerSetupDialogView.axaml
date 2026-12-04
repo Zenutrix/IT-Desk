@@ -10,11 +10,14 @@
         <Border Padding="20,16" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1">
             <StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="10">
-                    <c:IconPath Data="{x:Static c:Icons.Database}" Stroke="{DynamicResource AccentTextBrush}" Width="22" Height="22" />
+                    <Panel>
+                        <c:IconPath Data="{x:Static c:Icons.PostgreSqlMark}" Stroke="{x:Static c:Icons.PostgreSqlBrush}" Width="22" Height="22" IsVisible="{Binding !IsSqlServer}" />
+                        <c:IconPath Data="{x:Static c:Icons.SqlServerMark}" Stroke="{x:Static c:Icons.SqlServerBrush}" Width="22" Height="22" IsVisible="{Binding IsSqlServer}" />
+                    </Panel>
                     <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
                 </StackPanel>
                 <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="32,2,0,0"
-                           Text="Bereitet eine (meist leere) PostgreSQL-Datenbank für IT-Desk vor: Schema, Rollen, Rechte und den ersten Administrator. Ausführliche Anleitung: docs/SERVER-SETUP.md." />
+                           Text="{Binding SetupIntro}" />
             </StackPanel>
         </Border>
 
@@ -22,6 +25,18 @@
             <StackPanel>
                 <!-- 1. Server -->
                 <TextBlock Text="1  Server" FontWeight="SemiBold" Margin="0,12,0,0" />
+                <TextBlock Classes="formLabel" Text="Datenbankserver" />
+                <ComboBox ItemsSource="{Binding KindOptions}" SelectedItem="{Binding KindOption}" HorizontalAlignment="Stretch">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:ServerKindOption">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock Text="{Binding Name}" />
+                                <TextBlock Classes="muted" Text="{Binding Versions}" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+                <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0" Text="{Binding SupportedVersions}" />
                 <Grid ColumnDefinitions="*,12,96,12,*">
                     <StackPanel>
                         <TextBlock Classes="formLabel" Text="Server" />
@@ -46,7 +61,7 @@
                 <!-- 2. Einrichtungskonto -->
                 <TextBlock Text="2  Einrichtungskonto" FontWeight="SemiBold" Margin="0,20,0,0" />
                 <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0"
-                           Text="Superuser (z. B. postgres) oder Eigentümer der Datenbank mit CREATEROLE. Wird nur für die Einrichtung verwendet und nicht gespeichert." />
+                           Text="{Binding SetupAccountText}" />
                 <Grid ColumnDefinitions="*,12,*,12,Auto">
                     <StackPanel>
                         <TextBlock Classes="formLabel" Text="Benutzer" />
@@ -102,6 +117,10 @@
                     </StackPanel>
                 </Grid>
 
+                <CheckBox IsChecked="{Binding RememberPassword}" IsVisible="{Binding CanRemember}" Margin="0,12,0,0"
+                          Content="Administrator-Passwort auf diesem Gerät merken – danach direkt angemeldet"
+                          ToolTip.Tip="Das Passwort wird mit deinem Windows-Konto verschlüsselt gespeichert. „Sperren“ fragt weiterhin nach dem Passwort." />
+
                 <TextBlock Text="{Binding ProgressText}" Classes="muted" TextWrapping="Wrap" Margin="0,12,0,0" IsVisible="{Binding HasProgress}" />
                 <TextBlock Text="{Binding Error}" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" Margin="0,12,0,0"
                            IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
@@ -112,7 +131,7 @@
         <Border Grid.Row="2" Padding="20,12" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,0">
             <Grid ColumnDefinitions="Auto,*,Auto">
                 <Button Content="SQL-Skript für DBA speichern …" Command="{Binding SaveScriptCommand}" CornerRadius="6" Padding="14,7"
-                        ToolTip.Tip="Alternative: Skript erzeugen, das ein Datenbank-Administrator selbst mit psql einspielt" />
+                        ToolTip.Tip="{Binding ScriptToolTip}" />
                 <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
                     <Button Content="Abbrechen" Command="{Binding CancelCommand}" CornerRadius="6" Padding="14,7" />
                     <Button Classes="primary" Command="{Binding ConfirmCommand}">

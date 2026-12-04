@@ -4,8 +4,18 @@
              xmlns:c="using:ITDesk.App.Controls"
              x:Class="ITDesk.App.Views.WelcomeDialogView"
              x:DataType="vm:WelcomeDialogViewModel"
-             Width="500">
+             Width="640">
     <UserControl.Styles>
+        <Style Selector="Button.tile">
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="VerticalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Top" />
+            <Setter Property="Padding" Value="14,18" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Margin" Value="5,0" />
+            <Setter Property="Background" Value="{DynamicResource CardBrush}" />
+        </Style>
         <Style Selector="Button.choice">
             <Setter Property="HorizontalAlignment" Value="Stretch" />
             <Setter Property="HorizontalContentAlignment" Value="Left" />
@@ -14,51 +24,132 @@
             <Setter Property="Margin" Value="0,4" />
             <Setter Property="Background" Value="{DynamicResource CardBrush}" />
         </Style>
+        <Style Selector="Border.logo">
+            <Setter Property="Width" Value="56" />
+            <Setter Property="Height" Value="56" />
+            <Setter Property="CornerRadius" Value="14" />
+            <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="0,0,0,10" />
+        </Style>
     </UserControl.Styles>
-    <StackPanel>
-        <TextBlock Text="{Binding Title}" FontSize="20" FontWeight="SemiBold" />
-        <TextBlock Classes="muted" TextWrapping="Wrap" Margin="0,4,0,14"
-                   Text="Wo sollen deine Verbindungen liegen? Die Auswahl wird gemerkt – beim nächsten Start öffnet IT-Desk sie direkt. Weitere Datenquellen kannst du jederzeit unter Datei → Datenquellen hinzufügen." />
 
-        <Button x:Name="First" Classes="choice" Command="{Binding ChooseCommand}" CommandParameter="{x:Static vm:WelcomeChoice.NewFile}">
-            <Grid ColumnDefinitions="Auto,*">
-                <c:IconPath Data="{x:Static c:Icons.FileNew}" Stroke="{DynamicResource AccentTextBrush}" Width="24" Height="24" Margin="0,0,14,0" />
-                <StackPanel Grid.Column="1">
-                    <TextBlock Text="Lokal – neue Datei anlegen" FontWeight="SemiBold" />
-                    <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Text="Für dich allein: eine verschlüsselte .itdesk-Datei, z. B. im Dokumente-Ordner oder auf einem Netzlaufwerk." />
-                </StackPanel>
-            </Grid>
-        </Button>
-        <Button Classes="choice" Command="{Binding ChooseCommand}" CommandParameter="{x:Static vm:WelcomeChoice.OpenFile}">
-            <Grid ColumnDefinitions="Auto,*">
-                <c:IconPath Data="{x:Static c:Icons.Open}" Stroke="{DynamicResource AccentTextBrush}" Width="24" Height="24" Margin="0,0,14,0" />
-                <StackPanel Grid.Column="1">
-                    <TextBlock Text="Lokal – vorhandene Datei öffnen" FontWeight="SemiBold" />
-                    <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Text="Du hast schon eine .itdesk-Datei." />
-                </StackPanel>
-            </Grid>
-        </Button>
-        <Button Classes="choice" Command="{Binding ChooseCommand}" CommandParameter="{x:Static vm:WelcomeChoice.PostgreSql}">
-            <Grid ColumnDefinitions="Auto,*">
-                <c:IconPath Data="{x:Static c:Icons.Database}" Stroke="{DynamicResource AccentTextBrush}" Width="24" Height="24" Margin="0,0,14,0" />
-                <StackPanel Grid.Column="1">
-                    <TextBlock Text="Team-Server – PostgreSQL" FontWeight="SemiBold" />
-                    <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Text="Gemeinsam im Team, Ende-zu-Ende verschlüsselt, mit Rechten pro Benutzer und lokaler Kopie für unterwegs. Eine leere Datenbank kann direkt eingerichtet werden." />
-                </StackPanel>
-            </Grid>
-        </Button>
-        <Button Classes="choice" IsEnabled="False">
-            <Grid ColumnDefinitions="Auto,*">
-                <c:IconPath Data="{x:Static c:Icons.Database}" Stroke="{DynamicResource AccentTextBrush}" Width="24" Height="24" Margin="0,0,14,0" />
-                <StackPanel Grid.Column="1">
-                    <TextBlock Text="Team-Server – Microsoft SQL Server (folgt)" FontWeight="SemiBold" />
-                    <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Text="Wird in einer der nächsten Versionen unterstützt." />
-                </StackPanel>
-            </Grid>
-        </Button>
+    <Panel>
+        <!-- Schritt 1: Art der Datenquelle -->
+        <StackPanel IsVisible="{Binding IsStart}">
+            <TextBlock Text="{Binding Title}" FontSize="20" FontWeight="SemiBold" />
+            <TextBlock Classes="muted" TextWrapping="Wrap" Margin="0,4,0,16"
+                       Text="Wo sollen deine Verbindungen liegen? Die Auswahl wird gemerkt – beim nächsten Start öffnet IT-Desk sie direkt. Weitere Datenquellen kannst du jederzeit unter Datei → Datenquellen hinzufügen." />
 
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
-            <Button Content="Später" Command="{Binding CancelCommand}" CornerRadius="6" Padding="14,7" />
+            <Grid ColumnDefinitions="*,*,*" Margin="-5,0">
+                <Button x:Name="First" Classes="tile" Command="{Binding PickCommand}" CommandParameter="{x:Static vm:WelcomeSource.Local}">
+                    <StackPanel>
+                        <Border Classes="logo">
+                            <c:IconPath Data="{x:Static c:Icons.LocalVault}" Stroke="{x:Static c:Icons.LocalSourceBrush}" Width="30" Height="30" />
+                        </Border>
+                        <TextBlock Text="Lokal" FontWeight="SemiBold" FontSize="15" HorizontalAlignment="Center" />
+                        <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" TextAlignment="Center" Margin="0,4,0,0"
+                                   Text="Verschlüsselte Datei, für dich allein. Kein Server nötig." />
+                    </StackPanel>
+                </Button>
+                <Button Grid.Column="1" Classes="tile" Command="{Binding PickCommand}" CommandParameter="{x:Static vm:WelcomeSource.PostgreSql}">
+                    <StackPanel>
+                        <Border Classes="logo">
+                            <c:IconPath Data="{x:Static c:Icons.PostgreSqlMark}" Stroke="{x:Static c:Icons.PostgreSqlBrush}" Width="30" Height="30" />
+                        </Border>
+                        <TextBlock Text="PostgreSQL" FontWeight="SemiBold" FontSize="15" HorizontalAlignment="Center" />
+                        <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" TextAlignment="Center" Margin="0,4,0,0"
+                                   Text="Team-Server, kostenlos, Linux, Windows oder Docker." />
+                    </StackPanel>
+                </Button>
+                <Button Grid.Column="2" Classes="tile" Command="{Binding PickCommand}" CommandParameter="{x:Static vm:WelcomeSource.SqlServer}">
+                    <StackPanel>
+                        <Border Classes="logo">
+                            <c:IconPath Data="{x:Static c:Icons.SqlServerMark}" Stroke="{x:Static c:Icons.SqlServerBrush}" Width="30" Height="30" />
+                        </Border>
+                        <TextBlock Text="SQL Server" FontWeight="SemiBold" FontSize="15" HorizontalAlignment="Center" />
+                        <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" TextAlignment="Center" Margin="0,4,0,0"
+                                   Text="Team-Server auf vorhandenem Microsoft SQL Server, auch Express." />
+                    </StackPanel>
+                </Button>
+            </Grid>
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+                <Button Content="Später" Command="{Binding CancelCommand}" CornerRadius="6" Padding="14,7" />
+            </StackPanel>
         </StackPanel>
-    </StackPanel>
+
+        <!-- Schritt 2: Assistent für die gewählte Datenquelle -->
+        <StackPanel IsVisible="{Binding !IsStart}">
+            <Grid ColumnDefinitions="Auto,*">
+                <Border Classes="logo" Margin="0,0,14,0" VerticalAlignment="Top">
+                    <c:IconPath Data="{Binding SourceIcon}" Stroke="{Binding SourceBrush}" Width="30" Height="30" />
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding SourceTitle}" FontSize="18" FontWeight="SemiBold" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap" Margin="0,4,0,0" Text="{Binding SourceText}" />
+                </StackPanel>
+            </Grid>
+
+            <!-- Lokal -->
+            <StackPanel IsVisible="{Binding IsLocal}" Margin="0,14,0,0">
+                <Button Classes="choice" Command="{Binding ChooseCommand}" CommandParameter="{x:Static vm:WelcomeChoice.NewFile}">
+                    <Grid ColumnDefinitions="Auto,*">
+                        <c:IconPath Data="{x:Static c:Icons.FileNew}" Stroke="{DynamicResource AccentTextBrush}" Width="22" Height="22" Margin="0,0,14,0" />
+                        <StackPanel Grid.Column="1">
+                            <TextBlock Text="Neue Datei anlegen" FontWeight="SemiBold" />
+                            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Text="Speicherort wählen und ein Master-Passwort festlegen (mind. 12 Zeichen)." />
+                        </StackPanel>
+                    </Grid>
+                </Button>
+                <Button Classes="choice" Command="{Binding ChooseCommand}" CommandParameter="{x:Static vm:WelcomeChoice.OpenFile}">
+                    <Grid ColumnDefinitions="Auto,*">
+                        <c:IconPath Data="{x:Static c:Icons.Open}" Stroke="{DynamicResource AccentTextBrush}" Width="22" Height="22" Margin="0,0,14,0" />
+                        <StackPanel Grid.Column="1">
+                            <TextBlock Text="Vorhandene Datei öffnen" FontWeight="SemiBold" />
+                            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Text="Du hast schon eine .itdesk-Datei, z. B. von einem anderen Rechner." />
+                        </StackPanel>
+                    </Grid>
+                </Button>
+            </StackPanel>
+
+            <!-- Team-Server -->
+            <StackPanel IsVisible="{Binding IsServer}" Margin="0,14,0,0">
+                <Button Classes="choice" Command="{Binding ChooseCommand}" CommandParameter="{x:Static vm:WelcomeChoice.SetupServer}">
+                    <Grid ColumnDefinitions="Auto,*">
+                        <c:IconPath Data="{x:Static c:Icons.Database}" Stroke="{DynamicResource AccentTextBrush}" Width="22" Height="22" Margin="0,0,14,0" />
+                        <StackPanel Grid.Column="1">
+                            <TextBlock Text="Neue Team-Datenbank einrichten" FontWeight="SemiBold" />
+                            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Text="Server-Adresse und Einrichtungskonto angeben – Datenbank, Schema, Rechte und dein Administrator-Zugang entstehen in einem Schritt. Alternativ ein SQL-Skript für den DBA." />
+                        </StackPanel>
+                    </Grid>
+                </Button>
+                <Button Classes="choice" Command="{Binding ChooseCommand}" CommandParameter="{x:Static vm:WelcomeChoice.ConnectServer}">
+                    <Grid ColumnDefinitions="Auto,*">
+                        <c:IconPath Data="{x:Static c:Icons.Users}" Stroke="{DynamicResource AccentTextBrush}" Width="22" Height="22" Margin="0,0,14,0" />
+                        <StackPanel Grid.Column="1">
+                            <TextBlock Text="Mit vorhandener Team-Datenbank verbinden" FontWeight="SemiBold" />
+                            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Text="Dein Administrator hat dir Benutzername und Startpasswort gegeben." />
+                        </StackPanel>
+                    </Grid>
+                </Button>
+                <Border Background="{DynamicResource PanelBrush}" CornerRadius="8" Padding="12,10" Margin="0,8,0,0">
+                    <StackPanel>
+                        <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Text="{Binding Versions}" />
+                        <Button Command="{Binding OpenGuideCommand}" Padding="0" Margin="0,6,0,0" Background="Transparent" Cursor="Hand"
+                                ToolTip.Tip="{Binding GuideUrl}">
+                            <TextBlock Text="Anleitung: Server vorbereiten und einrichten →" Foreground="{DynamicResource AccentTextBrush}" FontSize="12" />
+                        </Button>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <TextBlock Text="{Binding Error}" Foreground="{DynamicResource DangerBrush}" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" TextWrapping="Wrap" Margin="0,8,0,0" />
+
+            <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,18,0,0">
+                <Button Content="← Zurück" Command="{Binding BackCommand}" CornerRadius="6" Padding="14,7" />
+                <Button Grid.Column="2" Content="Später" Command="{Binding CancelCommand}" CornerRadius="6" Padding="14,7" />
+            </Grid>
+        </StackPanel>
+    </Panel>
 </UserControl>

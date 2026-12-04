@@ -17,7 +17,7 @@
 | SSH / SFTP | **SSH.NET** + eigenes Terminal-Control (VT100/xterm-Parser + Avalonia-Rendering) | Native Terminal-Darstellung, Ed25519/RSA/ECDSA, Port-Forwarding, Jump-Hosts, SFTP |
 | Web-Sitzungen | **WebView-Control nur im Web-Tab** (WebView2 / WKWebView / WebKitGTK) | Eine Web-Sitzung braucht zwangsläufig eine Browser-Engine. Sie läuft isoliert pro Sitzung, die App selbst bleibt nativ |
 | Lokale Datendatei | **`.itdesk` = SQLite** (Microsoft.Data.Sqlite); alle Inhalte auf Anwendungsebene verschlüsselt, Passwörter zusätzlich getrennt | Ein Format für Einzeldatei *und* Offline-Cache, transaktionssicher, keine Sonder-SQLite-Builds nötig |
-| Server-Datenbanken | **PostgreSQL** (Npgsql), **Microsoft SQL Server** (Microsoft.Data.SqlClient, inkl. Windows-/AD-Anmeldung) | Mehrbenutzerbetrieb, Rechte, Audit |
+| Server-Datenbanken | **PostgreSQL** (Npgsql), **Microsoft SQL Server** (Microsoft.Data.SqlClient, Contained Database mit eigenen DB-Benutzern; Windows-/AD-Anmeldung später) | Mehrbenutzerbetrieb, Rechte, Audit |
 | Datenzugriff | **Dapper** (mit Dapper.AOT) + versionierte SQL-Migrationen je Datenbank, **kein EF Core** | Kein ORM-Overhead, voll Native-AOT-fähig, schnellste Abfragen |
 | Kryptografie | **NSec/libsodium**: XChaCha20-Poly1305, Argon2id, X25519, Ed25519 | Geprüfte Implementierungen, keine Eigenbau-Krypto |
 | OS-Schlüsselspeicher | Windows DPAPI / Credential Manager, macOS Keychain, Linux Secret Service (libsecret) | Optionale Entsperrung ohne Master-Passwort-Eingabe |
@@ -58,8 +58,8 @@
 │  ┌─────┴───────────────┴────────────────────────────────────┐    │
 │  │ IDataSource                                               │    │
 │  │  ├─ LocalFileDataSource   (.itdesk, SQLite verschlüsselt) │    │
-│  │  ├─ PostgresDataSource    (Npgsql, TLS Pflicht)           │    │
-│  │  └─ SqlServerDataSource   (SqlClient, TLS Pflicht, AD)    │    │
+│  │  └─ ServerDataSource      (Cache, Sync, E2E) + Backend:   │    │
+│  │       PgBackend (Npgsql) · SqlBackend (SqlClient)         │    │
 │  └───────────────────────────────────────────────────────────┘    │
 │  Offline-Cache = verschlüsselte lokale SQLite-DB pro Datenquelle  │
 └──────────────────────────────────────────────────────────────────┘
@@ -75,6 +75,7 @@ IT-Desk/
 │  ├─ ITDesk.Core/                Domänenmodell, Interfaces, Sync-Engine
 │  ├─ ITDesk.Crypto/              Vault, Argon2id, Envelope-Encryption
 │  ├─ ITDesk.Data.Sqlite/         .itdesk-Datei + Offline-Cache
+│  ├─ ITDesk.Data.Server/         Server-Datenquelle: lokale Kopie, Sync, E2E (datenbankneutral)
 │  ├─ ITDesk.Data.PostgreSql/     PostgreSQL
 │  ├─ ITDesk.Data.SqlServer/      SQL Server
 │  ├─ ITDesk.Protocols.Rdp/       IronRDP / mstsc / FreeRDP
@@ -114,12 +115,12 @@ IT-Desk/
    - Jede Datenquelle hat einen zufälligen 256-bit *Vault-Key*.
    - Inhalte werden clientseitig mit **XChaCha20-Poly1305** unter dem Vault-Key verschlüsselt (auf jeder CPU gleich, 192-bit-Zufallsnonce); Zweck + Datensatz-ID sind Associated Data (verhindert Vertauschen von Ciphertexten).
    - `.itdesk` (umgesetzt): Vault-Key mit einem per **Argon2id** (m=64 MiB, t=3, p=1 – libsodium) aus dem Master-Passwort abgeleiteten Schlüssel verpackt.
-   - Server-Datenquellen (PostgreSQL umgesetzt): Vault-Key pro Benutzer mit dessen **X25519-Public-Key** verpackt (ephemeres X25519 + HKDF-SHA256 + XChaCha20-Poly1305, gebunden an beide Public Keys und den Login); der Private-Key des Benutzers ist per Argon2id aus seinem Passwort geschützt (dasselbe Passwort wie der DB-Login, der Server bekommt es nur als SCRAM-Hash).
+   - Server-Datenquellen (PostgreSQL und SQL Server umgesetzt): Vault-Key pro Benutzer mit dessen **X25519-Public-Key** verpackt (ephemeres X25519 + HKDF-SHA256 + XChaCha20-Poly1305, gebunden an beide Public Keys und den Login); der Private-Key des Benutzers ist per Argon2id aus seinem Passwort geschützt (dasselbe Passwort wie der DB-Login; PostgreSQL bekommt es nur als SCRAM-Hash, SQL Server speichert es als eigenen Hash des Contained-Users).
    - Benutzer anlegen = Admin verpackt den Vault-Key für den neuen Public-Key. Benutzer entfernen = **Key-Rotation** (neuer Vault-Key, Re-Encrypt).
 2. **`.itdesk`-Datei** (umgesetzt, Format `itdesk/1`): SQLite mit `application_id` „ITDS“. Im Klartext stehen nur IDs, Ordnerstruktur (Eltern-IDs), Versionen und Zeitstempel. Namen, Hosts, Benutzer, Notizen usw. liegen verschlüsselt in `data`, Passwörter getrennt in `secret` und werden erst bei Bedarf entschlüsselt. Löschen = Tombstone (`deleted`), `secure_delete` an. Geplant: Schlüsseldatei / Windows Hello / Touch ID als zweiter Faktor.
 3. **Datenbankverbindung**: TLS erzwungen (Zertifikatsprüfung, optional Pinning). DB-Zugangsdaten im OS-Schlüsselspeicher, nie im Klartext in Config-Dateien.
-4. **Rechte serverseitig** (PostgreSQL umgesetzt: Rollen Nur lesen / Bearbeiten / Administrator; Ordner-ACL folgt): PostgreSQL **Row-Level-Security**, SQL Server über Views/Stored Procedures + eigene DB-Rollen. Damit greift die ACL auch, wenn jemand die DB direkt abfragt.
-5. **Benutzerverwaltung wie RDM**: Ein Einrichtungs-Assistent legt Schema, Rollen (`itd_<db>_admin`, `itd_<db>_user`, `itd_<db>_readonly`) und den ersten Administrator an, weitere Benutzer über geprüfte `SECURITY DEFINER`-Funktionen (Admins brauchen kein `CREATEROLE`) – Anleitung in [SERVER-SETUP.md](SERVER-SETUP.md); bei SQL Server optional **Windows-Authentifizierung / AD-Gruppen**.
+4. **Rechte serverseitig** (umgesetzt für beide: Rollen Nur lesen / Bearbeiten / Administrator; Ordner-ACL folgt): PostgreSQL **Row-Level-Security**, SQL Server **Security Policy** (RLS) + Stored Procedures (`EXECUTE AS OWNER`) + eigene DB-Rollen. Damit greift die ACL auch, wenn jemand die DB direkt abfragt.
+5. **Benutzerverwaltung wie RDM**: Ein Einrichtungs-Assistent legt Schema, Rollen (`itd_<db>_admin`, `itd_<db>_user`, `itd_<db>_readonly`) und den ersten Administrator an, weitere Benutzer über geprüfte `SECURITY DEFINER`-Funktionen (Admins brauchen kein `CREATEROLE`) – Anleitungen in [SERVER-SETUP.md](SERVER-SETUP.md) und [SQLSERVER-SETUP.md](SQLSERVER-SETUP.md); bei SQL Server später optional **Windows-Authentifizierung / AD-Gruppen**.
 6. **Im Speicher**: Secrets nur kurzlebig in gepinnten Byte-Arrays, nach Gebrauch überschrieben (`CryptographicOperations.ZeroMemory`); Auto-Lock nach Inaktivität; Zwischenablage wird nach 30 s geleert.
 7. **Audit**: append-only, mit Hash-Kette (jede Zeile enthält den Hash der vorherigen) → Manipulation erkennbar.
 8. **Supply Chain**: Paket-Schwachstellenprüfung in CI, Central Package Management mit festen Versionen, signierte Releases, SBOM.

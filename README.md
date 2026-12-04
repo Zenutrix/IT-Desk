@@ -40,14 +40,15 @@ dotnet run --project tools/DemoData
 
 **Neu in diesem Stand**
 
-- **Team-Server (PostgreSQL)** mit lokaler Kopie für den Offline-Betrieb:
-  - Datei → Mit Server verbinden … / Server einrichten …; der Assistent richtet eine leere Datenbank ein (Schema, Rollen, erster Administrator) oder erzeugt ein SQL-Skript für den DBA.
+- **Team-Server – PostgreSQL oder Microsoft SQL Server** mit lokaler Kopie für den Offline-Betrieb:
+  - Unterstützt: PostgreSQL 14 bis 18 sowie SQL Server 2016 SP1 bis 2025 (auch Express), jeweils unter Windows, Linux oder in Docker.
+  - Datei → Team-Server hinzufügen … / Team-Server einrichten …; der Assistent richtet eine leere Datenbank ein (Schema, Rollen, erster Administrator) oder erzeugt ein SQL-Skript für den DBA.
   - Ende-zu-Ende-verschlüsselt: eigenes Schlüsselpaar pro Benutzer, gemeinsamer Team-Schlüssel; der Server sieht keine Inhalte.
   - Eigenes Datenbank-Konto pro Benutzer, Rollen Nur lesen / Bearbeiten / Administrator, serverseitig über Row-Level-Security durchgesetzt (Extras → Benutzer & Rechte).
   - Änderungen anderer erscheinen sofort; gleichzeitige Änderungen werden erkannt.
   - Entfernen eines Benutzers erneuert den Team-Schlüssel; ältere Programmversionen werden serverseitig ausgesperrt.
   - Ohne Server weiterarbeiten: verschlüsselte lokale Kopie, Änderungen werden nach dem Wiederverbinden übertragen; bei gleichzeitigen Änderungen an einer Sitzung bleibt die eigene Fassung als Konflikt-Kopie erhalten.
-  - Anleitung: [docs/SERVER-SETUP.md](docs/SERVER-SETUP.md).
+  - Anleitungen: [PostgreSQL](docs/SERVER-SETUP.md) · [SQL Server](docs/SQLSERVER-SETUP.md).
 - **Lostippen im Baum**:
   - Ordner oder Eintrag markieren und lostippen, z. B. „Inter“, springt zum passenden Eintrag (auch in zugeklappten Ordnern).
   - Erneutes Drücken desselben Buchstabens springt weiter.
@@ -85,8 +86,8 @@ dotnet run --project tools/DemoData
 - Übersicht mit Kopieren-Buttons; Passwort anzeigen/kopieren (Zwischenablage wird nach 30 s geleert)
 - **SSH eingebettet in Tabs**: eigenes xterm-kompatibles Terminal (256 Farben/Truecolor, UTF-8, vim/top/htop, Maus, Scrollback, Markieren & Kopieren), Host-Schlüssel-Prüfung mit Warnung bei Änderung, Anmeldung per Passwort, Rückfrage (z. B. Einmalcode) oder Schlüssel aus `~/.ssh`
 - RDP extern über mstsc bzw. FreeRDP mit hinterlegten Zugangsdaten, Web im Standardbrowser, SSH optional im System-Terminal
-- Mehrere Datenquellen (lokale Dateien, PostgreSQL-Server) unter Datei → Datenquellen einrichten und oben in der Navigation umschalten; beim Start öffnet die zuletzt verwendete
-- Einrichtungsassistent beim ersten Start (lokal oder Team-Server)
+- Mehrere Datenquellen (lokale Dateien, PostgreSQL- und SQL-Server) unter Datei → Datenquellen einrichten und oben in der Navigation umschalten; beim Start öffnet die zuletzt verwendete
+- Einrichtungsassistent beim ersten Start: Datenquelle wählen (Lokal, PostgreSQL, SQL Server), dann Datei anlegen/öffnen bzw. Datenbank einrichten oder verbinden – mit unterstützten Versionen und Link zur Anleitung
 - Passwort auf Wunsch auf dem Gerät merken (Windows: mit dem Windows-Konto verschlüsselt, DPAPI) – dann öffnet die Datenquelle ohne Eingabe; „Sperren“ fragt trotzdem
 - Favoriten, helles/dunkles Design
 - Eigene Symbole und Farben für Ordner und Sitzungen (Standard nach Typ), Anzeige des Verbindungszustands der Datenquelle (Lokal / Online / Offline)

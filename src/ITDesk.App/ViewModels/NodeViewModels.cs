@@ -144,11 +144,11 @@ public sealed record RecentFileViewModel(string Path, bool IsCurrent = false)
 {
     public bool CanRemove => !IsCurrent;
 
-    private readonly ITDesk.Data.PostgreSql.ServerProfile? _server =
-        ITDesk.Data.PostgreSql.ServerProfile.TryParse(Path, out var p) ? p : null;
+    private readonly ITDesk.Data.Server.ServerProfile? _server =
+        ITDesk.Data.Server.ServerProfile.TryParse(Path, out var p) ? p : null;
 
     public bool IsServer => _server is not null;
     public string Name => _server?.DisplayName ?? System.IO.Path.GetFileNameWithoutExtension(Path);
-    public string Directory => _server is { } s ? $"PostgreSQL · {s.Username}@{s.Host}:{s.Port}" : System.IO.Path.GetDirectoryName(Path) ?? "";
+    public string Directory => _server is { } s ? $"{s.Product} · {s.Username}@{s.Host}:{s.Port}" : System.IO.Path.GetDirectoryName(Path) ?? "";
     public Avalonia.Media.Geometry Icon => IsServer ? Controls.Icons.Database : Controls.Icons.File;
 }

@@ -1,0 +1,29 @@
+# Test-SQL-Server für die Entwicklung (NICHT für den Produktivbetrieb – siehe docs/SQLSERVER-SETUP.md).
+#
+#   1. Passwort festlegen:  .env mit  MSSQL_SA_PASSWORD=<zufälliges Passwort, mind. 8 Zeichen, Groß/Klein/Ziffer>
+#      neben dieser Datei anlegen (.env ist in .gitignore und wird nie eingecheckt)
+#   2. Starten:             docker compose -f tools/dev-mssql/docker-compose.yml up -d
+#   3. In IT-Desk:          Datei → Team-Server einrichten … → Microsoft SQL Server, Host localhost, Port 51433,
+#                           Datenbank itdesk, Einrichtungskonto sa, Verbindung „Verschlüsselt, Zertifikat nicht prüfen“
+#   Zurücksetzen (alle Daten weg):  docker compose -f tools/dev-mssql/docker-compose.yml down -v
+#
+# Developer-Edition: kostenlos für Entwicklung und Tests, nicht für den Produktivbetrieb lizenziert.
+
+name: itdesk-dev-mssql
+
+services:
+  mssql:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: itdesk-mssql
+    restart: unless-stopped
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:?MSSQL_SA_PASSWORD in tools/dev-mssql/.env setzen}
+    ports:
+      - "127.0.0.1:51433:1433"
+    volumes:
+      - itdesk-mssql-data:/var/opt/mssql
+
+volumes:
+  itdesk-mssql-data:

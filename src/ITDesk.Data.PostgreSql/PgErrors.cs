@@ -1,57 +1,10 @@
 using System.Net.Sockets;
 using System.Security.Authentication;
 using ITDesk.Core;
+using ITDesk.Data.Server;
 using Npgsql;
 
 namespace ITDesk.Data.PostgreSql;
-
-/// <summary>Rolle eines Benutzers in einer Server-Datenquelle.</summary>
-public enum ServerRole
-{
-    /// <summary>Nur lesen und verbinden.</summary>
-    ReadOnly,
-    /// <summary>Sitzungen, Ordner und Bibliothek bearbeiten.</summary>
-    User,
-    /// <summary>Zusätzlich Benutzer und Rechte verwalten.</summary>
-    Admin,
-}
-
-public static class ServerRoles
-{
-    public static string ToDb(this ServerRole role) => role switch { ServerRole.Admin => "admin", ServerRole.User => "user", _ => "readonly" };
-    public static ServerRole FromDb(string? s) => s switch { "admin" => ServerRole.Admin, "user" => ServerRole.User, _ => ServerRole.ReadOnly };
-    public static string Display(this ServerRole role) => role switch { ServerRole.Admin => "Administrator", ServerRole.User => "Bearbeiten", _ => "Nur lesen" };
-}
-
-/// <summary>Benutzer einer Server-Datenquelle (Ansicht für die Benutzerverwaltung).</summary>
-public sealed record ServerUser(string Login, string? DisplayName, ServerRole Role, bool MustChangePassword, DateTimeOffset CreatedAt, string CreatedBy);
-
-/// <summary>Zustand einer Datenbank aus Sicht der Einrichtung.</summary>
-public enum ServerStatus
-{
-    /// <summary>Eingerichtet und mit diesem Programm nutzbar.</summary>
-    Ready,
-    /// <summary>Datenbank existiert, IT-Desk ist dort noch nicht eingerichtet.</summary>
-    NotSetUp,
-    /// <summary>Die Datenbank existiert noch nicht.</summary>
-    DatabaseMissing,
-    /// <summary>Eingerichtet, aber älterer Schema-Stand – Einrichtung erneut ausführen (Aktualisieren).</summary>
-    NeedsUpgrade,
-    /// <summary>Die Datenbank verlangt eine neuere IT-Desk-Version.</summary>
-    ClientTooOld,
-}
-
-/// <summary>Ergebnis der Prüfung vor der Einrichtung.</summary>
-public sealed record ServerProbe(ServerStatus Status, string ServerVersion, bool CanSetUp, bool IsSuperuser, string? Hint);
-
-/// <summary>Server erreichbar, aber IT-Desk ist in dieser Datenbank (noch) nicht eingerichtet.</summary>
-public sealed class ServerNotSetUpException(string message) : DataSourceException(message);
-
-/// <summary>Einrichtung oder Aktualisierung des Schemas nicht möglich.</summary>
-public sealed class DataSourceSetupException(string message) : DataSourceException(message);
-
-/// <summary>Der Zugang des Benutzers zu dieser Datenquelle wurde entfernt (lokaler Cache wird gelöscht).</summary>
-public sealed class AccessRevokedException() : DataSourceException("Dein Zugang zu dieser Datenquelle wurde entfernt. Die lokale Kopie wurde gelöscht.");
 
 /// <summary>Übersetzt Treiber- und Serverfehler in verständliche Meldungen.</summary>
 internal static class PgErrors
@@ -89,7 +42,7 @@ internal static class PgErrors
                 };
             case NpgsqlException ne when ne.InnerException is AuthenticationException:
                 return new DataSourceException(profile.Tls == TlsMode.VerifyFull
-                    ? $"Die verschlüsselte Verbindung zu {target} ist fehlgeschlagen: Das Server-Zertifikat ist nicht vertrauenswürdig oder passt nicht zum Namen. Zertifikat installieren oder TLS-Modus „Verschlüsseln, Zertifikat nicht prüfen“ wählen."
+                    ? $"Die verschlüsselte Verbindung zu {target} ist fehlgeschlagen: Das Server-Zertifikat ist nicht vertrauenswürdig oder passt nicht zum Namen. Zertifikat installieren oder Verbindung „Verschlüsselt, Zertifikat nicht prüfen“ wählen."
                     : $"Die verschlüsselte Verbindung zu {target} ist fehlgeschlagen: {ne.InnerException.Message}", ex);
             case NpgsqlException ne when ne.Message.Contains("SSL", StringComparison.OrdinalIgnoreCase) || ne.Message.Contains("TLS", StringComparison.OrdinalIgnoreCase):
                 return new DataSourceException(profile.Host is "localhost" or "127.0.0.1" or "::1"

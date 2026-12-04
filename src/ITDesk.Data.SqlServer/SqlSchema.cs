@@ -1,0 +1,456 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using ITDesk.Core;
+using ITDesk.Data.Server;
+using Microsoft.Data.SqlClient;
+
+namespace ITDesk.Data.SqlServer;
+
+/// <summary>
+/// Schema <c>itdesk</c> in einer SQL-Server-Datenbank (eigenständige Datenbank, CONTAINMENT = PARTIAL). Benutzer sind
+/// Datenbankbenutzer mit Passwort – sie existieren nur in dieser Datenbank, Administratoren brauchen keine Serverrechte.
+/// Änderungen kommen ausschließlich als neue, nummerierte Migration dazu (Prüfsumme wird kontrolliert).
+/// </summary>
+public static partial class SqlSchema
+{
+    /// <summary>Schema-Stand, den dieses Programm erwartet und anlegen kann.</summary>
+    public const int CurrentVersion = 1;
+
+    /// <summary>Schema-Stand, den dieser Client dem Server meldet (Versionssperre per Row-Level-Security).</summary>
+    public const int ClientSchema = 1;
+
+    /// <summary>Mindestversion des Programms für Datenbanken mit diesem Schema.</summary>
+    public const string MinAppVersion = "0.1.0";
+
+    /// <summary>Mindestversion: SQL Server 2016 SP1 (Row-Level-Security, SESSION_CONTEXT, CREATE OR ALTER).</summary>
+    public const int MinMajorVersion = 13;
+
+    internal const string VaultLock = "itdesk_vault";
+    internal const string MigrationLock = "itdesk_migration";
+
+    internal sealed record Migration(int Version, string Template)
+    {
+        public string Checksum => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Template.ReplaceLineEndings("\n"))))[..16];
+
+        /// <summary>Einzelne Batches (getrennt durch Zeilen mit <c>GO</c>).</summary>
+        public IEnumerable<string> Batches => GoRegex().Split(Template.ReplaceLineEndings("\n"))
+            .Select(b => b.Trim()).Where(b => b.Length > 0);
+    }
+
+    [GeneratedRegex(@"^\s*GO\s*$", RegexOptions.Multiline)]
+    private static partial Regex GoRegex();
+
+    internal static readonly Migration[] Migrations = [new(1, Migration1.Replace("{{MIN_APP_VERSION}}", MinAppVersion))];
+
+    /// <summary>Spielt fehlende Migrationen ein (mit Sperre, damit zwei Clients nicht gleichzeitig migrieren).</summary>
+    internal static async Task MigrateAsync(SqlConnection conn, IProgress<string>? progress, CancellationToken ct)
+    {
+        await using var tx = (SqlTransaction)await conn.BeginTransactionAsync(ct);
+        await AppLockAsync(conn, tx, MigrationLock, exclusive: true, ct);
+
+        var applied = new Dictionary<int, string>();
+        if (await ServerBackend.ScalarAsync<int>(conn, tx, "SELECT CASE WHEN OBJECT_ID(N'itdesk.migrations') IS NULL THEN 0 ELSE 1 END", ct) == 1)
+        {
+            await using var cmd = ServerBackend.Command(conn, tx, "SELECT version, checksum FROM itdesk.migrations");
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct)) applied[r.GetInt32(0)] = r.GetString(1);
+        }
+
+        foreach (var m in Migrations)
+        {
+            if (applied.TryGetValue(m.Version, out var sum))
+            {
+                if (sum != m.Checksum)
+                    throw new DataSourceSetupException($"Migration {m.Version} auf dem Server weicht von dieser Programmversion ab (Prüfsumme). Bitte nicht manuell am Schema ändern.");
+                continue;
+            }
+            progress?.Report($"Schema-Stand {m.Version} wird eingerichtet …");
+            foreach (var batch in m.Batches) await ServerBackend.ExecAsync(conn, tx, batch, ct);
+            await using var ins = ServerBackend.Command(conn, tx,
+                "INSERT INTO itdesk.migrations(version, checksum) VALUES (@v, @c); UPDATE itdesk.schema_info SET schema_version = @v WHERE id = 1");
+            ServerBackend.Add(ins, "v", m.Version, System.Data.DbType.Int32);
+            ServerBackend.Add(ins, "c", m.Checksum, System.Data.DbType.String);
+            await ins.ExecuteNonQueryAsync(ct);
+        }
+        await tx.CommitAsync(ct);
+    }
+
+    /// <summary>Gesamtes Schema als T-SQL (Batches mit GO getrennt, für sqlcmd/SSMS).</summary>
+    internal static string RenderAll()
+    {
+        var sb = new StringBuilder();
+        foreach (var m in Migrations)
+        {
+            sb.Append("-- Migration ").Append(m.Version).Append('\n');
+            foreach (var b in m.Batches) sb.Append(b).Append("\nGO\n");
+            sb.Append($"INSERT INTO itdesk.migrations(version, checksum) VALUES ({m.Version}, N'{m.Checksum}');\n");
+            sb.Append($"UPDATE itdesk.schema_info SET schema_version = {m.Version} WHERE id = 1;\nGO\n\n");
+        }
+        return sb.ToString();
+    }
+
+    internal static async Task AppLockAsync(SqlConnection conn, SqlTransaction tx, string resource, bool exclusive, CancellationToken ct)
+    {
+        await using var cmd = ServerBackend.Command(conn, tx, """
+            DECLARE @r int;
+            EXEC @r = sp_getapplock @Resource = @res, @LockMode = @mode, @LockOwner = 'Transaction', @LockTimeout = 30000;
+            SELECT @r;
+            """);
+        ServerBackend.Add(cmd, "res", resource, System.Data.DbType.String);
+        ServerBackend.Add(cmd, "mode", exclusive ? "Exclusive" : "Shared", System.Data.DbType.String);
+        var result = Convert.ToInt32(await cmd.ExecuteScalarAsync(ct), System.Globalization.CultureInfo.InvariantCulture);
+        if (result < 0) throw new DataSourceException("Die Datenbank ist gerade durch einen anderen Vorgang gesperrt. Bitte gleich noch einmal versuchen.");
+    }
+
+    /// <summary>Bezeichner in eckigen Klammern.</summary>
+    public static string Ident(string name) => "[" + name.Replace("]", "]]") + "]";
+
+    /// <summary>Unicode-Literal.</summary>
+    public static string Literal(string value) => "N'" + value.Replace("'", "''") + "'";
+
+    // ───────────────────────────── Migration 1 ─────────────────────────────
+    // Achtung: nach Veröffentlichung nie mehr ändern (Prüfsumme) – Änderungen als Migration 2, 3 … anhängen.
+
+    private const string Migration1 = """
+        IF DATABASE_PRINCIPAL_ID(N'itdesk_readonly') IS NULL CREATE ROLE itdesk_readonly;
+        IF DATABASE_PRINCIPAL_ID(N'itdesk_user') IS NULL CREATE ROLE itdesk_user;
+        IF DATABASE_PRINCIPAL_ID(N'itdesk_admin') IS NULL CREATE ROLE itdesk_admin;
+        ALTER ROLE itdesk_readonly ADD MEMBER itdesk_user;
+        ALTER ROLE itdesk_user ADD MEMBER itdesk_admin;
+        GO
+        CREATE SCHEMA itdesk AUTHORIZATION dbo;
+        GO
+        CREATE TABLE itdesk.schema_info(
+          id int NOT NULL CONSTRAINT pk_schema_info PRIMARY KEY DEFAULT 1 CONSTRAINT ck_schema_info_id CHECK (id = 1),
+          schema_version int NOT NULL,
+          min_client_schema int NOT NULL,
+          min_app_version nvarchar(32) NOT NULL,
+          role_prefix nvarchar(64) NOT NULL,
+          created_at datetimeoffset NOT NULL DEFAULT SYSDATETIMEOFFSET());
+        INSERT INTO itdesk.schema_info(schema_version, min_client_schema, min_app_version, role_prefix)
+          VALUES (0, 1, N'{{MIN_APP_VERSION}}', N'itdesk');
+
+        CREATE TABLE itdesk.migrations(
+          version int NOT NULL CONSTRAINT pk_migrations PRIMARY KEY,
+          checksum nvarchar(64) NOT NULL,
+          applied_at datetimeoffset NOT NULL DEFAULT SYSDATETIMEOFFSET(),
+          applied_by nvarchar(128) NOT NULL DEFAULT USER_NAME());
+
+        -- Team-Schlüssel: nur Generation und Prüfwert; der Schlüssel selbst liegt pro Benutzer verpackt in users.vault_key.
+        CREATE TABLE itdesk.vault(
+          id int NOT NULL CONSTRAINT pk_vault PRIMARY KEY DEFAULT 1 CONSTRAINT ck_vault_id CHECK (id = 1),
+          key_generation int NOT NULL,
+          check_blob varbinary(max) NOT NULL,
+          updated_at datetimeoffset NOT NULL DEFAULT SYSDATETIMEOFFSET(),
+          updated_by nvarchar(128) NOT NULL DEFAULT USER_NAME(),
+          rv rowversion NOT NULL);
+
+        CREATE TABLE itdesk.users(
+          login nvarchar(64) NOT NULL CONSTRAINT pk_users PRIMARY KEY,
+          display_name nvarchar(200) NULL,
+          role nvarchar(16) NOT NULL CONSTRAINT ck_users_role CHECK (role IN (N'admin', N'user', N'readonly')),
+          public_key varbinary(32) NOT NULL CONSTRAINT ck_users_pub CHECK (DATALENGTH(public_key) = 32),
+          private_key varbinary(max) NOT NULL,
+          kdf_salt varbinary(max) NOT NULL,
+          kdf_mem int NOT NULL,
+          kdf_passes int NOT NULL,
+          vault_key varbinary(max) NOT NULL,
+          key_generation int NOT NULL,
+          must_change_password bit NOT NULL DEFAULT 0,
+          created_at datetimeoffset NOT NULL DEFAULT SYSDATETIMEOFFSET(),
+          created_by nvarchar(128) NOT NULL DEFAULT USER_NAME(),
+          updated_at datetimeoffset NOT NULL DEFAULT SYSDATETIMEOFFSET(),
+          rv rowversion NOT NULL,
+          CONSTRAINT ck_users_login CHECK (LEN(login) BETWEEN 2 AND 63
+            AND login COLLATE Latin1_General_BIN LIKE N'[a-z]%'
+            AND login COLLATE Latin1_General_BIN NOT LIKE N'%[^a-z0-9._-]%'));
+
+        CREATE TABLE itdesk.folders(
+          id uniqueidentifier NOT NULL CONSTRAINT pk_folders PRIMARY KEY,
+          parent_id uniqueidentifier NULL,
+          version bigint NOT NULL,
+          updated_at datetimeoffset NOT NULL,
+          deleted bit NOT NULL DEFAULT 0,
+          data varbinary(max) NOT NULL,
+          rv rowversion NOT NULL);
+        CREATE INDEX ix_folders_parent ON itdesk.folders(parent_id);
+        CREATE INDEX ix_folders_rv ON itdesk.folders(rv);
+
+        CREATE TABLE itdesk.entries(
+          id uniqueidentifier NOT NULL CONSTRAINT pk_entries PRIMARY KEY,
+          folder_id uniqueidentifier NULL,
+          version bigint NOT NULL,
+          updated_at datetimeoffset NOT NULL,
+          deleted bit NOT NULL DEFAULT 0,
+          data varbinary(max) NOT NULL,
+          secret varbinary(max) NULL,
+          otp varbinary(max) NULL,
+          rv rowversion NOT NULL);
+        CREATE INDEX ix_entries_folder ON itdesk.entries(folder_id);
+        CREATE INDEX ix_entries_rv ON itdesk.entries(rv);
+
+        CREATE TABLE itdesk.objects(
+          id uniqueidentifier NOT NULL CONSTRAINT pk_objects PRIMARY KEY,
+          kind nvarchar(32) NOT NULL,
+          version bigint NOT NULL,
+          updated_at datetimeoffset NOT NULL,
+          deleted bit NOT NULL DEFAULT 0,
+          data varbinary(max) NOT NULL,
+          secret varbinary(max) NULL,
+          rv rowversion NOT NULL);
+        CREATE INDEX ix_objects_kind ON itdesk.objects(kind);
+        CREATE INDEX ix_objects_rv ON itdesk.objects(rv);
+
+        CREATE TABLE itdesk.audit(
+          id bigint IDENTITY(1,1) NOT NULL CONSTRAINT pk_audit PRIMARY KEY,
+          at datetimeoffset NOT NULL DEFAULT SYSDATETIMEOFFSET(),
+          login nvarchar(128) NOT NULL DEFAULT USER_NAME(),
+          tbl nvarchar(32) NOT NULL,
+          item nvarchar(64) NOT NULL,
+          op nvarchar(8) NOT NULL,
+          version bigint NULL);
+        CREATE INDEX ix_audit_at ON itdesk.audit(at);
+        GO
+        -- Protokoll aller Änderungen.
+        CREATE TRIGGER itdesk.trg_folders_audit ON itdesk.folders AFTER INSERT, UPDATE, DELETE AS
+        BEGIN
+          SET NOCOUNT ON;
+          INSERT INTO itdesk.audit(tbl, item, op, version)
+          SELECT N'folders', CONVERT(nvarchar(64), COALESCE(i.id, d.id)),
+            CASE WHEN i.id IS NULL THEN N'PURGE' WHEN d.id IS NULL THEN N'INSERT'
+                 WHEN i.deleted = 1 AND d.deleted = 0 THEN N'DELETE' ELSE N'UPDATE' END,
+            COALESCE(i.version, d.version)
+          FROM inserted i FULL OUTER JOIN deleted d ON i.id = d.id;
+        END
+        GO
+        CREATE TRIGGER itdesk.trg_entries_audit ON itdesk.entries AFTER INSERT, UPDATE, DELETE AS
+        BEGIN
+          SET NOCOUNT ON;
+          INSERT INTO itdesk.audit(tbl, item, op, version)
+          SELECT N'entries', CONVERT(nvarchar(64), COALESCE(i.id, d.id)),
+            CASE WHEN i.id IS NULL THEN N'PURGE' WHEN d.id IS NULL THEN N'INSERT'
+                 WHEN i.deleted = 1 AND d.deleted = 0 THEN N'DELETE' ELSE N'UPDATE' END,
+            COALESCE(i.version, d.version)
+          FROM inserted i FULL OUTER JOIN deleted d ON i.id = d.id;
+        END
+        GO
+        CREATE TRIGGER itdesk.trg_objects_audit ON itdesk.objects AFTER INSERT, UPDATE, DELETE AS
+        BEGIN
+          SET NOCOUNT ON;
+          INSERT INTO itdesk.audit(tbl, item, op, version)
+          SELECT N'objects', CONVERT(nvarchar(64), COALESCE(i.id, d.id)),
+            CASE WHEN i.id IS NULL THEN N'PURGE' WHEN d.id IS NULL THEN N'INSERT'
+                 WHEN i.deleted = 1 AND d.deleted = 0 THEN N'DELETE' ELSE N'UPDATE' END,
+            COALESCE(i.version, d.version)
+          FROM inserted i FULL OUTER JOIN deleted d ON i.id = d.id;
+        END
+        GO
+        CREATE TRIGGER itdesk.trg_users_audit ON itdesk.users AFTER INSERT, UPDATE, DELETE AS
+        BEGIN
+          SET NOCOUNT ON;
+          INSERT INTO itdesk.audit(tbl, item, op)
+          SELECT N'users', COALESCE(i.login, d.login),
+            CASE WHEN i.login IS NULL THEN N'DELETE' WHEN d.login IS NULL THEN N'INSERT' ELSE N'UPDATE' END
+          FROM inserted i FULL OUTER JOIN deleted d ON i.login = d.login;
+        END
+        GO
+        -- Versionssperre: Clients melden nach dem Verbinden ihren Schema-Stand (SESSION_CONTEXT itdesk.client_schema).
+        -- Zu alte Programmversionen sehen und ändern dadurch nichts und können die Daten nicht beschädigen.
+        CREATE FUNCTION itdesk.fn_client_ok() RETURNS TABLE WITH SCHEMABINDING AS RETURN
+          SELECT 1 AS ok FROM itdesk.schema_info s
+          WHERE s.id = 1 AND TRY_CAST(SESSION_CONTEXT(N'itdesk.client_schema') AS int) >= s.min_client_schema;
+        GO
+        -- Benutzer sehen nur ihren eigenen Eintrag (verpackte Schlüssel anderer bleiben verborgen), Admins alle.
+        CREATE FUNCTION itdesk.fn_user_visible(@login nvarchar(64)) RETURNS TABLE WITH SCHEMABINDING AS RETURN
+          SELECT 1 AS ok FROM itdesk.schema_info s
+          WHERE s.id = 1 AND TRY_CAST(SESSION_CONTEXT(N'itdesk.client_schema') AS int) >= s.min_client_schema
+            AND (@login = USER_NAME() COLLATE DATABASE_DEFAULT OR IS_MEMBER(N'itdesk_admin') = 1);
+        GO
+        CREATE SECURITY POLICY itdesk.p_client
+          ADD FILTER PREDICATE itdesk.fn_client_ok() ON itdesk.folders,
+          ADD BLOCK PREDICATE itdesk.fn_client_ok() ON itdesk.folders AFTER INSERT,
+          ADD BLOCK PREDICATE itdesk.fn_client_ok() ON itdesk.folders AFTER UPDATE,
+          ADD FILTER PREDICATE itdesk.fn_client_ok() ON itdesk.entries,
+          ADD BLOCK PREDICATE itdesk.fn_client_ok() ON itdesk.entries AFTER INSERT,
+          ADD BLOCK PREDICATE itdesk.fn_client_ok() ON itdesk.entries AFTER UPDATE,
+          ADD FILTER PREDICATE itdesk.fn_client_ok() ON itdesk.objects,
+          ADD BLOCK PREDICATE itdesk.fn_client_ok() ON itdesk.objects AFTER INSERT,
+          ADD BLOCK PREDICATE itdesk.fn_client_ok() ON itdesk.objects AFTER UPDATE,
+          ADD FILTER PREDICATE itdesk.fn_client_ok() ON itdesk.vault,
+          ADD BLOCK PREDICATE itdesk.fn_client_ok() ON itdesk.vault AFTER INSERT,
+          ADD BLOCK PREDICATE itdesk.fn_client_ok() ON itdesk.vault AFTER UPDATE,
+          ADD FILTER PREDICATE itdesk.fn_user_visible(login) ON itdesk.users,
+          ADD BLOCK PREDICATE itdesk.fn_user_visible(login) ON itdesk.users AFTER INSERT,
+          ADD BLOCK PREDICATE itdesk.fn_user_visible(login) ON itdesk.users AFTER UPDATE
+          WITH (STATE = ON);
+        GO
+        -- ---- Benutzerverwaltung ------------------------------------------------------------------
+        -- Admins brauchen kein ALTER ANY USER: Anlegen/Ändern/Löschen von Konten läuft nur über diese Prozeduren.
+        -- Die äußeren Prozeduren prüfen im Kontext des Aufrufers, die inneren (impl_*) laufen als Eigentümer und sind
+        -- nur über die Besitzkette erreichbar (keine eigenen Rechte vergeben).
+
+        CREATE PROCEDURE itdesk.impl_check_target @p_login nvarchar(64) WITH EXECUTE AS OWNER AS
+        BEGIN
+          SET NOCOUNT ON;
+          IF @p_login IS NULL OR LEN(@p_login) NOT BETWEEN 2 AND 63
+             OR @p_login COLLATE Latin1_General_BIN NOT LIKE N'[a-z]%'
+             OR @p_login COLLATE Latin1_General_BIN LIKE N'%[^a-z0-9._-]%'
+            THROW 50010, N'Ungültiger Benutzername.', 1;
+          IF EXISTS (SELECT 1 FROM sys.database_principals WHERE name = @p_login
+                     AND (type <> 'S' OR authentication_type <> 2 OR IS_ROLEMEMBER(N'db_owner', name) = 1))
+          BEGIN
+            DECLARE @m nvarchar(400) = CONCAT(N'Das Konto „', @p_login, N'“ wird nicht von IT-Desk verwaltet.');
+            THROW 50011, @m, 1;
+          END
+        END
+        GO
+        CREATE PROCEDURE itdesk.impl_create_login @p_login nvarchar(64), @p_password nvarchar(400), @p_role nvarchar(16) WITH EXECUTE AS OWNER AS
+        BEGIN
+          SET NOCOUNT ON;
+          EXEC itdesk.impl_check_target @p_login;
+          IF DATABASE_PRINCIPAL_ID(@p_login) IS NOT NULL
+          BEGIN
+            DECLARE @m nvarchar(400) = CONCAT(N'In der Datenbank gibt es bereits ein Konto „', @p_login, N'“.');
+            THROW 50012, @m, 1;
+          END
+          DECLARE @sql nvarchar(max) = N'CREATE USER ' + QUOTENAME(@p_login) + N' WITH PASSWORD = N''' + REPLACE(@p_password, N'''', N'''''') + N''', DEFAULT_SCHEMA = itdesk';
+          EXEC (@sql);
+          SET @sql = N'ALTER ROLE ' + QUOTENAME(N'itdesk_' + @p_role) + N' ADD MEMBER ' + QUOTENAME(@p_login);
+          EXEC (@sql);
+        END
+        GO
+        CREATE PROCEDURE itdesk.impl_set_role @p_login nvarchar(64), @p_role nvarchar(16) WITH EXECUTE AS OWNER AS
+        BEGIN
+          SET NOCOUNT ON;
+          EXEC itdesk.impl_check_target @p_login;
+          DECLARE @sql nvarchar(max);
+          DECLARE @g sysname;
+          DECLARE roles CURSOR LOCAL FAST_FORWARD FOR
+            SELECT r.name FROM sys.database_role_members m
+            JOIN sys.database_principals r ON r.principal_id = m.role_principal_id
+            JOIN sys.database_principals u ON u.principal_id = m.member_principal_id
+            WHERE u.name = @p_login AND r.name IN (N'itdesk_admin', N'itdesk_user', N'itdesk_readonly');
+          OPEN roles;
+          FETCH NEXT FROM roles INTO @g;
+          WHILE @@FETCH_STATUS = 0
+          BEGIN
+            SET @sql = N'ALTER ROLE ' + QUOTENAME(@g) + N' DROP MEMBER ' + QUOTENAME(@p_login);
+            EXEC (@sql);
+            FETCH NEXT FROM roles INTO @g;
+          END
+          CLOSE roles;
+          DEALLOCATE roles;
+          SET @sql = N'ALTER ROLE ' + QUOTENAME(N'itdesk_' + @p_role) + N' ADD MEMBER ' + QUOTENAME(@p_login);
+          EXEC (@sql);
+        END
+        GO
+        CREATE PROCEDURE itdesk.impl_set_password @p_login nvarchar(64), @p_password nvarchar(400) WITH EXECUTE AS OWNER AS
+        BEGIN
+          SET NOCOUNT ON;
+          EXEC itdesk.impl_check_target @p_login;
+          DECLARE @sql nvarchar(max) = N'ALTER USER ' + QUOTENAME(@p_login) + N' WITH PASSWORD = N''' + REPLACE(@p_password, N'''', N'''''') + N'''';
+          EXEC (@sql);
+        END
+        GO
+        CREATE PROCEDURE itdesk.impl_drop_login @p_login nvarchar(64) WITH EXECUTE AS OWNER AS
+        BEGIN
+          SET NOCOUNT ON;
+          EXEC itdesk.impl_check_target @p_login;
+          IF DATABASE_PRINCIPAL_ID(@p_login) IS NOT NULL
+          BEGIN
+            DECLARE @sql nvarchar(max) = N'DROP USER ' + QUOTENAME(@p_login);
+            EXEC (@sql);
+          END
+        END
+        GO
+        CREATE PROCEDURE itdesk.check_admin AS
+        BEGIN
+          SET NOCOUNT ON;
+          IF ISNULL(IS_MEMBER(N'itdesk_admin'), 0) = 0
+            THROW 50001, N'Nur Administratoren dürfen Benutzer verwalten.', 1;
+        END
+        GO
+        CREATE PROCEDURE itdesk.check_admins_left AS
+        BEGIN
+          SET NOCOUNT ON;
+          IF NOT EXISTS (SELECT 1 FROM itdesk.users WHERE role = N'admin')
+            THROW 50002, N'Es muss mindestens ein Administrator bleiben.', 1;
+        END
+        GO
+        CREATE PROCEDURE itdesk.admin_create_login @p_login nvarchar(64), @p_password nvarchar(400), @p_role nvarchar(16) AS
+        BEGIN
+          SET NOCOUNT ON;
+          EXEC itdesk.check_admin;
+          IF @p_role NOT IN (N'admin', N'user', N'readonly') THROW 50003, N'Ungültige Rolle.', 1;
+          IF NOT EXISTS (SELECT 1 FROM itdesk.users WHERE login = @p_login AND role = @p_role)
+            THROW 50004, N'Zuerst den Benutzereintrag anlegen.', 1;
+          EXEC itdesk.impl_create_login @p_login, @p_password, @p_role;
+        END
+        GO
+        CREATE PROCEDURE itdesk.admin_set_role @p_login nvarchar(64), @p_role nvarchar(16) AS
+        BEGIN
+          SET NOCOUNT ON;
+          EXEC itdesk.check_admin;
+          IF @p_role NOT IN (N'admin', N'user', N'readonly') THROW 50003, N'Ungültige Rolle.', 1;
+          UPDATE itdesk.users SET role = @p_role, updated_at = SYSDATETIMEOFFSET() WHERE login = @p_login;
+          IF @@ROWCOUNT = 0
+          BEGIN
+            DECLARE @m nvarchar(400) = CONCAT(N'Unbekannter Benutzer „', @p_login, N'“.');
+            THROW 50005, @m, 1;
+          END
+          EXEC itdesk.check_admins_left;
+          EXEC itdesk.impl_set_role @p_login, @p_role;
+        END
+        GO
+        CREATE PROCEDURE itdesk.admin_set_password @p_login nvarchar(64), @p_password nvarchar(400) AS
+        BEGIN
+          SET NOCOUNT ON;
+          EXEC itdesk.check_admin;
+          IF NOT EXISTS (SELECT 1 FROM itdesk.users WHERE login = @p_login)
+          BEGIN
+            DECLARE @m nvarchar(400) = CONCAT(N'Unbekannter Benutzer „', @p_login, N'“.');
+            THROW 50005, @m, 1;
+          END
+          EXEC itdesk.impl_set_password @p_login, @p_password;
+        END
+        GO
+        CREATE PROCEDURE itdesk.admin_drop_login @p_login nvarchar(64) AS
+        BEGIN
+          SET NOCOUNT ON;
+          EXEC itdesk.check_admin;
+          IF @p_login = USER_NAME() COLLATE DATABASE_DEFAULT THROW 50006, N'Das eigene Konto kann nicht entfernt werden.', 1;
+          DELETE FROM itdesk.users WHERE login = @p_login;
+          IF @@ROWCOUNT = 0
+          BEGIN
+            DECLARE @m nvarchar(400) = CONCAT(N'Unbekannter Benutzer „', @p_login, N'“.');
+            THROW 50005, @m, 1;
+          END
+          EXEC itdesk.check_admins_left;
+          EXEC itdesk.impl_drop_login @p_login;
+        END
+        GO
+        -- ---- Rechte ------------------------------------------------------------------------------
+        GRANT SELECT ON itdesk.schema_info TO itdesk_readonly;
+        GRANT SELECT ON itdesk.migrations TO itdesk_readonly;
+        GRANT SELECT ON itdesk.vault TO itdesk_readonly;
+        GRANT SELECT ON itdesk.users TO itdesk_readonly;
+        GRANT SELECT ON itdesk.folders TO itdesk_readonly;
+        GRANT SELECT ON itdesk.entries TO itdesk_readonly;
+        GRANT SELECT ON itdesk.objects TO itdesk_readonly;
+        GRANT UPDATE (private_key, kdf_salt, kdf_mem, kdf_passes, must_change_password, updated_at) ON itdesk.users TO itdesk_readonly;
+        GRANT INSERT, UPDATE ON itdesk.folders TO itdesk_user;
+        GRANT INSERT, UPDATE ON itdesk.entries TO itdesk_user;
+        GRANT INSERT, UPDATE ON itdesk.objects TO itdesk_user;
+        GRANT INSERT, UPDATE, DELETE ON itdesk.users TO itdesk_admin;
+        GRANT INSERT, UPDATE, DELETE ON itdesk.vault TO itdesk_admin;
+        GRANT DELETE ON itdesk.folders TO itdesk_admin;
+        GRANT DELETE ON itdesk.entries TO itdesk_admin;
+        GRANT DELETE ON itdesk.objects TO itdesk_admin;
+        GRANT SELECT ON itdesk.audit TO itdesk_admin;
+        GRANT EXECUTE ON itdesk.admin_create_login TO itdesk_admin;
+        GRANT EXECUTE ON itdesk.admin_set_role TO itdesk_admin;
+        GRANT EXECUTE ON itdesk.admin_set_password TO itdesk_admin;
+        GRANT EXECUTE ON itdesk.admin_drop_login TO itdesk_admin;
+        """;
+}

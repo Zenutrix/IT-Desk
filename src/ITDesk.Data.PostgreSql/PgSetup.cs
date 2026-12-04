@@ -1,5 +1,6 @@
 using System.Text;
 using ITDesk.Core.Updates;
+using ITDesk.Data.Server;
 using Npgsql;
 
 namespace ITDesk.Data.PostgreSql;
@@ -18,7 +19,7 @@ public static class PgSetup
     {
         try
         {
-            await using var ds = profile.CreateDataSource(password, AppName);
+            await using var ds = PgBackend.CreateDataSource(profile, password, AppName);
             await using var conn = await ds.OpenConnectionAsync(ct);
             return await ProbeConnectedAsync(conn, ct);
         }
@@ -36,7 +37,7 @@ public static class PgSetup
     {
         try
         {
-            await using var ds = (profile with { Database = "postgres" }).CreateDataSource(password, AppName);
+            await using var ds = PgBackend.CreateDataSource(profile with { Database = "postgres" }, password, AppName);
             await using var conn = await ds.OpenConnectionAsync(ct);
             await using var cmd = new NpgsqlCommand("""
                 SELECT current_setting('server_version'), current_setting('server_version_num')::int, rolsuper, rolcreatedb, rolcreaterole
@@ -82,12 +83,12 @@ public static class PgSetup
                 : "IT-Desk ist in dieser Datenbank noch nicht eingerichtet. Zum Einrichten wird ein Superuser oder der Eigentümer der Datenbank mit CREATEROLE benötigt – oder das SQL-Skript für den DBA.");
 
         var info = await SchemaInfo.ReadAsync(conn, null, ct);
-        var status = info.CheckClient() is not null ? ServerStatus.ClientTooOld
+        var status = info.CheckClient(PgSchema.ClientSchema) is not null ? ServerStatus.ClientTooOld
             : info.SchemaVersion < PgSchema.CurrentVersion ? ServerStatus.NeedsUpgrade
             : ServerStatus.Ready;
         return new ServerProbe(status, version, can, super, status switch
         {
-            ServerStatus.ClientTooOld => info.CheckClient(),
+            ServerStatus.ClientTooOld => info.CheckClient(PgSchema.ClientSchema),
             ServerStatus.NeedsUpgrade => "Die Datenbank hat einen älteren Schema-Stand und muss aktualisiert werden.",
             _ => "IT-Desk ist in dieser Datenbank bereits eingerichtet.",
         });
@@ -124,12 +125,12 @@ public static class PgSetup
             if (probe.Status == ServerStatus.DatabaseMissing)
             {
                 progress?.Report($"Datenbank „{profile.Database}“ wird angelegt …");
-                await using var maint = (profile with { Database = "postgres" }).CreateDataSource(password, AppName);
+                await using var maint = PgBackend.CreateDataSource(profile with { Database = "postgres" }, password, AppName);
                 await using var mconn = await maint.OpenConnectionAsync(ct);
                 await PgSchema.ExecAsync(mconn, null, $"CREATE DATABASE {PgSchema.Ident(profile.Database)} ENCODING 'UTF8' TEMPLATE template0", ct);
             }
 
-            await using var ds = profile.CreateDataSource(password, AppName);
+            await using var ds = PgBackend.CreateDataSource(profile, password, AppName);
             await using var conn = await ds.OpenConnectionAsync(ct);
             await PgSchema.MigrateAsync(conn, profile.Database, progress, ct);
 
@@ -168,7 +169,7 @@ public static class PgSetup
         if (!ServerProfile.IsValidLogin(adminLogin)) throw new ArgumentException("Ungültiger Benutzername.");
         var sb = new StringBuilder();
         sb.Append("-- IT-Desk: Einrichtung der Datenbank ").Append(database).Append(" (Schema-Stand ").Append(PgSchema.CurrentVersion).Append(")\n");
-        sb.Append("-- Ausführen als Superuser, z. B.:  psql -h <server> -U postgres -f itdesk-setup.sql\n");
+        sb.Append("-- Ausführen als Superuser, z. B.:  psql -h <server> -U postgres -f itdesk-setup-postgresql.sql\n");
         sb.Append("-- Enthält nur den SCRAM-Hash des Administrator-Passworts, nicht das Passwort selbst.\n\n");
         sb.Append("\\set ON_ERROR_STOP on\n\n");
         sb.Append("-- Falls die Datenbank noch nicht existiert, die nächste Zeile aktivieren:\n");
@@ -180,28 +181,5 @@ public static class PgSetup
         sb.Append(AdminLoginSql(adminLogin, adminPassword, PgSchema.RolesFor(database)));
         sb.Append("\nCOMMIT;\n");
         return sb.ToString();
-    }
-}
-
-/// <summary>Zeile <c>itdesk.schema_info</c>.</summary>
-internal sealed record SchemaInfo(int SchemaVersion, int MinClientSchema, string MinAppVersion, string RolePrefix)
-{
-    public static async Task<SchemaInfo> ReadAsync(NpgsqlConnection conn, NpgsqlTransaction? tx, CancellationToken ct)
-    {
-        await using var cmd = new NpgsqlCommand("SELECT schema_version, min_client_schema, min_app_version, role_prefix FROM itdesk.schema_info WHERE id = 1", conn, tx);
-        await using var r = await cmd.ExecuteReaderAsync(ct);
-        if (!await r.ReadAsync(ct)) throw new DataSourceSetupException("Das IT-Desk-Schema ist unvollständig (schema_info fehlt).");
-        return new SchemaInfo(r.GetInt32(0), r.GetInt32(1), r.GetString(2), r.GetString(3));
-    }
-
-    /// <summary>Meldung, falls dieses Programm für die Datenbank zu alt ist; sonst null.</summary>
-    public string? CheckClient()
-    {
-        if (MinClientSchema > PgSchema.ClientSchema)
-            return "Diese Datenbank erfordert eine neuere IT-Desk-Version. Bitte IT-Desk aktualisieren (Hilfe → Nach Updates suchen).";
-        if (PgDataSource.ClientVersion is { } cv && AppVersion.TryParse(cv, out var client)
-            && AppVersion.TryParse(MinAppVersion, out var min) && client < min)
-            return $"Diese Datenbank erfordert IT-Desk {min} oder neuer (installiert: {client}). Bitte IT-Desk aktualisieren (Hilfe → Nach Updates suchen).";
-        return null;
     }
 }

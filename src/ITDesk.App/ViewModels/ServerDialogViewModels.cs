@@ -4,7 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ITDesk.Core;
 using ITDesk.Crypto;
-using ITDesk.Data.PostgreSql;
+using ITDesk.Data.Server;
 
 namespace ITDesk.App.ViewModels;
 
@@ -19,6 +19,18 @@ public sealed record TlsOption(TlsMode Mode, string Name)
     ];
 
     public static TlsOption For(TlsMode mode) => All.First(o => o.Mode == mode);
+}
+
+/// <summary>Auswahl des Datenbankservers.</summary>
+public sealed record ServerKindOption(ServerKind Kind, string Name, string Versions)
+{
+    public static IReadOnlyList<ServerKindOption> All { get; } =
+    [
+        new(ServerKind.PostgreSql, "PostgreSQL", "Version 14 bis 18"),
+        new(ServerKind.SqlServer, "Microsoft SQL Server", "2016 SP1 bis 2025, auch Express"),
+    ];
+
+    public static ServerKindOption For(ServerKind kind) => All.First(o => o.Kind == kind);
 }
 
 public sealed record RoleOption(ServerRole Role, string Name, string Hint)
@@ -36,8 +48,10 @@ public sealed record RoleOption(ServerRole Role, string Name, string Hint)
 /// <summary>Gemeinsame Felder für Server-Adresse, Datenbank und TLS.</summary>
 public abstract partial class ServerDialogBase : DialogViewModel
 {
-    protected ServerDialogBase(ServerProfile? preset)
+    protected ServerDialogBase(ServerProfile? preset, ServerKind kind = ServerKind.PostgreSql)
     {
+        KindOption = ServerKindOption.For(preset?.Kind ?? kind);
+        Port = ServerProfile.DefaultPortFor(Kind).ToString(CultureInfo.InvariantCulture);
         if (preset is null) return;
         Host = preset.Host;
         Port = preset.Port.ToString(CultureInfo.InvariantCulture);
@@ -50,6 +64,44 @@ public abstract partial class ServerDialogBase : DialogViewModel
     private bool _autoTls;
 
     public IReadOnlyList<TlsOption> TlsOptions => TlsOption.All;
+    public IReadOnlyList<ServerKindOption> KindOptions => ServerKindOption.All;
+
+    /// <summary>Art des Datenbankservers (PostgreSQL oder SQL Server).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Kind), nameof(IsSqlServer), nameof(Product), nameof(SetupAccountHint), nameof(ConnectIntro),
+        nameof(SetupIntro), nameof(SetupAccountText), nameof(ScriptToolTip), nameof(SupportedVersions))]
+    public partial ServerKindOption KindOption { get; set; }
+
+    public ServerKind Kind => KindOption.Kind;
+    public bool IsSqlServer => Kind == ServerKind.SqlServer;
+    public string Product => ServerProfile.ProductName(Kind);
+    public string SetupAccountHint => ServerProviders.IsAvailable(Kind) ? ServerProviders.For(Kind).SetupAccount : "";
+    public string SupportedVersions => ServerProviders.IsAvailable(Kind) ? "Unterstützt: " + ServerProviders.For(Kind).SupportedVersions : "";
+
+    public string ConnectIntro => $"Team-Datenquelle auf einem {Product}-Server. Inhalte bleiben Ende-zu-Ende verschlüsselt – der Server sieht keine Passwörter oder Hosts.";
+
+    public string SetupIntro => IsSqlServer
+        ? "Bereitet eine SQL-Server-Datenbank für IT-Desk vor: eigenständige Datenbank (Contained), Schema, Rollen, Rechte und den ersten Administrator. Anleitung: docs/SQLSERVER-SETUP.md."
+        : "Bereitet eine (meist leere) PostgreSQL-Datenbank für IT-Desk vor: Schema, Rollen, Rechte und den ersten Administrator. Anleitung: docs/SERVER-SETUP.md.";
+
+    public string SetupAccountText => IsSqlServer
+        ? "Konto mit sysadmin-Rechten (z. B. sa) – nötig, um Contained-Datenbanken zu erlauben und die Datenbank anzulegen. Wird nur für die Einrichtung verwendet und nicht gespeichert."
+        : "Superuser (z. B. postgres) oder Eigentümer der Datenbank mit CREATEROLE. Wird nur für die Einrichtung verwendet und nicht gespeichert.";
+
+    public string ScriptToolTip => IsSqlServer
+        ? "Alternative: Skript erzeugen, das ein Datenbank-Administrator selbst mit sqlcmd oder SSMS (SQLCMD-Modus) einspielt"
+        : "Alternative: Skript erzeugen, das ein Datenbank-Administrator selbst mit psql einspielt";
+
+    partial void OnKindOptionChanged(ServerKindOption oldValue, ServerKindOption newValue)
+    {
+        if (oldValue is null) return;
+        // Standard-Port mitwechseln, solange der Benutzer keinen eigenen eingetragen hat.
+        if (Port.Trim() == ServerProfile.DefaultPortFor(oldValue.Kind).ToString(CultureInfo.InvariantCulture))
+            Port = ServerProfile.DefaultPortFor(newValue.Kind).ToString(CultureInfo.InvariantCulture);
+        KindChanged(oldValue.Kind, newValue.Kind);
+    }
+
+    protected virtual void KindChanged(ServerKind oldKind, ServerKind newKind) { }
 
     [ObservableProperty]
     public partial string Host { get; set; } = "";
@@ -72,7 +124,7 @@ public abstract partial class ServerDialogBase : DialogViewModel
     }
 
     [ObservableProperty]
-    public partial string Port { get; set; } = ServerProfile.DefaultPort.ToString(CultureInfo.InvariantCulture);
+    public partial string Port { get; set; } = "";
 
     [ObservableProperty]
     public partial string Database { get; set; } = "itdesk";
@@ -93,18 +145,18 @@ public abstract partial class ServerDialogBase : DialogViewModel
         var db = Database.Trim();
         if (db.Length == 0) { Error = "Bitte den Namen der Datenbank eingeben."; return null; }
         if (string.IsNullOrWhiteSpace(user)) { Error = "Bitte den Benutzernamen eingeben."; return null; }
-        return new ServerProfile(host, port, db, user.Trim(), Tls.Mode);
+        return new ServerProfile(host, port, db, user.Trim(), Tls.Mode, Kind);
     }
 
     /// <summary>Aktuelle Eingaben als Vorlage für einen anderen Dialog (ohne Prüfung).</summary>
     public ServerProfile? Draft(string user) =>
-        int.TryParse(Port, out var p) && Host.Trim().Length > 0 ? new ServerProfile(Host.Trim(), p, Database.Trim(), user, Tls.Mode) : null;
+        int.TryParse(Port, out var p) && Host.Trim().Length > 0 ? new ServerProfile(Host.Trim(), p, Database.Trim(), user, Tls.Mode, Kind) : null;
 }
 
 /// <summary>Datei → Mit Server verbinden … (Team-Datenbank).</summary>
 public sealed partial class ServerConnectDialogViewModel : ServerDialogBase
 {
-    public ServerConnectDialogViewModel(ServerProfile? preset) : base(preset)
+    public ServerConnectDialogViewModel(ServerProfile? preset, ServerKind kind = ServerKind.PostgreSql) : base(preset, kind)
     {
         if (preset is not null) Username = preset.Username;
         HasPreset = preset is not null;
@@ -135,7 +187,7 @@ public sealed partial class ServerConnectDialogViewModel : ServerDialogBase
     public bool SetupRequested { get; private set; }
 
     /// <summary>Geöffnete Datenquelle nach erfolgreicher Anmeldung.</summary>
-    public PgDataSource? Opened { get; private set; }
+    public ServerDataSource? Opened { get; private set; }
 
     [RelayCommand]
     private void RequestSetup()
@@ -151,7 +203,7 @@ public sealed partial class ServerConnectDialogViewModel : ServerDialogBase
         if (Password.Length == 0) { Error = "Bitte das Passwort eingeben."; return false; }
         try
         {
-            Opened = await PgDataSource.OpenAsync(profile, Password);
+            Opened = await ServerDataSource.OpenAsync(profile, Password);
             if (RememberPassword && CanRemember) Services.CredentialStore.Set(Opened.Location, Password);
             else Services.CredentialStore.Forget(Opened.Location);
             Password = "";
@@ -159,7 +211,7 @@ public sealed partial class ServerConnectDialogViewModel : ServerDialogBase
         }
         catch (ServerNotSetUpException ex)
         {
-            Error = ex.Message + " Du kannst die Datenbank jetzt einrichten (Einrichtungskonto, z. B. postgres, nötig).";
+            Error = ex.Message + $" Du kannst die Datenbank jetzt einrichten (Einrichtungskonto, z. B. {SetupAccountHint}, nötig).";
             NeedsSetup = true;
         }
         catch (DataSourceSetupException ex)
@@ -180,24 +232,53 @@ public sealed partial class ServerConnectDialogViewModel : ServerDialogBase
     }
 }
 
-/// <summary>Assistent: leere PostgreSQL-Datenbank für IT-Desk einrichten (Schema, Rollen, erster Administrator).</summary>
+/// <summary>Assistent: leere PostgreSQL- oder SQL-Server-Datenbank für IT-Desk einrichten (Schema, Rollen, erster Administrator).</summary>
 public sealed partial class ServerSetupDialogViewModel : ServerDialogBase
 {
     private readonly Func<string, Task<string?>> _pickScriptTarget;
 
-    public ServerSetupDialogViewModel(ServerProfile? preset, Func<string, Task<string?>> pickScriptTarget) : base(preset)
+    public ServerSetupDialogViewModel(ServerProfile? preset, Func<string, Task<string?>> pickScriptTarget, ServerKind kind = ServerKind.PostgreSql)
+        : base(preset, kind)
     {
         _pickScriptTarget = pickScriptTarget;
-        if (preset is not null && preset.Username != "postgres" && ServerProfile.IsValidLogin(preset.Username))
+        SetupUser = SetupAccountHint;
+        if (preset is not null && preset.Username != SetupUser && ServerProfile.IsValidLogin(preset.Username))
             AdminLogin = preset.Username;
+        else
+            AdminLogin = SuggestAdminLogin();
+        RememberPassword = Services.CredentialStore.IsSupported;
     }
+
+    /// <summary>Vorschlag für den ersten Administrator aus dem Windows-Benutzernamen, z. B. <c>admin.anna</c>.</summary>
+    private static string SuggestAdminLogin()
+    {
+        var name = new string(Environment.UserName.ToLowerInvariant().Where(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '.' or '_' or '-').ToArray());
+        var login = name.Length > 0 && name[0] is >= 'a' and <= 'z' ? "admin." + name : "itdesk.admin";
+        return ServerProfile.IsValidLogin(login) ? login : "itdesk.admin";
+    }
+
+    protected override void KindChanged(ServerKind oldKind, ServerKind newKind)
+    {
+        // Einrichtungskonto mitwechseln (postgres <-> sa), solange es der Standard war.
+        if (SetupUser.Trim() == ServerProviders.For(oldKind).SetupAccount) SetupUser = SetupAccountHint;
+        ProbeText = null;
+    }
+
+    /// <summary>Administrator-Passwort auf diesem Gerät merken (nach der Einrichtung direkt angemeldet, beim Start ohne Eingabe).</summary>
+    [ObservableProperty]
+    public partial bool RememberPassword { get; set; }
+
+    public bool CanRemember => Services.CredentialStore.IsSupported;
+
+    /// <summary>Passwort des neuen Administrators für die anschließende Anmeldung.</summary>
+    public string? AdminPasswordForLogin { get; private set; }
 
     public override string Title => "Server einrichten";
     public override string ConfirmText => "Einrichten";
     public override Avalonia.Thickness ContentPadding => new(0);
 
     [ObservableProperty]
-    public partial string SetupUser { get; set; } = "postgres";
+    public partial string SetupUser { get; set; } = "";
 
     [ObservableProperty]
     public partial string SetupPassword { get; set; } = "";
@@ -254,9 +335,10 @@ public sealed partial class ServerSetupDialogViewModel : ServerDialogBase
         IsChecking = true;
         try
         {
-            var probe = await PgSetup.ProbeAsync(profile, SetupPassword);
+            var probe = await ServerProviders.For(Kind).ProbeAsync(profile, SetupPassword);
             ProbeOk = probe.CanSetUp && probe.Status is not ServerStatus.ClientTooOld;
-            ProbeText = $"PostgreSQL {probe.ServerVersion}{(probe.IsSuperuser ? " · Superuser" : "")}: {probe.Hint}"
+            var version = IsSqlServer ? probe.ServerVersion : $"PostgreSQL {probe.ServerVersion}";
+            ProbeText = $"{version}{(probe.IsSuperuser ? (IsSqlServer ? " · sysadmin" : " · Superuser") : "")}: {probe.Hint}"
                 + (probe.Status == ServerStatus.Ready ? " „Einrichten“ legt nur den Administrator an, falls angegeben." : "");
         }
         catch (Exception ex)
@@ -275,13 +357,15 @@ public sealed partial class ServerSetupDialogViewModel : ServerDialogBase
     {
         Error = null;
         if (!CheckAdmin()) return;
-        var path = await _pickScriptTarget($"itdesk-setup-{Database.Trim()}.sql");
+        var path = await _pickScriptTarget(ServerProviders.For(Kind).ScriptFileName);
         if (path is null) return;
         try
         {
-            await File.WriteAllTextAsync(path, PgSetup.GenerateScript(Database.Trim(), AdminLogin.Trim(), AdminPassword));
+            await File.WriteAllTextAsync(path, ServerProviders.For(Kind).GenerateScript(Database.Trim(), AdminLogin.Trim(), AdminPassword));
             ProbeOk = true;
-            ProbeText = $"SQL-Skript gespeichert: {path}. Es enthält nur den Hash des Administrator-Passworts. Nach dem Einspielen mit „Mit Server verbinden“ als {AdminLogin.Trim()} anmelden.";
+            ProbeText = IsSqlServer
+                ? $"SQL-Skript gespeichert: {path}. Das Administrator-Passwort steht nicht darin – der DBA übergibt es beim Ausführen (sqlcmd -v ITDESK_ADMIN_PASSWORD=…). Danach mit „Mit Server verbinden“ als {AdminLogin.Trim()} anmelden."
+                : $"SQL-Skript gespeichert: {path}. Es enthält nur den Hash des Administrator-Passworts. Nach dem Einspielen mit „Mit Server verbinden“ als {AdminLogin.Trim()} anmelden.";
         }
         catch (Exception ex)
         {
@@ -294,7 +378,7 @@ public sealed partial class ServerSetupDialogViewModel : ServerDialogBase
         var login = AdminLogin.Trim();
         if (!ServerProfile.IsValidLogin(login))
         { Error = "Administrator: nur Kleinbuchstaben, Ziffern, Punkt, Bindestrich und Unterstrich, beginnend mit einem Buchstaben (z. B. admin.anna)."; return false; }
-        if (login == SetupUser.Trim()) { Error = "Der IT-Desk-Administrator muss ein eigenes Konto sein, nicht das Einrichtungskonto."; return false; }
+        if (string.Equals(login, SetupUser.Trim(), StringComparison.OrdinalIgnoreCase)) { Error = "Der IT-Desk-Administrator muss ein eigenes Konto sein, nicht das Einrichtungskonto."; return false; }
         if (AdminPassword.Length < Vault.MinPasswordLength) { Error = $"Das Administrator-Passwort braucht mindestens {Vault.MinPasswordLength} Zeichen."; return false; }
         if (AdminPassword != AdminPasswordRepeat) { Error = "Die Administrator-Passwörter stimmen nicht überein."; return false; }
         return true;
@@ -314,15 +398,16 @@ public sealed partial class ServerSetupDialogViewModel : ServerDialogBase
         {
             if (!withAdmin)
             {
-                var probe = await PgSetup.ProbeAsync(profile, SetupPassword);
+                var probe = await ServerProviders.For(Kind).ProbeAsync(profile, SetupPassword);
                 if (probe.Status is not (ServerStatus.Ready or ServerStatus.NeedsUpgrade))
                 {
                     Error = "Für eine neue Einrichtung bitte einen Administrator mit Passwort angeben.";
                     return false;
                 }
             }
-            await PgSetup.SetupAsync(profile, SetupPassword, withAdmin ? AdminLogin.Trim() : null, withAdmin ? AdminPassword : null, progress);
+            await ServerProviders.For(Kind).SetupAsync(profile, SetupPassword, withAdmin ? AdminLogin.Trim() : null, withAdmin ? AdminPassword : null, progress);
             AdminProfile = withAdmin ? profile.WithUser(AdminLogin.Trim()) : null;
+            AdminPasswordForLogin = withAdmin ? AdminPassword : null;
             UpgradedOnly = !withAdmin;
             SetupPassword = "";
             return true;
@@ -337,7 +422,7 @@ public sealed partial class ServerSetupDialogViewModel : ServerDialogBase
 }
 
 /// <summary>Eigenes Passwort ändern (Server-Datenquelle); bei der Erstanmeldung verpflichtend angeboten.</summary>
-public sealed partial class ChangePasswordDialogViewModel(PgDataSource source, bool forced) : DialogViewModel
+public sealed partial class ChangePasswordDialogViewModel(ServerDataSource source, bool forced) : DialogViewModel
 {
     public override string Title => forced ? "Eigenes Passwort festlegen" : "Passwort ändern";
     public override string ConfirmText => "Passwort ändern";
@@ -440,10 +525,10 @@ public sealed partial class ServerUserRow : ObservableObject
 /// <summary>Extras → Benutzer & Rechte … (nur Administratoren einer Server-Datenquelle).</summary>
 public sealed partial class ServerUsersDialogViewModel : DialogViewModel
 {
-    private readonly PgDataSource _source;
+    private readonly ServerDataSource _source;
     private readonly Func<string?, Task> _copy;
 
-    public ServerUsersDialogViewModel(PgDataSource source, Func<string?, Task> copy)
+    public ServerUsersDialogViewModel(ServerDataSource source, Func<string?, Task> copy)
     {
         _source = source;
         _copy = copy;

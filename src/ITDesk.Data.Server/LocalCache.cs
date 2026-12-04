@@ -4,7 +4,7 @@ using System.Text;
 using ITDesk.Crypto;
 using Microsoft.Data.Sqlite;
 
-namespace ITDesk.Data.PostgreSql;
+namespace ITDesk.Data.Server;
 
 /// <summary>Eine Zeile wie auf dem Server (Inhalte verschlüsselt mit dem Team-Schlüssel).</summary>
 internal sealed record CacheRow(string Table, Guid Id, Guid? Parent, string? Kind, long Version, DateTimeOffset UpdatedAt,
@@ -43,6 +43,7 @@ internal sealed class LocalCache : IDisposable
     public static string PathFor(ServerProfile p)
     {
         var key = $"{p.Host.ToLowerInvariant()}:{p.Port}/{p.Database}/{p.Username}";
+        if (p.Kind != ServerKind.PostgreSql) key = p.Kind + ":" + key; // PostgreSQL ohne Präfix (bestehende Kopien bleiben gültig)
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)))[..20].ToLowerInvariant();
         var dir = Environment.GetEnvironmentVariable("ITDESK_CACHE_DIR")
             ?? System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IT-Desk", "cache");
@@ -81,7 +82,8 @@ internal sealed class LocalCache : IDisposable
 
     // ───────────── Meta ─────────────
 
-    public string? LastXmin
+    /// <summary>Abgleich-Marke des letzten Abrufs (PostgreSQL: Snapshot-xmin, SQL Server: kleinste aktive rowversion).</summary>
+    public string? SyncMarker
     {
         get => GetText("last_xmin");
         set => SetText("last_xmin", value);

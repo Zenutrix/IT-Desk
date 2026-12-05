@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ITDesk.App.ViewModels"
              xmlns:c="using:ITDesk.App.Controls"
+             xmlns:v="using:ITDesk.App.Views"
              x:Class="ITDesk.App.Views.SshTabView"
              x:DataType="vm:SshTabViewModel"
              Background="{Binding Background}">
@@ -24,6 +25,7 @@
         </Border>
         <!-- Weiterleitungen (Status) und Dateien (SFTP) mit denselben Anmeldedaten -->
         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" Margin="0,4,8,-30" ZIndex="1">
+            <v:SnippetsButton />
             <Button Padding="8,3" FontSize="11" CornerRadius="5" Opacity="0.75"
                     ToolTip.Tip="Port-Weiterleitungen dieser Verbindung (Status, weitere hinzufügen)">
                 <StackPanel Orientation="Horizontal" Spacing="5">

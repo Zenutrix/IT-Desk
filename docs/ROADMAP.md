@@ -19,6 +19,15 @@ Technische Hintergründe stehen in [TECHSTACK.md](TECHSTACK.md), die Sitzungstyp
 - **Startassistent:** Datenquelle wählen (Lokal, PostgreSQL, SQL Server). Datenbank in einem Schritt einrichten oder ein Skript für den DBA erzeugen.
 - Mehrere Datenquellen gleichzeitig mit Umschalter. Passwort auf Wunsch gemerkt (Windows: DPAPI).
 
+### Bedienung
+
+- Startfenster mit Ladebalken.
+- RDM-artiges Kontextmenü im Baum: Ordner öffnen, mit anderen Zugangsdaten, Duplizieren, Umbenennen, Verschieben, alle erweitern/reduzieren.
+- Zustandspunkt und Original-Logos für Team-Datenbanken, RDP/SSH-Abzeichen.
+- Drag & Drop und Mehrfachauswahl im Baum.
+- Persönliche Befehlsbausteine für SSH- und Konsolen-Tabs.
+- Geteilte Ansicht mit zwei Tabs nebeneinander, Terminal-Schema „IT-Desk Schwarz“.
+
 ### Sitzungen
 
 - **RDP eingebettet** (IronRDP):

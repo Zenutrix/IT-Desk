@@ -1,0 +1,66 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ITDesk.App.ViewModels"
+             xmlns:c="using:ITDesk.App.Controls"
+             x:Class="ITDesk.App.Views.SnippetsDialogView"
+             x:DataType="vm:SnippetsDialogViewModel"
+             Width="720">
+    <StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="10">
+            <c:IconPath Data="{x:Static c:Icons.Terminal}" Stroke="{DynamicResource AccentTextBrush}" Width="22" Height="22" />
+            <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
+        </StackPanel>
+        <TextBlock Classes="muted" Margin="0,10,0,0" TextWrapping="Wrap"
+                   Text="Bausteine schickst du in SSH- und Konsolen-Tabs über die Schaltfläche „Bausteine“ ins Terminal. Sie gelten nur für dich auf diesem Rechner." />
+        <Border Margin="0,10,0,0" Padding="10,8" CornerRadius="6" Background="#22E6B450">
+            <TextBlock TextWrapping="Wrap" FontSize="12"
+                       Text="Bausteine liegen unverschlüsselt in deinen lokalen Einstellungen. Schreib keine Passwörter oder Schlüssel hinein." />
+        </Border>
+
+        <Grid ColumnDefinitions="220,16,*" Margin="0,14,0,0" Height="300">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="6" Margin="0,8,0,0">
+                    <Button Command="{Binding AddCommand}" CornerRadius="6" Padding="10,5">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <c:IconPath Data="{x:Static c:Icons.Plus}" Width="13" Height="13" />
+                            <TextBlock Text="Neu" />
+                        </StackPanel>
+                    </Button>
+                    <Button Command="{Binding RemoveCommand}" CornerRadius="6" Padding="10,5">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <c:IconPath Data="{x:Static c:Icons.Delete}" Width="13" Height="13" />
+                            <TextBlock Text="Löschen" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+                <ListBox ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}"
+                         CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource DividerBrush}">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate DataType="vm:SnippetRow">
+                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+
+            <Grid Grid.Column="2" RowDefinitions="Auto,Auto,Auto,*,Auto" IsVisible="{Binding HasSelection}">
+                <TextBlock Text="Name" FontWeight="SemiBold" />
+                <TextBox Grid.Row="1" Text="{Binding Selected.Name, FallbackValue=''}" Margin="0,4,0,10" />
+                <TextBlock Grid.Row="2" Text="Befehl (mehrere Zeilen möglich)" FontWeight="SemiBold" />
+                <TextBox Grid.Row="3" Text="{Binding Selected.Text, FallbackValue=''}" AcceptsReturn="True" TextWrapping="NoWrap"
+                         FontFamily="{x:Static c:TerminalFonts.Default}" FontSize="12" Margin="0,4,0,8"
+                         VerticalContentAlignment="Top" PlaceholderText="z. B. sudo journalctl -u nginx -n 50" />
+                <CheckBox Grid.Row="4" IsChecked="{Binding Selected.AppendEnter, FallbackValue=False}"
+                          Content="Enter anhängen (Befehl sofort ausführen)" />
+            </Grid>
+            <TextBlock Grid.Column="2" Classes="muted" IsVisible="{Binding !HasSelection}" TextWrapping="Wrap" VerticalAlignment="Center"
+                       Text="Noch keine Bausteine. Leg mit „Neu“ den ersten an." />
+        </Grid>
+
+        <TextBlock Text="{Binding Error}" Foreground="{DynamicResource DangerBrush}" Margin="0,8,0,0" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,18,0,0">
+            <Button Content="Abbrechen" Command="{Binding CancelCommand}" CornerRadius="6" Padding="14,7" />
+            <Button Classes="primary" Content="{Binding ConfirmText}" Command="{Binding ConfirmCommand}" />
+        </StackPanel>
+    </StackPanel>
+</UserControl>

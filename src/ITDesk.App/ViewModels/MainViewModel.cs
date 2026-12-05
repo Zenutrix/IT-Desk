@@ -51,6 +51,55 @@ public partial class MainViewModel : ViewModelBase
     [ObservableProperty]
     public partial TabViewModel? SelectedTab { get; set; }
 
+    // ---- Geteilte Ansicht: links der gewählte Tab, rechts ein angehefteter ----
+
+    /// <summary>Inhalt der linken (bzw. einzigen) Seite.</summary>
+    [ObservableProperty]
+    public partial TabViewModel? LeftTab { get; set; }
+
+    /// <summary>Rechts angehefteter Tab; null = ungeteilt.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsSplit))]
+    public partial TabViewModel? SplitTab { get; set; }
+
+    public bool IsSplit => SplitTab is not null;
+
+    partial void OnSelectedTabChanged(TabViewModel? value) => UpdateSplit();
+
+    partial void OnSplitTabChanged(TabViewModel? oldValue, TabViewModel? newValue)
+    {
+        if (oldValue is not null) oldValue.IsSplitRight = false;
+        if (newValue is not null) newValue.IsSplitRight = true;
+    }
+
+    private void UpdateSplit()
+    {
+        var (left, right) = SplitPanes.Resolve(Tabs, SelectedTab, LeftTab, SplitTab);
+        SplitTab = right;
+        LeftTab = left;
+    }
+
+    /// <summary>Tab rechts daneben anzeigen (Tab-Kontextmenü).</summary>
+    public void SplitRight(TabViewModel tab)
+    {
+        var (left, right) = SplitPanes.SplitRight(Tabs, LeftTab, tab);
+        if (right is null)
+        {
+            StatusText = "Zum Teilen brauchst du mindestens zwei offene Tabs.";
+            return;
+        }
+        SplitTab = right;
+        LeftTab = left;
+        if (SelectedTab != left) SelectedTab = left;
+    }
+
+    /// <summary>Teilung aufheben: der rechte Tab bleibt offen, angezeigt wird wieder nur der gewählte.</summary>
+    public void Unsplit()
+    {
+        SplitTab = null;
+        UpdateSplit();
+    }
+
     private IEnumerable<SshTabViewModel> SessionTabs => Tabs.OfType<SshTabViewModel>();
 
     [RelayCommand]
@@ -187,7 +236,11 @@ public partial class MainViewModel : ViewModelBase
     }
 
     /// <summary>Beim Beenden: geprüftes Update installieren (falls gewünscht).</summary>
-    public void OnExit() => _updates.ApplyOnExit();
+    public void OnExit()
+    {
+        _probeTimer?.Stop();
+        _updates.ApplyOnExit();
+    }
 
     /// <summary>Datei oder Team-Datenbank verlangt eine neuere Programmversion: Update direkt anbieten.</summary>
     private async Task OfferUpdateAsync(ClientTooOldException tooOld)
@@ -310,6 +363,7 @@ public partial class MainViewModel : ViewModelBase
         RevealedPassword = null;
         CredentialsStep = 0;
         NotifyTeamCommands();
+        NotifyTreeActionProperties();
     }
 
     [ObservableProperty]
@@ -345,24 +399,52 @@ public partial class MainViewModel : ViewModelBase
     /// Beim Start: Datei aus der Befehlszeile (z. B. Doppelklick auf .itdesk), sonst die zuletzt verwendete Datenquelle.
     /// Beim allerersten Start fragt ein Assistent, womit gearbeitet wird.
     /// </summary>
-    public async Task InitializeAsync(string[] args)
+    /// <param name="splash">Startfenster, das die Schritte anzeigt; null ohne Startfenster.</param>
+    public async Task InitializeAsync(string[] args, SplashViewModel? splash = null)
     {
-        StartBackgroundUpdateCheck();
-        var file = args.FirstOrDefault(a => a.EndsWith(ItDeskFile.Extension, StringComparison.OrdinalIgnoreCase) && File.Exists(a));
-        if (file is not null)
+        _startup = splash;
+        try
         {
-            await OpenPathAsync(Path.GetFullPath(file), TakeDevPassword());
-            return;
-        }
+            splash?.Report(StartupStep.Settings);
+            StartBackgroundUpdateCheck();
+            StartSourceProbing();
+            var file = args.FirstOrDefault(a => a.EndsWith(ItDeskFile.Extension, StringComparison.OrdinalIgnoreCase) && File.Exists(a));
+            if (file is not null)
+            {
+                ReportConnecting(file);
+                await OpenPathAsync(Path.GetFullPath(file), TakeDevPassword());
+                return;
+            }
 
-        if (_settings.IsFirstRun)
+            if (_settings.IsFirstRun)
+            {
+                await RunWelcomeAsync();
+                return;
+            }
+
+            if ((_settings.RecentFiles.FirstOrDefault(IsAvailable) ?? _settings.DataSources.FirstOrDefault(IsAvailable)) is { } last)
+            {
+                ReportConnecting(last);
+                await OpenPathAsync(last, TakeDevPassword());
+            }
+        }
+        finally
         {
-            await RunWelcomeAsync();
-            return;
+            _startup = null;
+            splash?.Report(StartupStep.Done);
         }
+    }
 
-        if ((_settings.RecentFiles.FirstOrDefault(IsAvailable) ?? _settings.DataSources.FirstOrDefault(IsAvailable)) is { } last)
-            await OpenPathAsync(last, TakeDevPassword());
+    private SplashViewModel? _startup;
+
+    /// <summary>Wird ausgelöst, bevor ein Dialog erscheint – das Startfenster muss dann dem Hauptfenster weichen.</summary>
+    public event Action? InteractionRequired;
+
+    private void ReportConnecting(string location)
+    {
+        if (_startup is null) return;
+        _startup.SourceName = new RecentFileViewModel(location).Name;
+        _startup.Report(StartupStep.Connecting);
     }
 
     /// <summary>Einrichtungsassistent: lokale Datei, PostgreSQL oder SQL Server.</summary>
@@ -564,6 +646,7 @@ public partial class MainViewModel : ViewModelBase
 
     private async Task AttachAsync(IDataSource source)
     {
+        _startup?.Report(StartupStep.Loading);
         await CloseSourceAsync();
         _source = source;
         _folders.Clear();
@@ -685,6 +768,23 @@ public partial class MainViewModel : ViewModelBase
         await ShowDialogAsync(new HighlightDialogViewModel(this));
     }
 
+    /// <summary>Persönliche Befehlsbausteine (Schaltfläche „Bausteine“ in SSH- und Konsolen-Tabs).</summary>
+    public System.Collections.ObjectModel.ObservableCollection<CommandSnippet> CommandSnippets => _commandSnippets ??= [.. _settings.CommandSnippets];
+    private System.Collections.ObjectModel.ObservableCollection<CommandSnippet>? _commandSnippets;
+
+    [RelayCommand]
+    private async Task ManageSnippets()
+    {
+        var dlg = new SnippetsDialogViewModel(CommandSnippets.Select(s => s.Clone()));
+        if (!await ShowDialogAsync(dlg)) return;
+        var snippets = dlg.ToSnippets();
+        _settings.CommandSnippets = snippets;
+        _settings.Save();
+        CommandSnippets.Clear();
+        foreach (var s in snippets) CommandSnippets.Add(s);
+        StatusText = "Befehlsbausteine gespeichert.";
+    }
+
     [RelayCommand]
     private async Task TerminalSettings()
     {
@@ -752,8 +852,72 @@ public partial class MainViewModel : ViewModelBase
         var current = _source?.Location;
         foreach (var p in _settings.DataSources.Where(IsAvailable))
             DataSources.Add(new RecentFileViewModel(p, string.Equals(p, current, StringComparison.OrdinalIgnoreCase)));
+        UpdateCurrentSourceDot();
         OnPropertyChanged(nameof(HasDataSources));
         OnPropertyChanged(nameof(HasRememberedPassword));
+        _ = ProbeSourcesAsync();
+    }
+
+    // ---- Zustandspunkt der Datenbank-Datenquellen ----
+
+    private static readonly TimeSpan ProbeInterval = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(3);
+    private Avalonia.Threading.DispatcherTimer? _probeTimer;
+    private bool _probing;
+
+    /// <summary>Logo der aktiven Datenquelle (PostgreSQL, SQL Server); null bei lokalen Dateien.</summary>
+    public Avalonia.Media.IImage? SourceLogo => Controls.VendorLogo.ForLocation(_source?.Location);
+    public bool HasSourceLogo => SourceLogo is not null;
+    public bool HasNoSourceLogo => !HasSourceLogo;
+
+    partial void OnDataSourceLocationChanged(string value)
+    {
+        OnPropertyChanged(nameof(SourceLogo));
+        OnPropertyChanged(nameof(HasSourceLogo));
+        OnPropertyChanged(nameof(HasNoSourceLogo));
+    }
+
+    partial void OnSourceStateChanged(DataSourceState value) => UpdateCurrentSourceDot();
+
+    /// <summary>Die aktive Quelle zeigt ihren echten Verbindungszustand statt einer Port-Prüfung.</summary>
+    private void UpdateCurrentSourceDot()
+    {
+        foreach (var row in DataSources.Where(r => r.IsCurrent))
+            row.Reachability = SourceState switch
+            {
+                DataSourceState.Online => ServerReachabilityState.Reachable,
+                DataSourceState.Offline => ServerReachabilityState.Unreachable,
+                _ => ServerReachabilityState.Unknown,
+            };
+    }
+
+    private void StartSourceProbing()
+    {
+        if (_probeTimer is not null) return;
+        _probeTimer = new Avalonia.Threading.DispatcherTimer { Interval = ProbeInterval };
+        _probeTimer.Tick += (_, _) => _ = ProbeSourcesAsync();
+        _probeTimer.Start();
+    }
+
+    /// <summary>Prüft alle nicht aktiven Datenbanken (nur TCP, ohne Anmeldung). Läuft auf dem UI-Thread an, Prüfungen parallel.</summary>
+    public async Task ProbeSourcesAsync()
+    {
+        if (_probing) return;
+        var rows = DataSources.Where(r => r.Server is not null && !r.IsCurrent).ToList();
+        if (rows.Count == 0) return;
+        _probing = true;
+        try
+        {
+            var results = await Task.WhenAll(rows.Select(r =>
+                ITDesk.Data.Server.ServerReachability.ProbeAsync(r.Server!.Host, r.Server.Port, ProbeTimeout)));
+            for (var i = 0; i < rows.Count; i++)
+            {
+                // Liste kann inzwischen neu aufgebaut sein: Ergebnis der aktuellen Zeile mit derselben Adresse zuordnen.
+                var row = DataSources.FirstOrDefault(r => !r.IsCurrent && string.Equals(r.Path, rows[i].Path, StringComparison.OrdinalIgnoreCase));
+                if (row is not null) row.Reachability = results[i] ? ServerReachabilityState.Reachable : ServerReachabilityState.Unreachable;
+            }
+        }
+        finally { _probing = false; }
     }
 
 
@@ -956,6 +1120,8 @@ public partial class MainViewModel : ViewModelBase
 
     private void RebuildTree()
     {
+        // Die Knoten werden neu erzeugt: alte Mehrfachmarkierung verwerfen, der Baum meldet die neue.
+        _treeSelection = [];
         var selectedId = SelectedNode?.Id;
         var filter = FilterText.Trim();
         var filtering = filter.Length > 0;
@@ -1151,6 +1317,11 @@ public partial class MainViewModel : ViewModelBase
     private async Task Delete()
     {
         if (_source is null || SelectedNode is null) return;
+        if (IsMultiSelection)
+        {
+            await DeleteSelectionAsync();
+            return;
+        }
         var node = SelectedNode;
         var message = node is FolderNodeViewModel f && (f.TotalEntries + f.TotalFolders) > 0
             ? $"Den Ordner „{f.Name}“ mit {f.Summary} wirklich löschen?"
@@ -1159,26 +1330,7 @@ public partial class MainViewModel : ViewModelBase
 
         try
         {
-            if (node is FolderNodeViewModel folder)
-            {
-                await _source.DeleteFolderAsync(folder.Id);
-                // Unterbaum lokal entfernen
-                var ids = new HashSet<Guid> { folder.Id };
-                bool added;
-                do
-                {
-                    added = false;
-                    foreach (var sub in _folders.Values.Where(x => x.ParentId is { } p && ids.Contains(p) && !ids.Contains(x.Id)).ToList())
-                        added |= ids.Add(sub.Id);
-                } while (added);
-                foreach (var id in ids) _folders.Remove(id);
-                foreach (var e in _entries.Values.Where(e => e.FolderId is { } fid && ids.Contains(fid)).ToList()) _entries.Remove(e.Id);
-            }
-            else
-            {
-                await _source.DeleteEntryAsync(node.Id);
-                _entries.Remove(node.Id);
-            }
+            await DeleteNodeCoreAsync(node.Id);
             SelectedNode = null;
             RebuildTree();
             StatusText = $"„{node.Name}“ gelöscht.";
@@ -1186,6 +1338,61 @@ public partial class MainViewModel : ViewModelBase
         catch (Exception ex)
         {
             StatusText = $"Löschen fehlgeschlagen: {ex.Message}";
+        }
+    }
+
+    /// <summary>Mehrere markierte Knoten mit einer einzigen Rückfrage löschen.</summary>
+    private async Task DeleteSelectionAsync()
+    {
+        if (_source is null) return;
+        var ids = TopLevelSelectionIds();
+        if (ids.Count == 0) return;
+        var folderCount = ids.Count(_folders.ContainsKey);
+        var message = $"{ids.Count} Elemente wirklich löschen?"
+            + (folderCount > 0 ? $" Darunter {(folderCount == 1 ? "1 Ordner" : $"{folderCount} Ordner")} mit allem, was darin liegt." : "");
+        if (!await ShowDialogAsync(new ConfirmDialogViewModel("Löschen", message, $"{ids.Count} löschen", danger: true))) return;
+
+        var deleted = 0;
+        try
+        {
+            foreach (var id in ids)
+            {
+                await DeleteNodeCoreAsync(id);
+                deleted++;
+            }
+            StatusText = $"{deleted} Elemente gelöscht.";
+        }
+        catch (Exception ex)
+        {
+            StatusText = $"Löschen fehlgeschlagen nach {deleted} von {ids.Count}: {ex.Message}";
+        }
+        SelectedNode = null;
+        RebuildTree();
+    }
+
+    /// <summary>Löscht einen Eintrag bzw. Ordner in der Datenquelle und entfernt ihn (samt Unterbaum) aus dem lokalen Stand.</summary>
+    private async Task DeleteNodeCoreAsync(Guid id)
+    {
+        if (_source is null) return;
+        if (_folders.ContainsKey(id))
+        {
+            await _source.DeleteFolderAsync(id);
+            // Unterbaum lokal entfernen
+            var ids = new HashSet<Guid> { id };
+            bool added;
+            do
+            {
+                added = false;
+                foreach (var sub in _folders.Values.Where(x => x.ParentId is { } p && ids.Contains(p) && !ids.Contains(x.Id)).ToList())
+                    added |= ids.Add(sub.Id);
+            } while (added);
+            foreach (var fid in ids) _folders.Remove(fid);
+            foreach (var e in _entries.Values.Where(e => e.FolderId is { } f && ids.Contains(f)).ToList()) _entries.Remove(e.Id);
+        }
+        else if (_entries.ContainsKey(id))
+        {
+            await _source.DeleteEntryAsync(id);
+            _entries.Remove(id);
         }
     }
 
@@ -1249,11 +1456,13 @@ public partial class MainViewModel : ViewModelBase
         else StatusText = "Die Sitzung existiert nicht mehr.";
     }
 
-    private async Task LaunchAsync(Entry entry, bool external = false)
+    /// <param name="passwordOverride">Mit <paramref name="hasOverride"/>: dieses Passwort statt des gespeicherten (einmalig, „mit anderen Zugangsdaten“).</param>
+    private async Task LaunchAsync(Entry entry, bool external = false, string? passwordOverride = null, bool hasOverride = false)
     {
         try
         {
-            var password = entry.HasPassword && _source is not null ? await _source.GetPasswordAsync(entry.Id) : null;
+            var password = hasOverride ? passwordOverride
+                : entry.HasPassword && _source is not null ? await _source.GetPasswordAsync(entry.Id) : null;
             if (await LaunchExtendedAsync(entry, password, external)) return;
             if (entry.Type == ConnectionType.Ssh && !external)
             {
@@ -1362,6 +1571,7 @@ public partial class MainViewModel : ViewModelBase
         tab.Dispose();
         Tabs.RemoveAt(index);
         if (SelectedTab is null || SelectedTab == tab) SelectedTab = Tabs[Math.Min(index, Tabs.Count - 1)];
+        UpdateSplit();
     }
 
     [RelayCommand]
@@ -1386,6 +1596,7 @@ public partial class MainViewModel : ViewModelBase
             Tabs.Remove(tab);
         }
         SelectedTab = Overview;
+        UpdateSplit();
     }
 
     private async Task<bool> ConfirmCloseSessionsAsync(string action)
@@ -1541,6 +1752,7 @@ public partial class MainViewModel : ViewModelBase
     public async Task<bool> ShowDialogAsync(DialogViewModel dialog)
     {
         await _dialogGate.WaitAsync();
+        InteractionRequired?.Invoke();
         Dialog = dialog;
         try { return await dialog.Result; }
         finally

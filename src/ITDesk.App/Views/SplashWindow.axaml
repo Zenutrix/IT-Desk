@@ -1,0 +1,28 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:ITDesk.App.ViewModels"
+        x:Class="ITDesk.App.Views.SplashWindow"
+        x:DataType="vm:SplashViewModel"
+        Title="IT-Desk"
+        Width="480" Height="300" CanResize="False"
+        WindowStartupLocation="CenterScreen" WindowDecorations="None"
+        Background="Transparent" TransparencyLevelHint="Transparent"
+        ShowInTaskbar="True" Icon="/Assets/itdesk.ico">
+    <!-- Startfenster: Logo und Ladebalken, bis das Hauptfenster bereit ist -->
+    <Border Background="{DynamicResource AppBackgroundBrush}" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1"
+            CornerRadius="12" ClipToBounds="True">
+        <Grid RowDefinitions="*,Auto,Auto" Margin="36,28,36,22">
+            <Panel VerticalAlignment="Center" HorizontalAlignment="Center">
+                <Image x:Name="LogoLight" Source="/Assets/branding/IT-Desk-gestapelt-original-600.png" Width="220" />
+                <Image x:Name="LogoDark" Source="/Assets/branding/IT-Desk-gestapelt-hell-600.png" Width="220" IsVisible="False" />
+            </Panel>
+            <StackPanel Grid.Row="1" Spacing="8" Margin="0,18,0,0">
+                <TextBlock Text="{Binding StepText}" FontSize="12" Foreground="{DynamicResource MutedTextBrush}" />
+                <ProgressBar Minimum="0" Maximum="1" Value="{Binding Progress}" IsIndeterminate="{Binding IsIndeterminate}"
+                             Height="4" MinHeight="4" CornerRadius="2" Foreground="{DynamicResource AccentBrush}" />
+            </StackPanel>
+            <TextBlock Grid.Row="2" Text="{Binding Version}" FontSize="11" Foreground="{DynamicResource MutedTextBrush}"
+                       HorizontalAlignment="Right" Margin="0,10,0,0" Opacity="0.8" />
+        </Grid>
+    </Border>
+</Window>

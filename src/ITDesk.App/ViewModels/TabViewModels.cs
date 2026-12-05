@@ -31,6 +31,29 @@ public abstract partial class TabViewModel(MainViewModel main) : ViewModelBase, 
     [RelayCommand]
     private void Close() => Main.CloseTab(this);
 
+    /// <summary>Wird rechts in der geteilten Ansicht gezeigt (Markierung in der Tab-Leiste).</summary>
+    [ObservableProperty]
+    public partial bool IsSplitRight { get; set; }
+
+    [RelayCommand]
+    private void ShowRight() => Main.SplitRight(this);
+
+    [RelayCommand]
+    private void Unsplit() => Main.Unsplit();
+
+    // ---- Befehlsbausteine (nur Terminal-Tabs zeigen die Schaltfläche) ----
+
+    public System.Collections.ObjectModel.ObservableCollection<ITDesk.Core.CommandSnippet> Snippets => Main.CommandSnippets;
+    public CommunityToolkit.Mvvm.Input.IAsyncRelayCommand ManageSnippetsCommand => Main.ManageSnippetsCommand;
+
+    [RelayCommand]
+    private void SendSnippet(ITDesk.Core.CommandSnippet? snippet)
+    {
+        if (snippet is null || this is not ITDesk.Terminal.ITerminalConnection terminal) return;
+        var text = snippet.ToTerminalInput();
+        if (text.Length > 0) terminal.SendInput(text);
+    }
+
     public virtual void Dispose() => GC.SuppressFinalize(this);
 }
 

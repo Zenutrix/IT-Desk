@@ -96,8 +96,8 @@ public sealed partial class NewItemDialogViewModel : DialogViewModel
 
     private static Geometry CategoryIcon(string category) => category switch
     {
-        "Fernsteuerung" => Icons.Rdp,
-        "Terminal" => Icons.Ssh,
+        "Fernsteuerung" => Icons.Desktop,
+        "Terminal" => Icons.Terminal,
         "Web" => Icons.Web,
         "Fernwartung" => Icons.RemoteSupport,
         "Dateien" => Icons.Ftp,

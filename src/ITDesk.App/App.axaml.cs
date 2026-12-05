@@ -24,10 +24,34 @@ public partial class App : Application
             var vm = new MainViewModel();
             var window = new MainWindow { DataContext = vm };
             vm.Host = window;
-            desktop.MainWindow = window;
             desktop.Exit += (_, _) => vm.OnExit();
             var args = desktop.Args ?? [];
-            window.Opened += async (_, _) => await vm.InitializeAsync(args);
+
+            // Erst das Startfenster; das Hauptfenster erscheint, wenn alles geladen ist oder ein Dialog nötig wird.
+            var splashVm = new SplashViewModel();
+            var splash = new SplashWindow { DataContext = splashVm };
+            desktop.MainWindow = splash;
+            var shown = false;
+            void ShowMain()
+            {
+                if (shown) return;
+                shown = true;
+                window.Show();
+                desktop.MainWindow = window; // vor dem Schließen umstellen, sonst beendet sich die App mit dem letzten Fenster
+                splash.Close();
+            }
+            vm.InteractionRequired += ShowMain;
+            splash.Opened += async (_, _) =>
+            {
+                var minimum = Task.Delay(TimeSpan.FromMilliseconds(600)); // nicht nur kurz aufblitzen
+                try { await vm.InitializeAsync(args, splashVm); }
+                finally
+                {
+                    vm.InteractionRequired -= ShowMain;
+                    if (!shown) await minimum;
+                    ShowMain();
+                }
+            };
             // Update hat sich bewährt, wenn das Fenster eine Weile stabil läuft (sonst Rückfall nach mehreren Abstürzen).
             window.Opened += (_, _) => _ = Task.Delay(TimeSpan.FromSeconds(30)).ContinueWith(_ => ITDesk.App.Services.VelopackUpdates.MarkHealthy(), TaskScheduler.Default);
         }

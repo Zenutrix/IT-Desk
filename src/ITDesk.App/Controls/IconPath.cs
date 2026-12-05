@@ -43,9 +43,35 @@ public sealed class IconPath : Control
         var pen = new Pen(brush, StrokeThickness / scale, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
         var dx = (Bounds.Width - 24 * scale) / 2;
         var dy = (Bounds.Height - 24 * scale) / 2;
+        if (Icons.BadgeLabel(Data) is { } label)
+        {
+            RenderBadge(context, label, brush, scale, dx, dy);
+            return;
+        }
         using (context.PushTransform(Matrix.CreateScale(scale, scale) * Matrix.CreateTranslation(dx, dy)))
         {
             context.DrawGeometry(Fill, pen, Data);
         }
+    }
+
+    /// <summary>
+    /// Text-Abzeichen (z. B. „RDP“, „SSH“): gefülltes, abgerundetes Feld in der Typfarbe mit fetter heller Schrift.
+    /// Die Schrift wird so verkleinert, dass sie in jeder Symbolgröße ins Feld passt.
+    /// </summary>
+    private static void RenderBadge(DrawingContext context, string label, IBrush brush, double scale, double dx, double dy)
+    {
+        var rect = new Rect(dx + 1 * scale, dy + 4.5 * scale, 22 * scale, 15 * scale);
+        context.DrawRectangle(brush, null, rect, 3 * scale, 3 * scale);
+        var typeface = new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.Bold);
+        var size = rect.Height * 0.66;
+        FormattedText text;
+        do
+        {
+            text = new FormattedText(label, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, size, Brushes.White);
+            size *= 0.92;
+        } while (text.Width > rect.Width - 2.5 * scale && size > 3);
+        // Vertikal an der Großbuchstabenhöhe ausrichten, nicht an der Zeilenhöhe.
+        var top = rect.Y + (rect.Height - text.Height) / 2 + text.Height * 0.04;
+        context.DrawText(text, new Point(rect.X + (rect.Width - text.Width) / 2, top));
     }
 }

@@ -40,6 +40,19 @@ dotnet run --project tools/DemoData
 
 **Neu in diesem Stand**
 
+- **Startfenster** mit Logo und Ladebalken: zeigt die echten Schritte (Einstellungen, Verbinden, Einträge laden), bis das Hauptfenster bereit ist.
+- **Rechtsklick-Menü im Baum** neu aufgebaut, mit Symbolen und Tastenkürzeln:
+  - Neu: „Ordner öffnen (N Sitzungen)“ (ab 10 mit Rückfrage), „Mit anderen Zugangsdaten …“, Duplizieren, Umbenennen, „Verschieben nach …“, Alle erweitern/reduzieren (Strg+Plus/Minus).
+  - Im Baum: Strg+B kopiert den Benutzernamen, Strg+Umschalt+B das Passwort.
+  - Was zur Auswahl nicht passt, wird ausgeblendet.
+- **Datenquellen:** Team-Datenbanken zeigen das Original-Logo von PostgreSQL bzw. SQL Server und einen Zustandspunkt (grün erreichbar, orange nicht erreichbar, grau wird geprüft). Nicht aktive Datenbanken werden alle 30 s ohne Anmeldung geprüft (nur TCP).
+- **RDP und SSH** erscheinen als Abzeichen mit „RDP“ bzw. „SSH“ in der Typfarbe.
+- Trennlinie zwischen Tab-Leiste und Sitzung.
+- **Baum:** Einträge und Ordner per Drag & Drop verschieben; Mehrfachauswahl mit Strg- und Umschalt-Klick, dann gemeinsam öffnen, verschieben oder löschen.
+- **Befehlsbausteine:** gespeicherte Befehle per Klick in SSH- und Konsolen-Tabs schicken (Schaltfläche „Bausteine“, verwalten unter Extras → Befehlsbausteine). Nur persönlich und unverschlüsselt in den lokalen Einstellungen, also ohne Passwörter.
+- **Geteilte Ansicht:** Rechtsklick auf einen Tab → „Rechts daneben anzeigen“; zwei Sitzungen nebeneinander mit verschiebbarer Trennlinie.
+- Terminal-Farbschema **„IT-Desk Schwarz“**.
+
 - **RDP eingebettet in Tabs** (IronRDP):
   - Doppelklick bzw. „Verbinden“ öffnet die Sitzung im Tab; der Desktop passt sich der Tabgröße an (Display Control).
   - Anmeldung per NLA (CredSSP/NTLM) oder TLS; fehlende oder falsche Zugangsdaten werden abgefragt, auf Wunsch gespeichert.

@@ -41,6 +41,8 @@
         <DataTemplate DataType="vm:HostKeyDialogViewModel"><v:HostKeyDialogView /></DataTemplate>
         <DataTemplate DataType="vm:CredentialsDialogViewModel"><v:CredentialsDialogView /></DataTemplate>
         <DataTemplate DataType="vm:PromptDialogViewModel"><v:PromptDialogView /></DataTemplate>
+        <DataTemplate DataType="vm:FolderPickerDialogViewModel"><v:FolderPickerDialogView /></DataTemplate>
+        <DataTemplate DataType="vm:SnippetsDialogViewModel"><v:SnippetsDialogView /></DataTemplate>
         <DataTemplate DataType="vm:OverviewTabViewModel"><v:OverviewView DataContext="{Binding MainViewModel}" /></DataTemplate>
         <DataTemplate DataType="vm:SshTabViewModel"><v:SshTabView /></DataTemplate>
         <DataTemplate DataType="vm:SftpTabViewModel"><v:SftpTabView /></DataTemplate>
@@ -120,6 +122,7 @@
                         <MenuItem Header="E_xtras">
                             <MenuItem Header="Terminal-Einstellungen …" Command="{Binding TerminalSettingsCommand}" />
                             <MenuItem Header="Syntax-Hervorhebung …" Command="{Binding ManageHighlightingCommand}" />
+                            <MenuItem Header="Befehlsbausteine …" Command="{Binding ManageSnippetsCommand}" />
                             <MenuItem Header="SSH-Schlüssel …" Command="{Binding ManageSshKeysCommand}" />
                             <Separator IsVisible="{Binding IsServerSource}" />
                             <MenuItem Header="Benutzer &amp; Rechte …" Command="{Binding ManageServerUsersCommand}" IsVisible="{Binding IsServerAdmin}" />
@@ -355,7 +358,13 @@
                                             Command="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).SwitchSourceCommand}"
                                             CommandParameter="{Binding Path}">
                                         <Grid ColumnDefinitions="Auto,*">
-                                            <c:IconPath Data="{Binding Icon}" Stroke="{DynamicResource AccentTextBrush}" Width="20" Height="20" Margin="0,0,12,0" />
+                                            <Panel Width="22" Height="22" Margin="0,0,12,0" VerticalAlignment="Center">
+                                                <c:IconPath Data="{Binding Icon}" Stroke="{DynamicResource AccentTextBrush}" Width="20" Height="20" IsVisible="{Binding HasNoLogo}" />
+                                                <Image Source="{Binding Logo}" Width="22" Height="22" IsVisible="{Binding HasLogo}" />
+                                                <Ellipse Width="10" Height="10" Fill="{Binding DotBrush}" Stroke="{DynamicResource CardBrush}" StrokeThickness="2"
+                                                         HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-4,-4"
+                                                         IsVisible="{Binding ShowDot}" ToolTip.Tip="{Binding DotToolTip}" />
+                                            </Panel>
                                             <StackPanel Grid.Column="1">
                                                 <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
                                                 <TextBlock Classes="muted" Text="{Binding Directory}" FontSize="12" TextTrimming="CharacterEllipsis" />
@@ -387,7 +396,10 @@
                                     <Grid ColumnDefinitions="Auto,*,Auto">
                                         <Panel Width="30" Height="30" Margin="0,0,10,0" VerticalAlignment="Center" ToolTip.Tip="{Binding SourceStateToolTip}">
                                             <Border Background="{DynamicResource CardHoverBrush}" CornerRadius="8">
-                                                <c:IconPath Data="{Binding SourceStateIcon}" Stroke="{DynamicResource AccentTextBrush}" Width="17" Height="17" />
+                                                <Panel>
+                                                    <c:IconPath Data="{Binding SourceStateIcon}" Stroke="{DynamicResource AccentTextBrush}" Width="17" Height="17" IsVisible="{Binding HasNoSourceLogo}" />
+                                                    <Image Source="{Binding SourceLogo}" Width="20" Height="20" IsVisible="{Binding HasSourceLogo}" />
+                                                </Panel>
                                             </Border>
                                             <Ellipse Width="10" Height="10" Fill="{Binding SourceStateBrush}" Stroke="{DynamicResource PanelBrush}" StrokeThickness="2"
                                                      HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-3,-3" />
@@ -400,7 +412,7 @@
                                                     Stroke="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
                                     </Grid>
                                     <Button.Flyout>
-                                        <Flyout Placement="BottomEdgeAlignedLeft">
+                                        <Flyout Placement="BottomEdgeAlignedLeft" Opened="OnSourceFlyoutOpened">
                                             <StackPanel Width="320" Spacing="2">
                                                 <TextBlock Classes="muted" Text="DATENQUELLEN" FontSize="11" LetterSpacing="1" Margin="8,2,8,4" />
                                                 <ItemsControl ItemsSource="{Binding DataSources}">
@@ -412,7 +424,13 @@
                                                                         Command="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).SwitchSourceCommand}"
                                                                         CommandParameter="{Binding Path}">
                                                                     <Grid ColumnDefinitions="Auto,*,Auto">
-                                                                        <c:IconPath Data="{Binding Icon}" Stroke="{DynamicResource AccentTextBrush}" Width="18" Height="18" Margin="0,0,10,0" />
+                                                                        <Panel Width="20" Height="20" Margin="0,0,10,0" VerticalAlignment="Center">
+                                                                            <c:IconPath Data="{Binding Icon}" Stroke="{DynamicResource AccentTextBrush}" Width="18" Height="18" IsVisible="{Binding HasNoLogo}" />
+                                                                            <Image Source="{Binding Logo}" Width="20" Height="20" IsVisible="{Binding HasLogo}" />
+                                                                            <Ellipse Width="9" Height="9" Fill="{Binding DotBrush}" Stroke="{DynamicResource CardBrush}" StrokeThickness="2"
+                                                                                     HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-3,-3"
+                                                                                     IsVisible="{Binding ShowDot}" ToolTip.Tip="{Binding DotToolTip}" />
+                                                                        </Panel>
                                                                         <StackPanel Grid.Column="1">
                                                                             <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                                                                             <TextBlock Classes="muted" Text="{Binding Directory}" FontSize="11" TextTrimming="CharacterEllipsis" />
@@ -489,7 +507,8 @@
                         </TextBox>
 
                         <Panel>
-                            <TreeView x:Name="NavTree" ItemsSource="{Binding Nodes}" SelectedItem="{Binding SelectedNode}"
+                            <TreeView x:Name="NavTree" ItemsSource="{Binding Nodes}" SelectedItem="{Binding SelectedNode}" SelectionMode="Multiple"
+                                      SelectionChanged="OnTreeSelectionChanged" DragDrop.AllowDrop="True"
                                       Margin="4,6,4,4" DoubleTapped="OnTreeDoubleTapped" KeyDown="OnTreeKeyDown">
                                 <!-- Kompakte Zeilen: viele Einträge auf einen Blick -->
                                 <TreeView.Resources>
@@ -498,6 +517,11 @@
                                     <Thickness x:Key="TreeViewItemExpandCollapseChevronMargin">0</Thickness>
                                 </TreeView.Resources>
                                 <TreeView.Styles>
+                                    <!-- Ziel beim Ziehen im Baum -->
+                                    <Style Selector="Border.dropTarget">
+                                        <Setter Property="Background" Value="#33247BCC" />
+                                        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                    </Style>
                                     <Style Selector="TreeViewItem" x:DataType="vm:NodeViewModel">
                                         <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
                                         <Setter Property="MinHeight" Value="24" />
@@ -506,6 +530,8 @@
                                 </TreeView.Styles>
                                 <TreeView.ItemTemplate>
                                     <TreeDataTemplate DataType="vm:NodeViewModel" ItemsSource="{Binding Children}">
+                                        <Border Classes.dropTarget="{Binding IsDropTarget}" BorderThickness="1" BorderBrush="Transparent" CornerRadius="3"
+                                                Padding="2,0" Margin="-3,0,0,0">
                                         <StackPanel Orientation="Horizontal" Spacing="6">
                                             <Panel Width="16" Height="16" VerticalAlignment="Center">
                                                 <!-- Sitzung: Symbol auf getönter Kachel -->
@@ -523,33 +549,133 @@
                                             <TextBlock IsVisible="{Binding HasCount}" Text="{Binding CountText}" FontSize="11"
                                                        Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
                                         </StackPanel>
+                                        </Border>
                                     </TreeDataTemplate>
                                 </TreeView.ItemTemplate>
                                 <TreeView.ContextMenu>
-                                    <ContextMenu>
-                                        <MenuItem Header="Sitzung öffnen" Command="{Binding ConnectCommand}" />
-                                        <MenuItem Header="Extern öffnen (Terminal / mstsc / Browser)" Command="{Binding ConnectExternalCommand}" />
-                                        <MenuItem Header="Dateien (SFTP) öffnen" Command="{Binding OpenSftpCommand}" />
-                                        <MenuItem Header="Seriell über LAN (SOL) öffnen" Command="{Binding OpenIpmiSolCommand}" />
-                                        <Separator />
-                                        <MenuItem Header="Neuer Eintrag …" Command="{Binding NewItemCommand}" InputGesture="Ctrl+N" />
-                                        <MenuItem Header="Neue RDP-Sitzung" Command="{Binding NewEntryCommand}" CommandParameter="{x:Static core:ConnectionType.Rdp}" />
-                                        <MenuItem Header="Neue SSH-Sitzung" Command="{Binding NewEntryCommand}" CommandParameter="{x:Static core:ConnectionType.Ssh}" />
-                                        <MenuItem Header="Neue Web-Sitzung" Command="{Binding NewEntryCommand}" CommandParameter="{x:Static core:ConnectionType.Web}" />
-                                        <MenuItem Header="Neue VNC-Sitzung" Command="{Binding NewEntryCommand}" CommandParameter="{x:Static core:ConnectionType.Vnc}" />
-                                        <MenuItem Header="Neuer Ordner" Command="{Binding NewFolderCommand}" />
-                                        <Separator />
-                                        <MenuItem Header="Host kopieren" Command="{Binding CopyHostCommand}" />
-                                        <MenuItem Header="Benutzername kopieren" Command="{Binding CopyUsernameCommand}" />
-                                        <MenuItem Header="Passwort kopieren" Command="{Binding CopyPasswordCommand}" />
-                                        <MenuItem Header="Einmalcode kopieren" Command="{Binding CopyOtpCommand}" />
-                                        <Separator />
-                                        <MenuItem Header="Bearbeiten" Command="{Binding EditCommand}" InputGesture="F2" />
-                                        <MenuItem Header="Löschen" Command="{Binding DeleteCommand}" InputGesture="Delete" />
-                                        <Separator IsVisible="{Binding CanEditFolderPermissions}" />
-                                        <MenuItem Header="Berechtigungen …" Command="{Binding FolderPermissionsCommand}" IsVisible="{Binding CanEditFolderPermissions}" />
-                                    </ContextMenu>
+                                        <ContextMenu>
+                                            <!-- Aufbau ähnlich RDM: Symbole, Tastenkürzel, Gruppen in Untermenüs; Unpassendes wird ausgeblendet -->
+                                            <MenuItem Header="{Binding OpenFolderHeader}" Command="{Binding OpenFolderCommand}" IsVisible="{Binding CanOpenSelectedFolder}">
+                                                <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.Play}" Width="16" Height="16" /></MenuItem.Icon>
+                                            </MenuItem>
+                                            <MenuItem Header="{Binding OpenSelectionHeader}" Command="{Binding OpenSelectionCommand}" InputGesture="Enter" IsVisible="{Binding CanOpenSelection}">
+                                                <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.Play}" Width="16" Height="16" /></MenuItem.Icon>
+                                            </MenuItem>
+                                            <MenuItem Header="Sitzung öffnen" Command="{Binding ConnectCommand}" InputGesture="Enter" IsVisible="{Binding IsEntrySelected}">
+                                                <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.Play}" Width="16" Height="16" /></MenuItem.Icon>
+                                            </MenuItem>
+                                            <MenuItem Header="Öffnen mit" IsVisible="{Binding SelectedCanOpenWith}">
+                                                <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.External}" Width="16" Height="16" /></MenuItem.Icon>
+                                                <MenuItem Header="Extern (Terminal / mstsc / Browser)" Command="{Binding ConnectExternalCommand}" IsVisible="{Binding SelectedIsEmbeddable}">
+                                                    <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.External}" Width="16" Height="16" /></MenuItem.Icon>
+                                                </MenuItem>
+                                                <MenuItem Header="Mit anderen Zugangsdaten …" Command="{Binding ConnectWithCredentialsCommand}" IsVisible="{Binding SelectedSupportsOtherCredentials}">
+                                                    <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.Credentials}" Width="16" Height="16" /></MenuItem.Icon>
+                                                </MenuItem>
+                                                <MenuItem Header="Dateien (SFTP)" Command="{Binding OpenSftpCommand}" IsVisible="{Binding SelectedIsSsh}">
+                                                    <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.Ftp}" Width="16" Height="16" /></MenuItem.Icon>
+                                                </MenuItem>
+                                                <MenuItem Header="Seriell über LAN (SOL)" Command="{Binding OpenIpmiSolCommand}" IsVisible="{Binding SelectedIsIpmi}">
+                                                    <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.Serial}" Width="16" Height="16" /></MenuItem.Icon>
+                                                </MenuItem>
+                                            </MenuItem>
+                                            <MenuItem Header="Passwort anzeigen" Command="{Binding TogglePasswordCommand}" IsVisible="{Binding SelectedHasPassword}">
+                                                <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.Eye}" Width="16" Height="16" /></MenuItem.Icon>
+                                            </MenuItem>
+                                            <MenuItem Header="Benutzername und Passwort kopieren" Command="{Binding CopyCredentialsCommand}" IsVisible="{Binding SelectedHasUsernameAndPassword}">
+                                                <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.Credentials}" Width="16" Height="16" /></MenuItem.Icon>
+                                            </MenuItem>
+                                            <MenuItem Header="Benutzernamen kopieren" Command="{Binding CopyUsernameCommand}" InputGesture="Ctrl+B" IsVisible="{Binding SelectedHasUsername}">
+                                                <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.User}" Width="16" Height="16" /></MenuItem.Icon>
+                                            </MenuItem>
+                                            <MenuItem Header="Passwort kopieren" Command="{Binding CopyPasswordCommand}" InputGesture="Ctrl+Shift+B" IsVisible="{Binding SelectedHasPassword}">
+                                                <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.Key}" Width="16" Height="16" /></MenuItem.Icon>
+                                            </MenuItem>
+                                            <Separator />
+                                            <MenuItem Header="Neuer Eintrag …" Command="{Binding NewItemCommand}" InputGesture="Ctrl+N" IsVisible="{Binding IsSingleSelection}">
+                                                <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.Plus}" Width="16" Height="16" /></MenuItem.Icon>
+                                            </MenuItem>
+                                            <MenuItem Header="Hinzufügen" IsVisible="{Binding IsSingleSelection}">
+                                                <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.FolderPlus}" Width="16" Height="16" /></MenuItem.Icon>
+                                                <MenuItem Header="RDP-Sitzung" Command="{Binding NewEntryCommand}" CommandParameter="{x:Static core:ConnectionType.Rdp}">
+                                                    <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.Rdp}" Width="16" Height="16" /></MenuItem.Icon>
+                                                </MenuItem>
+                                                <MenuItem Header="SSH-Sitzung" Command="{Binding NewEntryCommand}" CommandParameter="{x:Static core:ConnectionType.Ssh}">
+                                                    <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.Ssh}" Width="16" Height="16" /></MenuItem.Icon>
+                                                </MenuItem>
+                                                <MenuItem Header="Web-Sitzung" Command="{Binding NewEntryCommand}" CommandParameter="{x:Static core:ConnectionType.Web}">
+                                                    <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.Web}" Width="16" Height="16" /></MenuItem.Icon>
+                                                </MenuItem>
+                                                <MenuItem Header="VNC-Sitzung" Command="{Binding NewEntryCommand}" CommandParameter="{x:Static core:ConnectionType.Vnc}">
+                                                    <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.Vnc}" Width="16" Height="16" /></MenuItem.Icon>
+                                                </MenuItem>
+                                                <Separator />
+                                                <MenuItem Header="Ordner" Command="{Binding NewFolderCommand}" InputGesture="Ctrl+Shift+N">
+                                                    <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.FolderPlus}" Width="16" Height="16" /></MenuItem.Icon>
+                                                </MenuItem>
+                                            </MenuItem>
+                                            <MenuItem Header="Bearbeiten" IsVisible="{Binding IsSingleAnySelected}">
+                                                <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.Edit}" Width="16" Height="16" /></MenuItem.Icon>
+                                                <MenuItem Header="Bearbeiten …" Command="{Binding EditCommand}" InputGesture="F2">
+                                                    <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.Edit}" Width="16" Height="16" /></MenuItem.Icon>
+                                                </MenuItem>
+                                                <MenuItem Header="Duplizieren" Command="{Binding DuplicateCommand}" IsVisible="{Binding IsEntrySelected}">
+                                                    <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.Copy}" Width="16" Height="16" /></MenuItem.Icon>
+                                                </MenuItem>
+                                                <MenuItem Header="Umbenennen …" Command="{Binding RenameCommand}">
+                                                    <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.Tag}" Width="16" Height="16" /></MenuItem.Icon>
+                                                </MenuItem>
+                                            </MenuItem>
+                                            <MenuItem Header="Verschieben nach …" Command="{Binding MoveToCommand}" IsVisible="{Binding IsAnySelected}">
+                                                <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.Move}" Width="16" Height="16" /></MenuItem.Icon>
+                                            </MenuItem>
+                                            <MenuItem Header="{Binding DeleteHeader}" Command="{Binding DeleteCommand}" InputGesture="Delete" IsVisible="{Binding IsAnySelected}">
+                                                <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.Delete}" Width="16" Height="16" /></MenuItem.Icon>
+                                            </MenuItem>
+                                            <Separator IsVisible="{Binding IsEntrySelected}" />
+                                            <MenuItem Header="Zwischenablage" IsVisible="{Binding IsEntrySelected}">
+                                                <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.Clipboard}" Width="16" Height="16" /></MenuItem.Icon>
+                                                <MenuItem Header="Host" Command="{Binding CopyHostCommand}" IsVisible="{Binding SelectedHasHost}">
+                                                    <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.Host}" Width="16" Height="16" /></MenuItem.Icon>
+                                                </MenuItem>
+                                                <MenuItem Header="URL" Command="{Binding CopyUrlCommand}" IsVisible="{Binding SelectedHasUrl}">
+                                                    <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.Link}" Width="16" Height="16" /></MenuItem.Icon>
+                                                </MenuItem>
+                                                <MenuItem Header="Name" Command="{Binding CopyNameCommand}">
+                                                    <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.Tag}" Width="16" Height="16" /></MenuItem.Icon>
+                                                </MenuItem>
+                                                <MenuItem Header="Domäne" Command="{Binding CopyDomainCommand}" IsVisible="{Binding SelectedHasDomain}">
+                                                    <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.Domain}" Width="16" Height="16" /></MenuItem.Icon>
+                                                </MenuItem>
+                                                <MenuItem Header="Einmalcode (OTP)" Command="{Binding CopyOtpCommand}" IsVisible="{Binding SelectedHasOtp}">
+                                                    <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.Otp}" Width="16" Height="16" /></MenuItem.Icon>
+                                                </MenuItem>
+                                            </MenuItem>
+                                            <MenuItem Header="Favorit an/aus" Command="{Binding ToggleFavoriteCommand}" IsVisible="{Binding IsEntrySelected}">
+                                                <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.Star}" Width="16" Height="16" /></MenuItem.Icon>
+                                            </MenuItem>
+                                            <Separator />
+                                            <MenuItem Header="Alle erweitern" Command="{Binding ExpandAllCommand}" InputGesture="Ctrl+OemPlus">
+                                                <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.ExpandAll}" Width="16" Height="16" /></MenuItem.Icon>
+                                            </MenuItem>
+                                            <MenuItem Header="Alle reduzieren" Command="{Binding CollapseAllCommand}" InputGesture="Ctrl+OemMinus">
+                                                <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.CollapseAll}" Width="16" Height="16" /></MenuItem.Icon>
+                                            </MenuItem>
+                                            <Separator IsVisible="{Binding ShowFolderPermissions}" />
+                                            <MenuItem Header="Berechtigungen …" Command="{Binding FolderPermissionsCommand}" IsVisible="{Binding ShowFolderPermissions}">
+                                                <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.Shield}" Width="16" Height="16" /></MenuItem.Icon>
+                                            </MenuItem>
+                                        </ContextMenu>
                                 </TreeView.ContextMenu>
+                                <TreeView.KeyBindings>
+                                    <!-- Nur im Baum, damit Terminal-Kürzel (z. B. Strg+B für tmux) unberührt bleiben -->
+                                    <KeyBinding Gesture="Ctrl+B" Command="{Binding CopyUsernameCommand}" />
+                                    <KeyBinding Gesture="Ctrl+Shift+B" Command="{Binding CopyPasswordCommand}" />
+                                    <KeyBinding Gesture="Ctrl+OemPlus" Command="{Binding ExpandAllCommand}" />
+                                    <KeyBinding Gesture="Ctrl+Add" Command="{Binding ExpandAllCommand}" />
+                                    <KeyBinding Gesture="Ctrl+OemMinus" Command="{Binding CollapseAllCommand}" />
+                                    <KeyBinding Gesture="Ctrl+Subtract" Command="{Binding CollapseAllCommand}" />
+                                </TreeView.KeyBindings>
                             </TreeView>
 
                             <!-- Lostippen im Baum: zeigt den Suchtext kurz an -->
@@ -578,16 +704,44 @@
                 <GridSplitter Grid.Column="1" Width="1" Background="{DynamicResource DividerBrush}" ResizeDirection="Columns" />
 
                 <!-- Inhalt: Übersicht und eingebettete Sitzungen -->
-                <TabControl Grid.Column="2" Padding="0" Margin="0" ItemsSource="{Binding Tabs}" SelectedItem="{Binding SelectedTab}">
+                <Grid Grid.Column="2" RowDefinitions="Auto,*">
+                <!-- Die Tab-Leiste zeigt nur die Reiter; den Inhalt zeigen die Bereiche darunter (links + optional rechts). -->
+                <TabControl Padding="0" Margin="0" ItemsSource="{Binding Tabs}" SelectedItem="{Binding SelectedTab}">
+                    <TabControl.ContentTemplate>
+                        <DataTemplate><Panel /></DataTemplate>
+                    </TabControl.ContentTemplate>
+                    <TabControl.Styles>
+                        <!-- Trennlinie zwischen Tab-Leiste und Inhalt (Terminal, RDP, Übersicht) -->
+                        <Style Selector="TabControl /template/ ContentPresenter#PART_SelectedContentHost">
+                            <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
+                            <Setter Property="BorderThickness" Value="0,1,0,0" />
+                        </Style>
+                    </TabControl.Styles>
                     <TabControl.ItemTemplate>
                         <DataTemplate DataType="vm:TabViewModel">
                             <StackPanel Orientation="Horizontal" Spacing="7" Background="Transparent" ToolTip.Tip="{Binding ToolTip}">
+                                <StackPanel.ContextMenu>
+                                    <ContextMenu>
+                                        <MenuItem Header="Rechts daneben anzeigen" Command="{Binding ShowRightCommand}" IsVisible="{Binding !IsSplitRight}">
+                                            <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.SplitRight}" Width="16" Height="16" /></MenuItem.Icon>
+                                        </MenuItem>
+                                        <MenuItem Header="Teilung aufheben" Command="{Binding UnsplitCommand}" IsVisible="{Binding IsSplitRight}">
+                                            <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.SplitRight}" Width="16" Height="16" /></MenuItem.Icon>
+                                        </MenuItem>
+                                        <Separator IsVisible="{Binding CanClose}" />
+                                        <MenuItem Header="Schließen" Command="{Binding CloseCommand}" IsVisible="{Binding CanClose}">
+                                            <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.Close}" Width="16" Height="16" /></MenuItem.Icon>
+                                        </MenuItem>
+                                    </ContextMenu>
+                                </StackPanel.ContextMenu>
                                 <Panel Width="15" Height="15" VerticalAlignment="Center">
                                     <c:IconPath Data="{Binding Icon}" Stroke="{Binding IconBrush}" Width="15" Height="15" />
                                     <Ellipse Width="7" Height="7" Fill="{Binding StateBrush}" IsVisible="{Binding HasState}"
                                              HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-3,-3" />
                                 </Panel>
                                 <TextBlock Text="{Binding Title}" FontSize="13" VerticalAlignment="Center" MaxWidth="200" TextTrimming="CharacterEllipsis" />
+                                <c:IconPath Data="{x:Static c:Icons.SplitRight}" Stroke="{DynamicResource AccentTextBrush}" Width="13" Height="13"
+                                            VerticalAlignment="Center" IsVisible="{Binding IsSplitRight}" ToolTip.Tip="Wird rechts angezeigt" />
                                 <Button Classes="icon tabClose" Command="{Binding CloseCommand}" IsVisible="{Binding CanClose}" ToolTip.Tip="Schließen">
                                     <c:IconPath Data="{x:Static c:Icons.Close}" Width="12" Height="12" />
                                 </Button>
@@ -595,6 +749,12 @@
                         </DataTemplate>
                     </TabControl.ItemTemplate>
                 </TabControl>
+                <Grid x:Name="PaneGrid" Grid.Row="1" ColumnDefinitions="*,0,0">
+                    <ContentControl x:Name="LeftPane" Content="{Binding LeftTab}" />
+                    <GridSplitter Grid.Column="1" Background="{DynamicResource DividerBrush}" ResizeDirection="Columns" IsVisible="{Binding IsSplit}" />
+                    <ContentControl x:Name="RightPane" Grid.Column="2" Content="{Binding SplitTab}" IsVisible="{Binding IsSplit}" />
+                </Grid>
+                </Grid>
             </Grid>
 
             <!-- ============ Statusleiste ============ -->

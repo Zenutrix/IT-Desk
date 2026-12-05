@@ -29,6 +29,9 @@ public sealed class AppSettings
     /// <summary>Persönliche Regelsets zur Syntax-Hervorhebung (nur lokal, nicht in der Datenquelle).</summary>
     public List<ITDesk.Core.HighlightSet> PersonalHighlightSets { get; set; } = [];
 
+    /// <summary>Persönliche Befehlsbausteine für SSH- und Konsolen-Tabs (unverschlüsselt, nur lokal).</summary>
+    public List<ITDesk.Core.CommandSnippet> CommandSnippets { get; set; } = [];
+
     /// <summary>Programm-Updates (Kanal, automatische Prüfung).</summary>
     public UpdateSettings Updates { get; set; } = new();
 

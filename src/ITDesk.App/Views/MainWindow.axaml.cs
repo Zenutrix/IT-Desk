@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
@@ -23,14 +24,28 @@ public partial class MainWindow : Window, IUiHost
     {
         InitializeComponent();
         NavTree.AddHandler(TextInputEvent, OnTreeTextInput, RoutingStrategies.Tunnel);
+        // Drag & Drop im Baum: Drücken merken (vor der Auswahl), Ziehen erst ab ein paar Pixeln starten.
+        NavTree.AddHandler(PointerPressedEvent, OnTreePointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+        NavTree.AddHandler(PointerMovedEvent, OnTreePointerMoved, RoutingStrategies.Tunnel | RoutingStrategies.Bubble, handledEventsToo: true);
+        NavTree.AddHandler(PointerReleasedEvent, (_, _) => _dragPress = null, RoutingStrategies.Tunnel, handledEventsToo: true);
+        NavTree.AddHandler(DragDrop.DragOverEvent, OnTreeDragOver);
+        NavTree.AddHandler(DragDrop.DragLeaveEvent, (_, _) => SetDropHighlight(null));
+        NavTree.AddHandler(DragDrop.DropEvent, OnTreeDrop);
         _typeAheadTimer.Tick += (_, _) => { _typeAheadTimer.Stop(); TypeAheadHint.IsVisible = false; };
 
         // Umschalter: Ein Klick auf einen Eintrag (wechseln, hinzufügen, entfernen) schließt das Menü.
+        // Klick bzw. Fokus in einen Bereich der geteilten Ansicht macht dessen Tab zum aktiven.
+        LeftPane.GotFocus += (_, _) => { if (Vm is { LeftTab: { } t } vm && vm.SelectedTab != t) vm.SelectedTab = t; };
+        RightPane.GotFocus += (_, _) => { if (Vm is { SplitTab: { } t } vm && vm.SelectedTab != t) vm.SelectedTab = t; };
+
         if (SourceSwitcher.Flyout is Flyout { Content: Control content } flyout)
             content.AddHandler(Button.ClickEvent, (_, _) => flyout.Hide());
     }
 
     private MainViewModel? Vm => DataContext as MainViewModel;
+
+    /// <summary>Beim Öffnen des Umschalters die Erreichbarkeit der anderen Datenbanken sofort prüfen.</summary>
+    private void OnSourceFlyoutOpened(object? sender, EventArgs e) => _ = Vm?.ProbeSourcesAsync();
 
     protected override void OnDataContextChanged(EventArgs e)
     {
@@ -43,17 +58,30 @@ public partial class MainWindow : Window, IUiHost
         // Nach einem Dialog bzw. Tabwechsel bekommt das Terminal des aktiven Tabs den Fokus zurück.
         if ((e.PropertyName == nameof(MainViewModel.HasDialog) && Vm?.HasDialog == false) || e.PropertyName == nameof(MainViewModel.SelectedTab))
             Dispatcher.UIThread.Post(FocusActiveTerminal, DispatcherPriority.Background);
+        if (e.PropertyName == nameof(MainViewModel.IsSplit)) ApplySplitLayout();
     }
 
     private void FocusActiveTerminal()
     {
-        if (Vm is { HasDialog: false, SelectedTab: RdpTabViewModel })
+        // In der geteilten Ansicht sind zwei Sitzungen sichtbar: die des gewählten Tabs bekommt den Fokus.
+        if (Vm is not { HasDialog: false, SelectedTab: { } tab }) return;
+        if (tab is RdpTabViewModel)
         {
-            this.GetVisualDescendants().OfType<RdpView>().FirstOrDefault(t => t.IsEffectivelyVisible)?.Focus();
+            this.GetVisualDescendants().OfType<RdpView>().FirstOrDefault(t => t.IsEffectivelyVisible && t.DataContext == tab)?.Focus();
             return;
         }
-        if (Vm is not { HasDialog: false, SelectedTab: SshTabViewModel or ConsoleTabViewModel }) return;
-        this.GetVisualDescendants().OfType<TerminalView>().FirstOrDefault(t => t.IsEffectivelyVisible)?.Focus();
+        if (tab is not (SshTabViewModel or ConsoleTabViewModel)) return;
+        this.GetVisualDescendants().OfType<TerminalView>().FirstOrDefault(t => t.IsEffectivelyVisible && t.DataContext == tab)?.Focus();
+    }
+
+    /// <summary>Geteilte Ansicht: zwei gleich breite Bereiche mit Trennlinie, sonst nur der linke.</summary>
+    private void ApplySplitLayout()
+    {
+        var split = Vm?.IsSplit == true;
+        var cols = PaneGrid.ColumnDefinitions;
+        cols[0].Width = new GridLength(1, GridUnitType.Star);
+        cols[1].Width = split ? new GridLength(5) : new GridLength(0);
+        cols[2].Width = split ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
     }
 
     protected override void OnClosed(EventArgs e)
@@ -140,6 +168,10 @@ public partial class MainWindow : Window, IUiHost
         if (e.Key == Key.Space && _typeAhead.Length > 0 && DateTime.UtcNow - _typeAheadAt <= ITDesk.Core.TypeAhead.ResetAfter) return;
         switch (e.Key)
         {
+            case Key.Enter when Vm.IsMultiSelection:
+                if (Vm.OpenSelectionCommand.CanExecute(null)) Vm.OpenSelectionCommand.Execute(null);
+                e.Handled = true;
+                break;
             case Key.Enter when Vm.SelectedEntry is not null:
                 Vm.ConnectCommand.Execute(null);
                 e.Handled = true;
@@ -149,6 +181,110 @@ public partial class MainWindow : Window, IUiHost
                 e.Handled = true;
                 break;
         }
+    }
+
+    // ---- Mehrfachauswahl und Drag & Drop im Baum ------------------------------------------
+
+    /// <summary>Kennung der Baum-Ziehaktion; die gezogenen Ids liegen in <see cref="_dragIds"/> (nur innerhalb des Programms).</summary>
+    private static readonly DataFormat<string> TreeNodesFormat = DataFormat.CreateInProcessFormat<string>("itdesk-tree-nodes");
+
+    private const double DragThreshold = 6;
+    private PointerPressedEventArgs? _dragPress;
+    private Point _dragOrigin;
+    private NodeViewModel? _dragNode;
+    private IReadOnlyList<Guid> _dragIds = [];
+    private NodeViewModel? _dropHighlight;
+
+    private void OnTreeSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (!ReferenceEquals(e.Source, NavTree)) return;
+        Vm?.SetTreeSelection(NavTree.SelectedItems?.OfType<NodeViewModel>() ?? []);
+    }
+
+    private static NodeViewModel? NodeAt(object? source) =>
+        (source as Visual)?.FindAncestorOfType<TreeViewItem>(includeSelf: true)?.DataContext as NodeViewModel;
+
+    private void OnTreePointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        _dragPress = null;
+        if (!e.GetCurrentPoint(NavTree).Properties.IsLeftButtonPressed || e.ClickCount > 1) return;
+        if (NodeAt(e.Source) is not { } node) return;
+        _dragPress = e;
+        _dragNode = node;
+        _dragOrigin = e.GetPosition(NavTree);
+    }
+
+    private async void OnTreePointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (_dragPress is not { } press || _dragNode is not { } node || Vm is not { } vm) return;
+        if (!e.GetCurrentPoint(NavTree).Properties.IsLeftButtonPressed) { _dragPress = null; return; }
+        var delta = e.GetPosition(NavTree) - _dragOrigin;
+        if (Math.Abs(delta.X) < DragThreshold && Math.Abs(delta.Y) < DragThreshold) return;
+        _dragPress = null;
+
+        _dragIds = vm.DragIdsFor(node);
+        var transfer = new DataTransfer();
+        transfer.Add(DataTransferItem.Create(TreeNodesFormat, "nodes"));
+        try
+        {
+            await DragDrop.DoDragDropAsync(press, transfer, DragDropEffects.Move);
+        }
+        catch (Exception)
+        {
+            // Ziehen nicht möglich (z. B. Maus schon losgelassen) – einfach ignorieren.
+        }
+        finally
+        {
+            _dragIds = [];
+            SetDropHighlight(null);
+        }
+    }
+
+    /// <summary>Zielordner unter dem Zeiger: Ordner = dieser, freie Fläche = oberste Ebene, Sitzung = kein Ziel.</summary>
+    private bool TryGetDropTarget(DragEventArgs e, out Guid? target, out NodeViewModel? highlight)
+    {
+        target = null;
+        highlight = null;
+        if (Vm is not { } vm || _dragIds.Count == 0 || !e.DataTransfer.Contains(TreeNodesFormat)) return false;
+        switch (NodeAt(e.Source))
+        {
+            case FolderNodeViewModel folder:
+                target = folder.Id;
+                highlight = folder;
+                break;
+            case null:
+                break;
+            default:
+                return false;
+        }
+        return vm.CanMoveNodes(_dragIds, target);
+    }
+
+    private void OnTreeDragOver(object? sender, DragEventArgs e)
+    {
+        var ok = TryGetDropTarget(e, out _, out var highlight);
+        e.DragEffects = ok ? DragDropEffects.Move : DragDropEffects.None;
+        SetDropHighlight(ok ? highlight : null);
+        e.Handled = true;
+    }
+
+    private async void OnTreeDrop(object? sender, DragEventArgs e)
+    {
+        var ok = TryGetDropTarget(e, out var target, out _);
+        var ids = _dragIds;
+        SetDropHighlight(null);
+        e.Handled = true;
+        if (!ok || Vm is not { } vm) return;
+        e.DragEffects = DragDropEffects.Move;
+        await vm.MoveNodesAsync(ids, target);
+    }
+
+    private void SetDropHighlight(NodeViewModel? node)
+    {
+        if (ReferenceEquals(_dropHighlight, node)) return;
+        if (_dropHighlight is not null) _dropHighlight.IsDropTarget = false;
+        _dropHighlight = node;
+        if (node is not null) node.IsDropTarget = true;
     }
 
     // ---- IUiHost ---------------------------------------------------------------------

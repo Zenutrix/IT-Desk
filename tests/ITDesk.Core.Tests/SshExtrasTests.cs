@@ -282,6 +282,18 @@ public class TerminalProfileTests
     }
 
     [Fact]
+    public void Black_theme_is_dark_with_black_background_and_blue_accent()
+    {
+        var black = TerminalThemes.Find("itdesk-black");
+        Assert.Equal("itdesk-black", black.Key);
+        Assert.Equal("IT-Desk Schwarz", black.Name);
+        Assert.False(black.IsLight);
+        Assert.Equal(0x000000u, black.Palette.Background);
+        Assert.Equal(TerminalPalette.Default.Cursor, black.Palette.Cursor);
+        Assert.Equal(TerminalPalette.Default.Selection, black.Palette.Selection);
+    }
+
+    [Fact]
     public void Session_extras_and_terminal_override_survive_encryption_roundtrip()
     {
         using var vault = Vault.CreateTeam();

@@ -12,6 +12,7 @@ public partial class MainViewModel
     private void NotifyTeamCommands()
     {
         OnPropertyChanged(nameof(CanEditFolderPermissions));
+        OnPropertyChanged(nameof(ShowFolderPermissions));
         FolderPermissionsCommand.NotifyCanExecuteChanged();
         ShowAuditLogCommand.NotifyCanExecuteChanged();
     }

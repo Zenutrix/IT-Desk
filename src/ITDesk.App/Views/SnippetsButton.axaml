@@ -1,0 +1,48 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ITDesk.App.ViewModels"
+             xmlns:core="using:ITDesk.Core"
+             xmlns:c="using:ITDesk.App.Controls"
+             x:Class="ITDesk.App.Views.SnippetsButton"
+             x:DataType="vm:TabViewModel">
+    <!-- Befehlsbausteine: ein Klick schickt den Baustein ins Terminal dieses Tabs -->
+    <Button x:Name="Toggle" Padding="8,3" FontSize="11" CornerRadius="5" Opacity="0.75"
+            ToolTip.Tip="Gespeicherten Befehl ins Terminal schicken">
+        <StackPanel Orientation="Horizontal" Spacing="5">
+            <c:IconPath Data="{x:Static c:Icons.Terminal}" Width="12" Height="12" />
+            <TextBlock Text="Bausteine" />
+        </StackPanel>
+        <Button.Flyout>
+            <Flyout Placement="BottomEdgeAlignedRight">
+                <StackPanel x:Name="FlyoutContent" Width="300" Spacing="4">
+                    <TextBlock Text="Befehlsbausteine" FontWeight="SemiBold" Margin="0,0,0,4" />
+                    <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding !Snippets.Count}"
+                               Text="Noch keine Bausteine. Leg sie unter Extras → Befehlsbausteine an." />
+                    <ScrollViewer MaxHeight="360">
+                        <ItemsControl ItemsSource="{Binding Snippets}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="core:CommandSnippet">
+                                    <Button Classes="snippet" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                            Padding="8,5" Margin="0,0,0,2" CornerRadius="5" Background="Transparent"
+                                            ToolTip.Tip="{Binding Text}"
+                                            Command="{Binding $parent[ItemsControl].((vm:TabViewModel)DataContext).SendSnippetCommand}"
+                                            CommandParameter="{Binding}">
+                                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                    <Separator Margin="0,4" />
+                    <Button Classes="snippet" Command="{Binding ManageSnippetsCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                            Padding="8,5" CornerRadius="5" Background="Transparent">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <c:IconPath Data="{x:Static c:Icons.Edit}" Width="12" Height="12" />
+                            <TextBlock Text="Verwalten …" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </Flyout>
+        </Button.Flyout>
+    </Button>
+</UserControl>

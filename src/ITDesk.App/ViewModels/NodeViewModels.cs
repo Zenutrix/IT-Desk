@@ -21,6 +21,9 @@ public abstract partial class NodeViewModel : ViewModelBase
     public abstract IBrush? IconFill { get; }
     public abstract bool IsFolder { get; }
     public bool IsEntry => !IsFolder;
+
+    /// <summary>Beim Ziehen im Baum: Ziel unter dem Mauszeiger wird hervorgehoben.</summary>
+    [ObservableProperty] public partial bool IsDropTarget { get; set; }
     /// <summary>Eigenes Bild (Favicon) statt Symbol.</summary>
     public virtual Avalonia.Media.Imaging.Bitmap? IconImage => null;
     public bool HasImage => IconImage is not null;
@@ -140,15 +143,57 @@ public sealed record FolderOption(Guid? Id, string Path, int Depth)
 }
 
 /// <summary>Eingerichtete Datenquelle (Liste auf der Startseite und im Umschalter).</summary>
-public sealed record RecentFileViewModel(string Path, bool IsCurrent = false)
+public sealed partial class RecentFileViewModel(string path, bool isCurrent = false) : ObservableObject
 {
+    public string Path { get; } = path;
+    public bool IsCurrent { get; } = isCurrent;
     public bool CanRemove => !IsCurrent;
 
     private readonly ITDesk.Data.Server.ServerProfile? _server =
-        ITDesk.Data.Server.ServerProfile.TryParse(Path, out var p) ? p : null;
+        ITDesk.Data.Server.ServerProfile.TryParse(path, out var p) ? p : null;
 
+    public ITDesk.Data.Server.ServerProfile? Server => _server;
     public bool IsServer => _server is not null;
     public string Name => _server?.DisplayName ?? System.IO.Path.GetFileNameWithoutExtension(Path);
     public string Directory => _server is { } s ? $"{s.Product} · {s.Username}@{s.Host}:{s.Port}" : System.IO.Path.GetDirectoryName(Path) ?? "";
     public Avalonia.Media.Geometry Icon => IsServer ? Controls.Icons.Database : Controls.Icons.File;
+
+    /// <summary>Original-Logo des Datenbankservers (PostgreSQL, SQL Server); null bei lokalen Dateien.</summary>
+    public Avalonia.Media.IImage? Logo => Controls.VendorLogo.For(_server?.Kind);
+    public bool HasLogo => Logo is not null;
+    public bool HasNoLogo => !HasLogo;
+
+    // ---- Zustandspunkt (nur Datenbanken) ----
+
+    /// <summary>Erreichbarkeit: bei der aktiven Quelle aus dem Verbindungszustand, sonst aus der Port-Prüfung.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DotBrush), nameof(DotToolTip))]
+    public partial ServerReachabilityState Reachability { get; set; }
+
+    public bool ShowDot => IsServer;
+
+    public Avalonia.Media.IBrush DotBrush => Reachability switch
+    {
+        ServerReachabilityState.Reachable => Controls.Palette.Success,
+        ServerReachabilityState.Unreachable => Controls.Palette.Warning,
+        _ => Controls.Icons.SlateBrush,
+    };
+
+    public string DotToolTip => (IsCurrent, Reachability) switch
+    {
+        (true, ServerReachabilityState.Reachable) => "Online – mit der Datenbank verbunden",
+        (true, ServerReachabilityState.Unreachable) => "Offline – es wird mit der lokalen Kopie gearbeitet",
+        (true, _) => "Verbinde …",
+        (false, ServerReachabilityState.Reachable) => "Server erreichbar",
+        (false, ServerReachabilityState.Unreachable) => "Server nicht erreichbar",
+        _ => "Wird geprüft …",
+    };
+}
+
+/// <summary>Erreichbarkeit einer Datenbank-Datenquelle für den Zustandspunkt.</summary>
+public enum ServerReachabilityState
+{
+    Unknown,
+    Reachable,
+    Unreachable,
 }

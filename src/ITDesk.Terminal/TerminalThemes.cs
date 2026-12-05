@@ -8,6 +8,15 @@ public static class TerminalThemes
     public static IReadOnlyList<Theme> All { get; } =
     [
         new("itdesk", "IT-Desk Dunkel", TerminalPalette.Default),
+        // Wie „IT-Desk Dunkel“, aber auf reinem Schwarz; Cursor und Auswahl im IT-Desk-Blau.
+        new("itdesk-black", "IT-Desk Schwarz", new TerminalPalette(
+            foreground: 0xE6EDF5, background: 0x000000,
+            cursor: TerminalPalette.Default.Cursor, selection: TerminalPalette.Default.Selection,
+            ansi16:
+            [
+                0x000000, 0xE5534B, 0x57C38A, 0xE6B450, 0x4A9EEA, 0xB083F0, 0x39C5CF, 0xC5D0DC,
+                0x5C6B7D, 0xFF7B72, 0x7EE2A8, 0xF5CD6B, 0x79BBFF, 0xCDA7FF, 0x6FE0E8, 0xFFFFFF,
+            ])),
         new("itdesk-light", "IT-Desk Hell", new TerminalPalette(
             foreground: 0x1E2A38, background: 0xF7F9FC, cursor: 0x247BCC, selection: 0xB9D7F5,
             ansi16:

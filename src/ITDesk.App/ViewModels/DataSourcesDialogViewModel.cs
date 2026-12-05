@@ -31,6 +31,9 @@ public sealed partial class DataSourceRow : ObservableObject
     public string Kind => _server is { } s ? $"{s.Product} · {s.Username}@{s.Host}:{s.Port}" : "Lokale Datei";
     public string Location => _server is null ? Path : $"Datenbank {_server.Database} · TLS: {TlsText(_server.Tls)}";
     public Avalonia.Media.Geometry Icon => IsServer ? Controls.Icons.Database : Controls.Icons.File;
+    public Avalonia.Media.IImage? Logo => Controls.VendorLogo.For(_server?.Kind);
+    public bool HasLogo => Logo is not null;
+    public bool HasNoLogo => !HasLogo;
     public bool IsMissing => _server is null && !File.Exists(Path);
     public bool CanRemove => !IsCurrent;
     public bool CanOpen => !IsCurrent && !IsMissing;

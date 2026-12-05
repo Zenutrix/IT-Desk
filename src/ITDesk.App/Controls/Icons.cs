@@ -11,8 +11,18 @@ public static class Icons
 {
     public static readonly Geometry Folder = P("M3,6.5 H9.5 L11.5,9 H21 V19 H3 Z");
     public static readonly Geometry FolderPlus = P("M3,6.5 H9.5 L11.5,9 H21 V19 H3 Z M12,11.5 V16.5 M9.5,14 H14.5");
-    public static readonly Geometry Rdp = P("M3,4.5 H21 V16 H3 Z M8.5,20 H15.5 M12,16 V20");
-    public static readonly Geometry Ssh = P("M3,4.5 H21 V19.5 H3 Z M7,9.5 L10,12 L7,14.5 M12,15 H16.5");
+    // RDP und SSH erscheinen als Text-Abzeichen (siehe BadgeLabel); die Geometrie ist nur der Umriss für Ausnahmefälle.
+    public static readonly Geometry Rdp = P("M4,4.5 H20 A3,3 0 0 1 23,7.5 V16.5 A3,3 0 0 1 20,19.5 H4 A3,3 0 0 1 1,16.5 V7.5 A3,3 0 0 1 4,4.5 Z");
+    public static readonly Geometry Ssh = P("M4,4.5 H20 A3,3 0 0 1 23,7.5 V16.5 A3,3 0 0 1 20,19.5 H4 A3,3 0 0 1 1,16.5 V7.5 A3,3 0 0 1 4,4.5 Z");
+
+    /// <summary>Bildschirm (frühere RDP-Linienform) – für Symbolauswahl und Kategorien.</summary>
+    public static readonly Geometry Desktop = P("M3,4.5 H21 V16 H3 Z M8.5,20 H15.5 M12,16 V20");
+    /// <summary>Terminalfenster (frühere SSH-Linienform) – für Symbolauswahl und Kategorien.</summary>
+    public static readonly Geometry Terminal = P("M3,4.5 H21 V19.5 H3 Z M7,9.5 L10,12 L7,14.5 M12,15 H16.5");
+
+    /// <summary>Beschriftung, wenn die Geometrie als Text-Abzeichen gezeichnet wird (RDP, SSH); sonst null.</summary>
+    public static string? BadgeLabel(Geometry? g) =>
+        ReferenceEquals(g, Rdp) ? "RDP" : ReferenceEquals(g, Ssh) ? "SSH" : null;
     public static readonly Geometry Web = P("M12,3 A9,9 0 1 1 11.99,3 Z M3,12 H21 M12,3 C8.5,6.5 8.5,17.5 12,21 M12,3 C15.5,6.5 15.5,17.5 12,21");
     // Eigene Symbole statt Herstellerlogos (Markenrecht); unterscheidbar über Form und Typfarbe.
     /// <summary>VNC: Bildschirm mit Auge (Bildschirm eines anderen Rechners ansehen und steuern).</summary>
@@ -26,6 +36,16 @@ public static class Icons
     /// <summary>Einmalcode (Stoppuhr).</summary>
     public static readonly Geometry Otp = P("M12,7.5 A6.75,6.75 0 1 1 11.99,7.5 Z M12,11 V14.5 L14.3,15.8 M9.5,3 H14.5 M12,3 V7.5 M18.2,6.3 L19.6,7.7");
     public static readonly Geometry Play = P("M8,5 L19,12 L8,19 Z");
+    /// <summary>Extern öffnen: Rahmen mit Pfeil nach außen.</summary>
+    public static readonly Geometry External = P("M14,4 H20 V10 M20,4 L11,13 M18,14 V20 H4 V6 H10");
+    /// <summary>Verschieben: Ordner mit Pfeil.</summary>
+    /// <summary>Geteilte Ansicht: Fenster mit rechter Hälfte.</summary>
+    public static readonly Geometry SplitRight = P("M3,5 H21 V19 H3 Z M13,5 V19 M15.5,9.5 H18.5 M15.5,12 H18.5 M15.5,14.5 H18.5");
+    public static readonly Geometry Move = P("M3,6.5 H9.5 L11.5,9 H21 V19 H3 Z M8.5,14 H15.5 M13,11.5 L15.5,14 L13,16.5");
+    /// <summary>Alle erweitern: Pfeile auseinander.</summary>
+    public static readonly Geometry ExpandAll = P("M7,8.5 L12,3.5 L17,8.5 M7,15.5 L12,20.5 L17,15.5 M4,12 H20");
+    /// <summary>Alle reduzieren: Pfeile zueinander.</summary>
+    public static readonly Geometry CollapseAll = P("M7,3.5 L12,8.5 L17,3.5 M7,20.5 L12,15.5 L17,20.5 M4,12 H20");
     public static readonly Geometry Plus = P("M12,5 V19 M5,12 H19");
     public static readonly Geometry Edit = P("M4,20 V16 L15,5 L19,9 L8,20 Z M12.5,7.5 L16.5,11.5");
     public static readonly Geometry Delete = P("M4,7 H20 M9,7 V4 H15 V7 M6,7 L7,20 H17 L18,7 M10,11 V16 M14,11 V16");

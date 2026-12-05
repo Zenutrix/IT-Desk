@@ -39,7 +39,9 @@ public partial class MainWindow : Window, IUiHost
         RightPane.GotFocus += (_, _) => { if (Vm is { SplitTab: { } t } vm && vm.SelectedTab != t) vm.SelectedTab = t; };
 
         if (SourceSwitcher.Flyout is Flyout { Content: Control content } flyout)
-            content.AddHandler(Button.ClickEvent, (_, _) => flyout.Hide());
+            // Erst nach dem Befehl schließen: Avalonia führt den Command nach dem Click-Ereignis aus; ein sofortiges
+            // Schließen löst den Inhalt vom Fenster, die Command-Bindung wird leer und der Klick bewirkt nichts.
+            content.AddHandler(Button.ClickEvent, (_, _) => Dispatcher.UIThread.Post(flyout.Hide));
     }
 
     private MainViewModel? Vm => DataContext as MainViewModel;

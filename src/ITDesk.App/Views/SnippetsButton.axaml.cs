@@ -14,10 +14,12 @@ public partial class SnippetsButton : UserControl
         // Nach einem Klick im Menü: schließen und dem Terminal des Tabs den Fokus zurückgeben.
         FlyoutContent.AddHandler(Button.ClickEvent, (_, _) =>
         {
-            Toggle.Flyout?.Hide();
+            // Erst nach dem Befehl schließen, sonst verliert die Schaltfläche ihre Command-Bindung.
             Dispatcher.UIThread.Post(() =>
-                this.FindAncestorOfType<UserControl>()?.GetVisualDescendants().OfType<TerminalView>().FirstOrDefault()?.Focus(),
-                DispatcherPriority.Background);
+            {
+                Toggle.Flyout?.Hide();
+                this.FindAncestorOfType<UserControl>()?.GetVisualDescendants().OfType<TerminalView>().FirstOrDefault()?.Focus();
+            }, DispatcherPriority.Background);
         }, RoutingStrategies.Bubble);
     }
 }

@@ -4,25 +4,21 @@
         x:Class="ITDesk.App.Views.SplashWindow"
         x:DataType="vm:SplashViewModel"
         Title="IT-Desk"
-        Width="480" Height="300" CanResize="False"
+        Width="640" Height="260" CanResize="False"
         WindowStartupLocation="CenterScreen" WindowDecorations="None"
         Background="Transparent" TransparencyLevelHint="Transparent"
-        ShowInTaskbar="True" Icon="/Assets/itdesk.ico">
-    <!-- Startfenster: Logo und Ladebalken, bis das Hauptfenster bereit ist -->
-    <Border Background="{DynamicResource AppBackgroundBrush}" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1"
-            CornerRadius="12" ClipToBounds="True">
-        <Grid RowDefinitions="*,Auto,Auto" Margin="36,28,36,22">
-            <Panel VerticalAlignment="Center" HorizontalAlignment="Center">
-                <Image x:Name="LogoLight" Source="/Assets/branding/IT-Desk-gestapelt-original-600.png" Width="220" />
-                <Image x:Name="LogoDark" Source="/Assets/branding/IT-Desk-gestapelt-hell-600.png" Width="220" IsVisible="False" />
-            </Panel>
-            <StackPanel Grid.Row="1" Spacing="8" Margin="0,18,0,0">
-                <TextBlock Text="{Binding StepText}" FontSize="12" Foreground="{DynamicResource MutedTextBrush}" />
-                <ProgressBar Minimum="0" Maximum="1" Value="{Binding Progress}" IsIndeterminate="{Binding IsIndeterminate}"
-                             Height="4" MinHeight="4" CornerRadius="2" Foreground="{DynamicResource AccentBrush}" />
-            </StackPanel>
-            <TextBlock Grid.Row="2" Text="{Binding Version}" FontSize="11" Foreground="{DynamicResource MutedTextBrush}"
-                       HorizontalAlignment="Right" Margin="0,10,0,0" Opacity="0.8" />
-        </Grid>
-    </Border>
+        ShowInTaskbar="True" Topmost="True" Icon="/Assets/itdesk.ico">
+    <!-- Startfenster ohne Fensterfläche: nur großes Logo mit Schriftzug, darunter ein schmaler Ladebalken.
+         Logo-Variante passend zum System-Design (hell: Original, dunkel: helle Variante). -->
+    <Grid RowDefinitions="*,Auto" Margin="40,20,40,24">
+        <Panel VerticalAlignment="Center" HorizontalAlignment="Center">
+            <Image x:Name="LogoLight" Source="/Assets/branding/IT-Desk-horizontal-original-1200.png" Width="560"
+                   RenderOptions.BitmapInterpolationMode="HighQuality" />
+            <Image x:Name="LogoDark" Source="/Assets/branding/IT-Desk-horizontal-hell-1200.png" Width="560" IsVisible="False"
+                   RenderOptions.BitmapInterpolationMode="HighQuality" />
+        </Panel>
+        <ProgressBar Grid.Row="1" Width="320" HorizontalAlignment="Center" Margin="0,22,0,0" Minimum="0" Maximum="1"
+                     Value="{Binding Progress}" IsIndeterminate="{Binding IsIndeterminate}" Height="4" MinHeight="4" CornerRadius="2"
+                     Foreground="{DynamicResource AccentBrush}" Background="#33808080" ToolTip.Tip="{Binding StepText}" />
+    </Grid>
 </Window>

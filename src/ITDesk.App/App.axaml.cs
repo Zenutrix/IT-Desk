@@ -38,12 +38,17 @@ public partial class App : Application
                 shown = true;
                 window.Show();
                 desktop.MainWindow = window; // vor dem Schließen umstellen, sonst beendet sich die App mit dem letzten Fenster
+                // Beim Start immer in den Vordergrund: kurz „oben halten“, damit Windows das Fenster nicht hinter andere legt.
+                window.Topmost = true;
+                window.Activate();
                 splash.Close();
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => window.Topmost = false, Avalonia.Threading.DispatcherPriority.Background);
             }
             vm.InteractionRequired += ShowMain;
             splash.Opened += async (_, _) =>
             {
-                var minimum = Task.Delay(TimeSpan.FromMilliseconds(600)); // nicht nur kurz aufblitzen
+                splash.Activate();
+                var minimum = Task.Delay(TimeSpan.FromMilliseconds(2500)); // Logo bewusst eine Weile zeigen, nicht nur aufblitzen
                 try { await vm.InitializeAsync(args, splashVm); }
                 finally
                 {

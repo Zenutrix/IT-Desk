@@ -1,0 +1,23 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ITDesk.App.ViewModels"
+             xmlns:c="using:ITDesk.App.Controls"
+             x:Class="ITDesk.App.Views.AppWindowTabView"
+             x:DataType="vm:AppWindowTabViewModel">
+    <!-- Fenster eines externen Programms (WinBox) im Tab -->
+    <DockPanel>
+        <Border DockPanel.Dock="Top" Background="#13253B" Padding="12,6" IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+            <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+                <Ellipse Width="8" Height="8" Fill="{Binding StateBrush}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                <TextBlock Grid.Column="1" Text="{Binding StatusText}" Foreground="#D8E3F0" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
+                <Button Grid.Column="2" Command="{Binding RestartCommand}" Padding="12,4" FontSize="12" CornerRadius="6" Margin="0,0,6,0"
+                        Content="Neu starten" IsVisible="{Binding IsEnded}" />
+                <Button Grid.Column="3" Command="{Binding CloseCommand}" Padding="12,4" FontSize="12" CornerRadius="6" Content="Tab schließen" IsVisible="{Binding IsEnded}" />
+            </Grid>
+        </Border>
+        <Border DockPanel.Dock="Top" Height="2" IsVisible="{Binding IsLoading}">
+            <ProgressBar IsIndeterminate="True" MinHeight="2" Height="2" Background="Transparent" />
+        </Border>
+        <c:AppWindowHost Window="{Binding Window}" IsVisible="{Binding ShowWindow}" />
+    </DockPanel>
+</UserControl>

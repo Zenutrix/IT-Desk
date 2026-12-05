@@ -23,6 +23,7 @@ internal sealed class FolderPayload : ExtensiblePayload
     public string? UpdatedBy { get; set; }
     public string? Icon { get; set; }
     public string? Color { get; set; }
+    public int? SortOrder { get; set; }
     public HighlightMode HighlightMode { get; set; }
     public Guid? HighlightSetId { get; set; }
 }
@@ -47,6 +48,7 @@ internal sealed class EntryPayload : ExtensiblePayload
     public string? UpdatedBy { get; set; }
     public string? Icon { get; set; }
     public string? Color { get; set; }
+    public int? SortOrder { get; set; }
 
     // RDP
     public bool RdpExternal { get; set; }

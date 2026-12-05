@@ -323,7 +323,12 @@ Berechtigungen, neueste zuerst, 100 Einträge pro Seite. Filter nach Benutzer, B
 
 - Die Einträge schreibt der Server selbst (Trigger), sie lassen sich vom Client nicht unterdrücken.
 - Der Server kennt nur IDs. Die Namen ergänzt IT-Desk aus der lokalen Kopie; für gelöschte Einträge steht dort die ID.
-- Das Protokoll wächst unbegrenzt. Wer alte Einträge entfernen will, löscht sie mit dem Einrichtungskonto direkt aus `itdesk.audit`.
+- Das Protokoll wächst unbegrenzt. Wer alte Einträge entfernen will, löscht mit dem Einrichtungskonto nur die **ältesten** Zeilen
+  (z. B. `DELETE FROM itdesk.audit WHERE seq <= 10000`). Lücken mittendrin meldet IT-Desk als Manipulation.
+- **Manipulationsschutz (Hash-Kette):** Jede Zeile trägt eine laufende Nummer und einen SHA-256-Wert über die vorherige Zeile und
+  den eigenen Inhalt. Beim Öffnen des Protokolls prüft IT-Desk die ganze Kette und merkt sich den letzten Stand auf diesem Rechner.
+  Ändert oder löscht jemand mit direktem Datenbankzugriff Einträge, erscheint ein roter Hinweis – auch dann, wenn er die Kette
+  danach neu berechnet hat (sofern dieser Rechner das Protokoll vorher schon einmal geprüft hatte).
 
 Technisch: Tabellen `itdesk.acl_folders` (eingeschränkte Ordner) und `itdesk.acl_members` (Benutzer, `can_edit`), zusätzliche
 **einschränkende** RLS-Richtlinien auf `folders` und `entries` über die Funktion `itdesk.acl_denied()`. Jede Änderung, die die

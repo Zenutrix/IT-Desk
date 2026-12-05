@@ -24,8 +24,11 @@ public abstract partial class NodeViewModel : ViewModelBase
 
     /// <summary>Beim Ziehen im Baum: Ziel unter dem Mauszeiger wird hervorgehoben.</summary>
     [ObservableProperty] public partial bool IsDropTarget { get; set; }
-    /// <summary>Eigenes Bild (Favicon) statt Symbol.</summary>
-    public virtual Avalonia.Media.Imaging.Bitmap? IconImage => null;
+    /// <summary>Beim Ziehen: Einfügelinie über bzw. unter der Zeile (Ablegen davor/dahinter).</summary>
+    [ObservableProperty] public partial bool DropLineTop { get; set; }
+    [ObservableProperty] public partial bool DropLineBottom { get; set; }
+    /// <summary>Eigenes Bild (Favicon) oder Herstellerlogo statt Symbol.</summary>
+    public virtual IImage? IconImage => null;
     public bool HasImage => IconImage is not null;
     public bool ShowEntryGlyph => IsEntry && !HasImage;
     public virtual bool HasCount => false;
@@ -82,7 +85,9 @@ public sealed class EntryNodeViewModel(Entry entry, FolderNodeViewModel? parent)
     public override IBrush IconBrush => IconCatalog.ColorFor(Entry).Brush;
     public override IBrush? IconFill => IconCatalog.ColorFor(Entry).Tint;
     public override bool IsFolder => false;
-    public override Avalonia.Media.Imaging.Bitmap? IconImage => FaviconImage.Get(Entry.IconImage);
+    // Vorrang: eigenes Bild, dann ein selbst gewähltes Symbol, dann das Herstellerlogo des Typs.
+    public override IImage? IconImage =>
+        FaviconImage.Get(Entry.IconImage) ?? (string.IsNullOrEmpty(Entry.Icon) ? VendorLogo.ForEntry(Entry) : null);
 
     public string TypeName => ConnectionTypeInfo.DisplayName(Entry.Type);
     public IBrush TypeBrush => Icons.BrushForType(Entry.Type);
@@ -95,6 +100,26 @@ public sealed class EntryNodeViewModel(Entry entry, FolderNodeViewModel? parent)
     public bool HasPassword => Entry.HasPassword;
     public bool HasDescription => !string.IsNullOrEmpty(Entry.Description);
     public bool HasNotes => !string.IsNullOrEmpty(Entry.Notes);
+
+    private CertificateInfo? _certificate;
+    private string? _certificateSource;
+
+    /// <summary>Zertifikat aus den Notizen (nur beim Typ „Zertifikat“).</summary>
+    public CertificateInfo? Certificate
+    {
+        get
+        {
+            if (Entry.Type != ConnectionType.Certificate) return null;
+            if (!ReferenceEquals(_certificateSource, Entry.Notes)) { _certificateSource = Entry.Notes; _certificate = CertificateInfo.TryParse(Entry.Notes); }
+            return _certificate;
+        }
+    }
+
+    public bool IsCertificate => Entry.Type == ConnectionType.Certificate;
+    public bool HasCertificate => Certificate is not null;
+    public string CertificateStatus => Certificate?.StatusText(DateTimeOffset.UtcNow) ?? "Kein lesbares Zertifikat in den Notizen (PEM-Format).";
+    public bool CertificateWarning => Certificate is { } c && (c.IsExpired(DateTimeOffset.UtcNow) || c.ExpiresSoon(DateTimeOffset.UtcNow));
+    public string CertificateNames => Certificate is { Names.Count: > 0 } c ? string.Join(", ", c.Names) : "–";
     public bool IsFavorite => Entry.IsFavorite;
     public override bool ShowStar => Entry.IsFavorite;
 
@@ -158,8 +183,8 @@ public sealed partial class RecentFileViewModel(string path, bool isCurrent = fa
     public string Directory => _server is { } s ? $"{s.Product} · {s.Username}@{s.Host}:{s.Port}" : System.IO.Path.GetDirectoryName(Path) ?? "";
     public Avalonia.Media.Geometry Icon => IsServer ? Controls.Icons.Database : Controls.Icons.File;
 
-    /// <summary>Original-Logo des Datenbankservers (PostgreSQL, SQL Server); null bei lokalen Dateien.</summary>
-    public Avalonia.Media.IImage? Logo => Controls.VendorLogo.For(_server?.Kind);
+    /// <summary>Original-Logo des Datenbankservers (PostgreSQL, SQL Server) bzw. IT-Desk-Logo bei .itdesk-Dateien.</summary>
+    public Avalonia.Media.IImage? Logo => Controls.VendorLogo.ForLocation(Path);
     public bool HasLogo => Logo is not null;
     public bool HasNoLogo => !HasLogo;
 

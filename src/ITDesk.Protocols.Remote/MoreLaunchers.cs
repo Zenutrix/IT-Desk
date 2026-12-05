@@ -302,6 +302,82 @@ public sealed class NoMachineLauncher : IConnectionLauncher
     }
 }
 
+/// <summary>
+/// WinBox (MikroTik): „winbox.exe Adresse Benutzer Passwort“. WinBox kennt keinen anderen Weg zur automatischen
+/// Anmeldung, das Passwort steht deshalb – anders als bei den übrigen Typen – auf der Befehlszeile des WinBox-Prozesses.
+/// </summary>
+public sealed class WinBoxLauncher : IConnectionLauncher
+{
+    private const int DefaultPort = 8291;
+
+    public ConnectionType Type => ConnectionType.WinBox;
+
+    public Task<LaunchResult> LaunchAsync(Entry entry, string? password, CancellationToken ct = default)
+    {
+        if (!LaunchGuard.IsSafeHost(entry.Host) || !LaunchGuard.IsSafeUser(entry.Username) || !LaunchGuard.IsValidPort(entry.Port))
+            return Task.FromResult(LaunchResult.Fail("Ungültige Adresse, Benutzer oder Port."));
+        var exe = Find();
+        if (exe is null)
+            return Task.FromResult(LaunchResult.Fail("WinBox wurde nicht gefunden. Wähle die WinBox-Datei aus oder lade WinBox bei MikroTik herunter."));
+        var ok = StartProcess(entry, password) is not null;
+        return Task.FromResult(ok ? new LaunchResult(true, $"WinBox zu {entry.Host} gestartet.") : LaunchResult.Fail("WinBox konnte nicht gestartet werden."));
+    }
+
+    /// <summary>WinBox-Prozess starten (für den Tab); null bei ungültigen Angaben oder fehlendem WinBox.</summary>
+    public static System.Diagnostics.Process? StartProcess(Entry entry, string? password)
+    {
+        if (!LaunchGuard.IsSafeHost(entry.Host) || !LaunchGuard.IsSafeUser(entry.Username) || !LaunchGuard.IsValidPort(entry.Port)) return null;
+        return Find() is { } exe ? ProcessHelper.Start(exe, BuildArguments(entry, password)) : null;
+    }
+
+    /// <summary>Argumente: Adresse (mit Port, falls abweichend), dann Benutzer und Passwort – ohne Benutzer nur die Adresse.</summary>
+    public static IReadOnlyList<string> BuildArguments(Entry entry, string? password)
+    {
+        var host = entry.Host ?? "";
+        var address = host;
+        if (entry.Port is { } port && port != DefaultPort && !IsMacAddress(host))
+            address = (host.Contains(':') && !host.StartsWith('[') ? $"[{host}]" : host) + ":" + port.ToString(CultureInfo.InvariantCulture);
+        return string.IsNullOrEmpty(entry.Username) ? [address] : [address, entry.Username, password ?? ""];
+    }
+
+    /// <summary>MAC-Adresse (Verbindung über Layer 2 im selben Netz) – dort gibt es keinen Port.</summary>
+    public static bool IsMacAddress(string host)
+    {
+        var parts = host.Split(':', '-');
+        return parts.Length == 6 && parts.All(p => p.Length == 2 && p.All(char.IsAsciiHexDigit));
+    }
+
+    /// <summary>Selbst gewählter Pfad (Einstellungen); hat Vorrang vor der Suche.</summary>
+    public static string? ProgramPath { get; set; }
+
+    /// <summary>Offizieller Download bei MikroTik für das laufende Betriebssystem.</summary>
+    public static string DownloadUrl =>
+        OperatingSystem.IsWindows() ? "https://download.mikrotik.com/routeros/winbox/4.5/WinBox_Windows.zip"
+        : OperatingSystem.IsMacOS() ? "https://download.mikrotik.com/routeros/winbox/4.5/WinBox.dmg"
+        : "https://download.mikrotik.com/routeros/winbox/4.5/WinBox_Linux.zip";
+
+    /// <summary>WinBox suchen: gewählter Pfad, Programmordner, Downloads/Desktop (entpacktes ZIP), dann PATH.</summary>
+    public static string? Find()
+    {
+        if (!string.IsNullOrWhiteSpace(ProgramPath) && File.Exists(ProgramPath)) return ProgramPath;
+        if (Directory.Exists(WinBoxInstaller.InstallDirectory) && WinBoxInstaller.FindExecutable(WinBoxInstaller.InstallDirectory) is { } own) return own;
+        if (Installed.Find(
+                [@"MikroTik\WinBox\WinBox.exe", @"WinBox\WinBox.exe", @"Programs\WinBox\WinBox.exe", @"MikroTik\WinBox.exe"],
+                ["/Applications/WinBox.app/Contents/MacOS/WinBox"],
+                ["winbox", "winbox64", "WinBox"]) is { } found) return found;
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (string.IsNullOrEmpty(home)) return null;
+        var name = OperatingSystem.IsWindows() ? "WinBox.exe" : "WinBox";
+        string[] places = ["Downloads", Path.Combine("Downloads", "WinBox_Windows"), Path.Combine("Downloads", "WinBox_Linux"), Path.Combine("Downloads", "WinBox"), "Desktop", Path.Combine("Desktop", "WinBox")];
+        foreach (var place in places)
+        {
+            var candidate = Path.Combine(home, place, name);
+            if (File.Exists(candidate)) return candidate;
+        }
+        return null;
+    }
+}
+
 /// <summary>Citrix: ICA-Datei erzeugen und an Citrix Workspace übergeben (Passwort per Zwischenablage).</summary>
 public sealed class CitrixLauncher : IConnectionLauncher
 {

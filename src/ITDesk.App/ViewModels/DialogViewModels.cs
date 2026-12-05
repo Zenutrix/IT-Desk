@@ -268,7 +268,8 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
     public bool HasFavicon => FaviconBitmap is not null;
 
     /// <summary>Bild in Kopf und Vorschau: Favicon bei Web-Sitzungen, sonst Symbol.</summary>
-    public Avalonia.Media.Imaging.Bitmap? PreviewImage => IsWeb ? FaviconBitmap : null;
+    public IImage? PreviewImage => IsWeb && FaviconBitmap is { } favicon ? favicon
+        : SelectedIcon?.Key is null ? VendorLogo.ForType(Type) : null;
     public bool HasPreviewImage => PreviewImage is not null;
     public bool ShowPreviewGlyph => !HasPreviewImage;
 
@@ -354,7 +355,7 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
     public partial IReadOnlyList<ColorChoice> ColorChoices { get; set; } = [];
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(PreviewIcon))]
+    [NotifyPropertyChangedFor(nameof(PreviewIcon), nameof(PreviewImage), nameof(HasPreviewImage), nameof(ShowPreviewGlyph))]
     public partial IconChoice? SelectedIcon { get; set; }
 
     [ObservableProperty]
@@ -424,10 +425,18 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
                 case ConnectionType.AnyDesk:
                     var id = RemoteId.Normalize(Type, host);
                     return $"{TypeName}: {(id is null ? (host.Length > 0 ? host : "ID") : RemoteId.Display(id))}";
-                default:
+                case ConnectionType.Rdp:
                     var h = (host.Length > 0 ? host : "host") + (port.Length > 0 && port != "3389" ? ":" + port : "");
                     var u = user.Length == 0 ? "" : Domain.Trim().Length > 0 ? $"  ·  {Domain.Trim()}\\{user}" : $"  ·  {user}";
                     return $"rdp://{h}{u}";
+                case ConnectionType.Document or ConnectionType.Certificate:
+                    return TypeName;
+                default:
+                    // Alle übrigen Typen: „Typ: benutzer@host:port“.
+                    var target = host.Length > 0 ? host : ConnectionTypeInfo.IsConnectionless(Type) ? "" : "host";
+                    var who = user.Length > 0 && target.Length > 0 ? user + "@" : user;
+                    var p = port.Length > 0 && target.Length > 0 ? ":" + port : "";
+                    return $"{TypeName}: {who}{target}{p}".TrimEnd(' ', ':');
             }
         }
     }
@@ -446,7 +455,6 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
     // ---- Abschnitte (linke Leiste) ----
 
     private static readonly EditorSection SectionGeneral = new("general", "Verbindung", Icons.Link);
-    private static readonly EditorSection SectionLogin = new("login", "Anmeldung", Icons.User);
     private static readonly EditorSection SectionSsh = new("ssh", "SSH", Icons.Ssh);
     private static readonly EditorSection SectionRdp = new("rdp", "RDP", Icons.Rdp);
     private static readonly EditorSection SectionLook = new("look", "Darstellung", Icons.Star);
@@ -458,11 +466,11 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
     private void UpdateSections()
     {
         EditorSection[] wanted = Type == ConnectionType.Ssh
-            ? [SectionGeneral, SectionLogin, SectionSsh, SectionOptions, SectionLook, SectionNotes]
-            : Type == ConnectionType.Rdp ? [SectionGeneral, SectionLogin, SectionRdp, SectionLook, SectionNotes]
-            : Type == ConnectionType.Document ? [SectionGeneral, SectionLook, SectionNotes]
-            : HasOptionsSection ? [SectionGeneral, SectionLogin, SectionOptions, SectionLook, SectionNotes]
-            : [SectionGeneral, SectionLogin, SectionLook, SectionNotes];
+            ? [SectionGeneral, SectionSsh, SectionOptions, SectionLook, SectionNotes]
+            : Type == ConnectionType.Rdp ? [SectionGeneral, SectionRdp, SectionLook, SectionNotes]
+            : Type is ConnectionType.Document or ConnectionType.Certificate ? [SectionGeneral, SectionLook, SectionNotes]
+            : HasOptionsSection ? [SectionGeneral, SectionOptions, SectionLook, SectionNotes]
+            : [SectionGeneral, SectionLook, SectionNotes];
         if (Sections.SequenceEqual(wanted)) return;
         var selected = SelectedSection;
         Sections.Clear();
@@ -475,7 +483,8 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
     public partial EditorSection? SelectedSection { get; set; }
 
     public bool ShowGeneral => SelectedSection?.Key is null or "general";
-    public bool ShowLogin => SelectedSection?.Key == "login";
+    /// <summary>Anmeldung steht unter der Verbindung auf derselben Seite (nicht bei Dokument und Zertifikat).</summary>
+    public bool ShowLogin => ShowGeneral && Type is not (ConnectionType.Document or ConnectionType.Certificate);
     public bool ShowSsh => SelectedSection?.Key == "ssh";
     public bool ShowRdp => SelectedSection?.Key == "rdp";
     public bool ShowLook => SelectedSection?.Key == "look";
@@ -485,12 +494,11 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
     private void GoTo(string key) => SelectedSection = Sections.First(s => s.Key == key);
     public override string Title => NewTitle ?? (IsNew ? $"Neue {ConnectionTypeInfo.DisplayName(Type)}-Sitzung" : $"{ConnectionTypeInfo.DisplayName(Type)}-Sitzung bearbeiten");
     public IReadOnlyList<FolderOption> Folders { get; }
-    public IReadOnlyList<ConnectionType> Types { get; } = Enum.GetValues<ConnectionType>();
     public bool HadPassword { get; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(Title), nameof(IsWeb), nameof(IsNotWeb), nameof(IsRdp), nameof(IsSsh), nameof(PortPlaceholder), nameof(TargetPreview), nameof(TypeName),
-        nameof(PreviewImage), nameof(HasPreviewImage), nameof(ShowPreviewGlyph), nameof(HostLabel), nameof(HostPlaceholder), nameof(ShowPort), nameof(ShowUsername))]
+        nameof(PreviewImage), nameof(HasPreviewImage), nameof(ShowPreviewGlyph), nameof(HostLabel), nameof(HostPlaceholder), nameof(ShowPort), nameof(ShowUsername), nameof(ShowLogin))]
     public partial ConnectionType Type { get; set; }
 
     public bool IsSsh => Type == ConnectionType.Ssh;
@@ -647,6 +655,29 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
     [ObservableProperty]
     public partial bool ShowPassword { get; set; }
 
+    /// <summary>Lädt das gespeicherte Passwort (nur beim Bearbeiten), damit das Auge es anzeigen kann.</summary>
+    public Func<Task<string?>>? LoadStoredPassword { get; init; }
+    private string? _loadedPassword;
+
+    /// <summary>Auge: Feld leer und Passwort gespeichert → gespeichertes Passwort laden und zeigen.</summary>
+    partial void OnShowPasswordChanged(bool value)
+    {
+        if (value && NewPassword.Length == 0 && HadPassword && !RemovePassword && LoadStoredPassword is { } load) _ = RevealStoredAsync(load);
+    }
+
+    private async Task RevealStoredAsync(Func<Task<string?>> load)
+    {
+        try
+        {
+            if (await load() is { Length: > 0 } stored && NewPassword.Length == 0)
+            {
+                _loadedPassword = stored;
+                NewPassword = stored;
+            }
+        }
+        catch (Exception ex) { Error = $"Passwort konnte nicht geladen werden: {ex.Message}"; }
+    }
+
     [ObservableProperty]
     public partial bool RemovePassword { get; set; }
 
@@ -699,7 +730,8 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
 
     public PasswordChange PasswordChange =>
         RemovePassword ? PasswordChange.Clear
-        : NewPassword.Length > 0 ? PasswordChange.Set(NewPassword)
+        // Nur angezeigtes, unverändertes Passwort nicht neu speichern.
+        : NewPassword.Length > 0 && NewPassword != _loadedPassword ? PasswordChange.Set(NewPassword)
         : PasswordChange.Keep;
 
     protected override Task<bool> ValidateAsync()
@@ -747,7 +779,7 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
         if (err is not null)
         {
             Error = err;
-            GoTo(err.StartsWith("Port-Weiterleitung") || err.StartsWith("SSH:") ? "ssh" : err.StartsWith("RD-Gateway") ? "rdp" : err.Contains("Benutzername") || err.Contains("Domäne") || err.Contains("OTP") ? "login" : "general");
+            GoTo(err.StartsWith("Port-Weiterleitung") || err.StartsWith("SSH:") ? "ssh" : err.StartsWith("RD-Gateway") ? "rdp" : "general");
             return Task.FromResult(false);
         }
 
@@ -874,7 +906,7 @@ public sealed partial class WelcomeDialogViewModel : DialogViewModel
     public WelcomeChoice Choice { get; private set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsStart), nameof(IsLocal), nameof(IsServer), nameof(SourceTitle), nameof(SourceIcon),
+    [NotifyPropertyChangedFor(nameof(IsStart), nameof(IsLocal), nameof(IsServer), nameof(SourceTitle), nameof(SourceIcon), nameof(SourceLogo), nameof(SourceHasLogo),
         nameof(SourceBrush), nameof(SourceText), nameof(Versions), nameof(GuideUrl), nameof(Kind))]
     public partial WelcomeSource? Source { get; set; }
 
@@ -900,6 +932,17 @@ public sealed partial class WelcomeDialogViewModel : DialogViewModel
         WelcomeSource.SqlServer => Controls.Icons.SqlServerMark,
         _ => Controls.Icons.LocalVault,
     };
+
+    /// <summary>Original-Logo des Datenbankservers bzw. IT-Desk-Logo bei lokaler Datei.</summary>
+    public Avalonia.Media.IImage? SourceLogo => Source switch
+    {
+        WelcomeSource.Local => Controls.VendorLogo.ItDeskFile,
+        WelcomeSource.PostgreSql => Controls.VendorLogo.For(ITDesk.Data.Server.ServerKind.PostgreSql),
+        WelcomeSource.SqlServer => Controls.VendorLogo.For(ITDesk.Data.Server.ServerKind.SqlServer),
+        _ => null,
+    };
+
+    public bool SourceHasLogo => SourceLogo is not null;
 
     public Avalonia.Media.IBrush SourceBrush => Source switch
     {
@@ -953,6 +996,47 @@ public sealed class ConfirmDialogViewModel(string title, string message, string 
     public string Message { get; } = message;
     public override string ConfirmText { get; } = confirmText;
     public override bool IsDanger { get; } = danger;
+}
+
+/// <summary>WinBox fehlt: automatisch von MikroTik installieren, Datei auswählen oder (macOS) Download öffnen.</summary>
+public sealed partial class WinBoxMissingDialogViewModel(string downloadUrl, Func<Task<string?>> pickFile) : DialogViewModel
+{
+    public override string Title => "WinBox nicht gefunden";
+    public override string ConfirmText => CanInstall ? "Automatisch installieren" : "Herunterladen";
+    public string DownloadUrl { get; } = downloadUrl;
+    public bool CanInstall => ITDesk.Protocols.Remote.WinBoxInstaller.IsSupported;
+    public string InstallHint => CanInstall
+        ? $"„Automatisch installieren“ lädt WinBox direkt bei MikroTik herunter und legt es unter {ITDesk.Protocols.Remote.WinBoxInstaller.InstallDirectory} ab – ohne Administratorrechte."
+        : "Unter macOS lädt „Herunterladen“ das WinBox-DMG im Browser; danach WinBox in „Programme“ ziehen.";
+
+    /// <summary>Ergebnis: Pfad zur WinBox-Datei (installiert oder ausgewählt).</summary>
+    public string? ProgramPath { get; private set; }
+
+    [ObservableProperty] public partial string? Progress { get; set; }
+
+    [RelayCommand]
+    private async Task PickFile()
+    {
+        var path = await pickFile();
+        if (string.IsNullOrEmpty(path)) return;
+        if (!File.Exists(path)) { Error = "Die Datei gibt es nicht."; return; }
+        ProgramPath = path;
+        await ConfirmCommand.ExecuteAsync(null);
+    }
+
+    protected override async Task<bool> ValidateAsync()
+    {
+        if (ProgramPath is not null) return true;
+        if (!CanInstall)
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(DownloadUrl) { UseShellExecute = true });
+            Error = "Nach der Installation erneut verbinden – IT-Desk findet WinBox dann unter „Programme“.";
+            return false;
+        }
+        var progress = new Progress<string>(p => Progress = p);
+        ProgramPath = await ITDesk.Protocols.Remote.WinBoxInstaller.InstallAsync(progress);
+        return true;
+    }
 }
 
 /// <summary>Unbekannter oder geänderter SSH-Host-Schlüssel.</summary>

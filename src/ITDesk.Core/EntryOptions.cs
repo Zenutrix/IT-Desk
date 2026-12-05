@@ -13,8 +13,16 @@ public static class EntryOptions
     public const int MaxValueLength = 500;
 
     // Allgemein
+    /// <summary>MAC-Adresse für Wake-on-LAN (alle Verbindungstypen).</summary>
+    public const string WolMac = "wol.mac";
+    /// <summary>Broadcast-Adresse für Wake-on-LAN (leer = 255.255.255.255).</summary>
+    public const string WolBroadcast = "wol.broadcast";
+    /// <summary>Vor dem Verbinden aufwecken.</summary>
+    public const string WolBefore = "wol.before";
     /// <summary>Webseite bzw. Web-Konsole im Standardbrowser statt im eingebetteten Tab öffnen.</summary>
     public const string WebExternal = "web.external";
+    /// <summary>WinBox als eigenes Fenster statt im Tab (Windows).</summary>
+    public const string WinBoxExternal = "winbox.external";
     /// <summary>VPN vor der Sitzung: rasdial | wireguard | openvpn.</summary>
     public const string VpnKind = "vpn.kind";
     /// <summary>Name des VPN-Profils (rasdial/OpenVPN) bzw. Pfad der WireGuard-Konfiguration.</summary>

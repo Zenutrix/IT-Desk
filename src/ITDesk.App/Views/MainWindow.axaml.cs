@@ -196,6 +196,7 @@ public partial class MainWindow : Window, IUiHost
     private NodeViewModel? _dragNode;
     private IReadOnlyList<Guid> _dragIds = [];
     private NodeViewModel? _dropHighlight;
+    private NodeViewModel? _dropLine;
 
     private void OnTreeSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
@@ -242,47 +243,91 @@ public partial class MainWindow : Window, IUiHost
         }
     }
 
-    /// <summary>Zielordner unter dem Zeiger: Ordner = dieser, freie Fläche = oberste Ebene, Sitzung = kein Ziel.</summary>
-    private bool TryGetDropTarget(DragEventArgs e, out Guid? target, out NodeViewModel? highlight)
+    /// <summary>Wohin beim Loslassen: Zielordner, ggf. Nachbarknoten (davor/dahinter) und was hervorgehoben wird.</summary>
+    private readonly record struct DropPlan(Guid? Target, Guid? Anchor, bool After, NodeViewModel? Highlight, NodeViewModel? LineNode, bool LineTop);
+
+    /// <summary>Zeile (Vorlage mit Tag „row“) des Knotens unter dem Zeiger.</summary>
+    private static Control? RowAt(object? source)
     {
-        target = null;
-        highlight = null;
+        if (source is not Visual v) return null;
+        if (v.FindAncestorOfType<Panel>(includeSelf: true) is { } p && FindRow(p) is { } direct) return direct;
+        return v.FindAncestorOfType<TreeViewItem>(includeSelf: true)?.GetVisualDescendants().OfType<Control>().FirstOrDefault(c => Equals(c.Tag, "row"));
+    }
+
+    private static Control? FindRow(Visual start)
+    {
+        for (Visual? v = start; v is not null and not TreeViewItem; v = v.GetVisualParent())
+            if (v is Control c && Equals(c.Tag, "row")) return c;
+        return null;
+    }
+
+    /// <summary>
+    /// Ablegen planen. Obere/untere Zeilenhälfte = davor/dahinter (nur wenn gleichartige Knoten gezogen werden),
+    /// Mitte eines Ordners = hinein, freie Fläche = oberste Ebene.
+    /// </summary>
+    private bool TryGetDropTarget(DragEventArgs e, out DropPlan plan)
+    {
+        plan = default;
         if (Vm is not { } vm || _dragIds.Count == 0 || !e.DataTransfer.Contains(TreeNodesFormat)) return false;
-        switch (NodeAt(e.Source))
+        var node = NodeAt(e.Source);
+        var row = node is null ? null : RowAt(e.Source);
+        var y = row is null ? 0.5 : Math.Clamp(e.GetPosition(row).Y / Math.Max(1, row.Bounds.Height), 0, 1);
+        switch (node)
         {
+            case FolderNodeViewModel folder when vm.AllFolders(_dragIds) && (y < 0.3 || y > 0.7):
+            {
+                var parent = folder.Parent?.Id;
+                plan = new DropPlan(parent, folder.Id, y > 0.7, folder.Parent, folder, y <= 0.7);
+                return vm.CanPlaceNodes(_dragIds, parent, folder.Id);
+            }
             case FolderNodeViewModel folder:
-                target = folder.Id;
-                highlight = folder;
-                break;
-            case null:
-                break;
+                plan = new DropPlan(folder.Id, null, false, folder, null, false);
+                return vm.CanMoveNodes(_dragIds, folder.Id);
+            case EntryNodeViewModel entry when vm.AllEntries(_dragIds):
+            {
+                var after = y >= 0.5;
+                plan = new DropPlan(entry.Entry.FolderId, entry.Id, after, entry.Parent, entry, !after);
+                return vm.CanPlaceNodes(_dragIds, entry.Entry.FolderId, entry.Id);
+            }
+            case EntryNodeViewModel entry:
+                plan = new DropPlan(entry.Entry.FolderId, null, false, entry.Parent, null, false);
+                return vm.CanMoveNodes(_dragIds, entry.Entry.FolderId);
             default:
-                return false;
+                plan = new DropPlan(null, null, false, null, null, false);
+                return vm.CanMoveNodes(_dragIds, null);
         }
-        return vm.CanMoveNodes(_dragIds, target);
     }
 
     private void OnTreeDragOver(object? sender, DragEventArgs e)
     {
-        var ok = TryGetDropTarget(e, out _, out var highlight);
+        var ok = TryGetDropTarget(e, out var plan);
         e.DragEffects = ok ? DragDropEffects.Move : DragDropEffects.None;
-        SetDropHighlight(ok ? highlight : null);
+        SetDropHighlight(ok ? plan.Highlight : null, ok ? plan.LineNode : null, plan.LineTop);
+        if (ok && Vm is { } vm)
+            vm.StatusText = plan.Anchor is null ? $"Loslassen verschiebt nach {vm.DropTargetName(plan.Target)}." : $"Loslassen sortiert in {vm.DropTargetName(plan.Target)} ein.";
         e.Handled = true;
     }
 
     private async void OnTreeDrop(object? sender, DragEventArgs e)
     {
-        var ok = TryGetDropTarget(e, out var target, out _);
+        var ok = TryGetDropTarget(e, out var plan);
         var ids = _dragIds;
         SetDropHighlight(null);
         e.Handled = true;
         if (!ok || Vm is not { } vm) return;
         e.DragEffects = DragDropEffects.Move;
-        await vm.MoveNodesAsync(ids, target);
+        await vm.DropNodesAsync(ids, plan.Target, plan.Anchor, plan.After);
     }
 
-    private void SetDropHighlight(NodeViewModel? node)
+    private void SetDropHighlight(NodeViewModel? node, NodeViewModel? line = null, bool top = false)
     {
+        if (_dropLine is not null && !ReferenceEquals(_dropLine, line)) _dropLine.DropLineTop = _dropLine.DropLineBottom = false;
+        _dropLine = line;
+        if (line is not null)
+        {
+            line.DropLineTop = top;
+            line.DropLineBottom = !top;
+        }
         if (ReferenceEquals(_dropHighlight, node)) return;
         if (_dropHighlight is not null) _dropHighlight.IsDropTarget = false;
         _dropHighlight = node;

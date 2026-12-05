@@ -12,7 +12,7 @@
         Icon="/Assets/itdesk.ico"
         Title="{Binding WindowTitle}"
         Width="1360" Height="840" MinWidth="900" MinHeight="560"
-        WindowStartupLocation="CenterScreen"
+        WindowStartupLocation="CenterScreen" WindowState="Maximized"
         Background="{DynamicResource AppBackgroundBrush}">
 
     <Design.DataContext>
@@ -38,9 +38,12 @@
         <DataTemplate DataType="vm:EntryDialogViewModel"><v:EntryDialogView /></DataTemplate>
         <DataTemplate DataType="vm:NewItemDialogViewModel"><v:NewItemDialogView /></DataTemplate>
         <DataTemplate DataType="vm:ConfirmDialogViewModel"><v:ConfirmDialogView /></DataTemplate>
+        <DataTemplate DataType="vm:WinBoxMissingDialogViewModel"><v:WinBoxMissingDialogView /></DataTemplate>
         <DataTemplate DataType="vm:HostKeyDialogViewModel"><v:HostKeyDialogView /></DataTemplate>
         <DataTemplate DataType="vm:CredentialsDialogViewModel"><v:CredentialsDialogView /></DataTemplate>
         <DataTemplate DataType="vm:PromptDialogViewModel"><v:PromptDialogView /></DataTemplate>
+        <DataTemplate DataType="vm:TwoFactorDialogViewModel"><v:TwoFactorDialogView /></DataTemplate>
+        <DataTemplate DataType="vm:NetworkCheckDialogViewModel"><v:NetworkCheckDialogView /></DataTemplate>
         <DataTemplate DataType="vm:FolderPickerDialogViewModel"><v:FolderPickerDialogView /></DataTemplate>
         <DataTemplate DataType="vm:SnippetsDialogViewModel"><v:SnippetsDialogView /></DataTemplate>
         <DataTemplate DataType="vm:OverviewTabViewModel"><v:OverviewView DataContext="{Binding MainViewModel}" /></DataTemplate>
@@ -49,12 +52,14 @@
         <DataTemplate DataType="vm:RdpTabViewModel"><v:RdpTabView /></DataTemplate>
         <DataTemplate DataType="vm:ConsoleTabViewModel"><v:ConsoleTabView /></DataTemplate>
         <DataTemplate DataType="vm:WebTabViewModel"><v:WebTabView /></DataTemplate>
+        <DataTemplate DataType="vm:AppWindowTabViewModel"><v:AppWindowTabView /></DataTemplate>
         <DataTemplate DataType="vm:DocumentTabViewModel"><v:DocumentTabView /></DataTemplate>
         <DataTemplate DataType="vm:TerminalSettingsDialogViewModel"><v:TerminalSettingsDialogView /></DataTemplate>
         <DataTemplate DataType="vm:SshKeysDialogViewModel"><v:SshKeysDialogView /></DataTemplate>
         <DataTemplate DataType="vm:HighlightDialogViewModel"><v:HighlightDialogView /></DataTemplate>
         <DataTemplate DataType="vm:QuickHighlightDialogViewModel"><v:QuickHighlightDialogView /></DataTemplate>
         <DataTemplate DataType="vm:ServerConnectDialogViewModel"><v:ServerConnectDialogView /></DataTemplate>
+        <DataTemplate DataType="vm:ServerEditDialogViewModel"><v:ServerEditDialogView /></DataTemplate>
         <DataTemplate DataType="vm:ServerSetupDialogViewModel"><v:ServerSetupDialogView /></DataTemplate>
         <DataTemplate DataType="vm:ChangePasswordDialogViewModel"><v:ChangePasswordDialogView /></DataTemplate>
         <DataTemplate DataType="vm:ServerUsersDialogViewModel"><v:ServerUsersDialogView /></DataTemplate>
@@ -124,6 +129,7 @@
                             <MenuItem Header="Syntax-Hervorhebung …" Command="{Binding ManageHighlightingCommand}" />
                             <MenuItem Header="Befehlsbausteine …" Command="{Binding ManageSnippetsCommand}" />
                             <MenuItem Header="SSH-Schlüssel …" Command="{Binding ManageSshKeysCommand}" />
+                            <MenuItem Header="{Binding TwoFactorMenuText}" Command="{Binding ToggleTwoFactorCommand}" IsVisible="{Binding TwoFactorSupported}" />
                             <Separator IsVisible="{Binding IsServerSource}" />
                             <MenuItem Header="Benutzer &amp; Rechte …" Command="{Binding ManageServerUsersCommand}" IsVisible="{Binding IsServerAdmin}" />
                             <MenuItem Header="Protokoll …" Command="{Binding ShowAuditLogCommand}" IsVisible="{Binding IsServerAdmin}" />
@@ -225,6 +231,21 @@
                             </StackPanel>
                             <TextBlock Grid.Row="1" Classes="ribLabel" Text="Zwischenablage" />
                         </Grid>
+
+                        <!-- Administration: nur für Administratoren einer Team-Datenbank -->
+                        <Rectangle Classes="ribSep" IsVisible="{Binding IsServerAdmin}" />
+                        <Grid RowDefinitions="*,Auto" IsVisible="{Binding IsServerAdmin}">
+                            <StackPanel Orientation="Horizontal" Spacing="2">
+                                <Button Classes="rib" Command="{Binding ManageServerUsersCommand}"
+                                        ToolTip.Tip="Benutzer anlegen, Rollen ändern, Zugänge sperren – neue Benutzer werden auch in der Datenbank angelegt">
+                                    <StackPanel><c:IconPath Data="{x:Static c:Icons.Users}" /><TextBlock Text="Benutzer" /></StackPanel>
+                                </Button>
+                                <Button Classes="rib" Command="{Binding ShowAuditLogCommand}" ToolTip.Tip="Protokoll: wer hat wann was geändert">
+                                    <StackPanel><c:IconPath Data="{x:Static c:Icons.Shield}" /><TextBlock Text="Protokoll" /></StackPanel>
+                                </Button>
+                            </StackPanel>
+                            <TextBlock Grid.Row="1" Classes="ribLabel" Text="Administration" />
+                        </Grid>
                     </StackPanel>
                 </ScrollViewer>
 
@@ -296,6 +317,16 @@
                                     </MenuItem>
                                 </MenuFlyout>
                             </Button.Flyout>
+                        </Button>
+
+                        <!-- Administration (nur Administratoren einer Team-Datenbank) -->
+                        <Rectangle Classes="cmdSep" IsVisible="{Binding IsServerAdmin}" />
+                        <Button Classes="cmd" Command="{Binding ManageServerUsersCommand}" IsVisible="{Binding IsServerAdmin}"
+                                ToolTip.Tip="Benutzer anlegen und verwalten – neue Benutzer werden auch in der Datenbank angelegt">
+                            <StackPanel Orientation="Horizontal"><c:IconPath Data="{x:Static c:Icons.Users}" /><TextBlock Text="Benutzer" /></StackPanel>
+                        </Button>
+                        <Button Classes="cmd" Command="{Binding ShowAuditLogCommand}" IsVisible="{Binding IsServerAdmin}" ToolTip.Tip="Protokoll">
+                            <StackPanel Orientation="Horizontal"><c:IconPath Data="{x:Static c:Icons.Shield}" /><TextBlock Text="Protokoll" /></StackPanel>
                         </Button>
                     </StackPanel>
                 </ScrollViewer>
@@ -530,6 +561,7 @@
                                 </TreeView.Styles>
                                 <TreeView.ItemTemplate>
                                     <TreeDataTemplate DataType="vm:NodeViewModel" ItemsSource="{Binding Children}">
+                                        <Panel Tag="row">
                                         <Border Classes.dropTarget="{Binding IsDropTarget}" BorderThickness="1" BorderBrush="Transparent" CornerRadius="3"
                                                 Padding="2,0" Margin="-3,0,0,0">
                                         <StackPanel Orientation="Horizontal" Spacing="6">
@@ -550,6 +582,12 @@
                                                        Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
                                         </StackPanel>
                                         </Border>
+                                        <!-- Einfügelinie beim Ziehen: Ablegen davor (oben) bzw. dahinter (unten) -->
+                                        <Border IsVisible="{Binding DropLineTop}" IsHitTestVisible="False" Height="2" CornerRadius="1" MinWidth="200"
+                                                VerticalAlignment="Top" Margin="-3,-3,0,0" Background="{DynamicResource AccentBrush}" />
+                                        <Border IsVisible="{Binding DropLineBottom}" IsHitTestVisible="False" Height="2" CornerRadius="1" MinWidth="200"
+                                                VerticalAlignment="Bottom" Margin="-3,0,0,-3" Background="{DynamicResource AccentBrush}" />
+                                        </Panel>
                                     </TreeDataTemplate>
                                 </TreeView.ItemTemplate>
                                 <TreeView.ContextMenu>
@@ -571,6 +609,12 @@
                                                 </MenuItem>
                                                 <MenuItem Header="Mit anderen Zugangsdaten …" Command="{Binding ConnectWithCredentialsCommand}" IsVisible="{Binding SelectedSupportsOtherCredentials}">
                                                     <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.Credentials}" Width="16" Height="16" /></MenuItem.Icon>
+                                                </MenuItem>
+                                                <MenuItem Header="Aufwecken (Wake-on-LAN)" Command="{Binding WakeSelectedCommand}" IsVisible="{Binding SelectedHasWol}">
+                                                    <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.Power}" Width="16" Height="16" /></MenuItem.Icon>
+                                                </MenuItem>
+                                                <MenuItem Header="Netzwerk prüfen …" Command="{Binding CheckNetworkCommand}" IsVisible="{Binding SelectedHasHost}">
+                                                    <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.Router}" Width="16" Height="16" /></MenuItem.Icon>
                                                 </MenuItem>
                                                 <MenuItem Header="Dateien (SFTP)" Command="{Binding OpenSftpCommand}" IsVisible="{Binding SelectedIsSsh}">
                                                     <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.Ftp}" Width="16" Height="16" /></MenuItem.Icon>

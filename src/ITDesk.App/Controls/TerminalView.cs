@@ -85,6 +85,9 @@ public sealed class TerminalView : Control
     private (long Line, int Col)? _selStart, _selEnd;
     private bool _selecting;
     private bool _mouseReported;
+    // Rechtsklick: beim Loslassen kopieren/einfügen bzw. (mit Umschalt) das Menü öffnen.
+    private bool _rightPending, _rightMenu;
+    private readonly ContextMenu _menu;
 
     public TerminalView()
     {
@@ -97,9 +100,9 @@ public sealed class TerminalView : Control
         ClipToBounds = true;
         Cursor = new Cursor(StandardCursorType.Ibeam);
 
-        var copy = new MenuItem { Header = "Kopieren", InputGesture = new KeyGesture(Key.C, KeyModifiers.Control | KeyModifiers.Shift) };
+        var copy = new MenuItem { Header = "Kopieren", InputGesture = new KeyGesture(Key.C, KeyModifiers.Control) };
         copy.Click += async (_, _) => await CopyAsync();
-        var paste = new MenuItem { Header = "Einfügen", InputGesture = new KeyGesture(Key.V, KeyModifiers.Control | KeyModifiers.Shift) };
+        var paste = new MenuItem { Header = "Einfügen", InputGesture = new KeyGesture(Key.V, KeyModifiers.Control) };
         paste.Click += async (_, _) => await PasteAsync();
         var all = new MenuItem { Header = "Alles markieren" };
         all.Click += (_, _) => SelectAll();
@@ -115,7 +118,9 @@ public sealed class TerminalView : Control
             highlight.IsVisible = HighlightRequested is not null;
             highlight.IsEnabled = HasSelection && SelectedText() is { } s && s.Trim().Length is > 0 and <= 200 && !s.Contains('\n');
         };
-        ContextMenu = menu;
+        // Kein ContextMenu-Property: Rechtsklick kopiert/fügt ein wie in Windows Terminal und PuTTY,
+        // das Menü kommt mit Umschalt+Rechtsklick oder der Menütaste.
+        _menu = menu;
     }
 
     /// <summary>„Markierten Text hervorheben“ gewählt (Text ohne Randleerzeichen).</summary>
@@ -707,7 +712,15 @@ public sealed class TerminalView : Control
         if (term is null) return;
         var props = e.GetCurrentPoint(this).Properties;
 
-        if (props.IsRightButtonPressed && term.MouseTracking == MouseTracking.None) return; // Kontextmenü
+        var shiftDown = (e.KeyModifiers & KeyModifiers.Shift) != 0;
+        if (props.IsRightButtonPressed && (term.MouseTracking == MouseTracking.None || shiftDown))
+        {
+            // Erst beim Loslassen handeln, sonst löst das Loslassen gleich einen Menüpunkt aus.
+            _rightPending = true;
+            _rightMenu = shiftDown;
+            e.Handled = true;
+            return;
+        }
         var button = props.IsLeftButtonPressed ? TermMouseButton.Left : props.IsMiddleButtonPressed ? TermMouseButton.Middle : TermMouseButton.Right;
         if (ReportMouse(e, button, release: false, motion: false))
         {
@@ -770,6 +783,15 @@ public sealed class TerminalView : Control
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
+        if (_rightPending && e.InitialPressMouseButton == Avalonia.Input.MouseButton.Right)
+        {
+            _rightPending = false;
+            e.Handled = true;
+            if (_rightMenu) _menu.Open(this);
+            else if (HasSelection) CopyAndClearSelection();
+            else _ = PasteAsync();
+            return;
+        }
         if (_mouseReported)
         {
             _mouseReported = false;
@@ -830,6 +852,14 @@ public sealed class TerminalView : Control
         }
     }
 
+    /// <summary>Markierung kopieren und aufheben (Strg+C, Rechtsklick).</summary>
+    private void CopyAndClearSelection()
+    {
+        _ = CopyAsync();
+        _selStart = _selEnd = null;
+        InvalidateVisual();
+    }
+
     private async Task CopyAsync()
     {
         if (SelectedText() is not { Length: > 0 } text) return;
@@ -875,14 +905,15 @@ public sealed class TerminalView : Control
         var shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
         var alt = (e.KeyModifiers & KeyModifiers.Alt) != 0;
 
-        // Eigene Kürzel
+        // Eigene Kürzel wie unter Windows üblich: Strg+V fügt ein, Strg+C kopiert eine Markierung
+        // (ohne Markierung bleibt Strg+C der Abbruch). Dazu die Terminal-Klassiker Strg+Umschalt+C/V und Strg/Umschalt+Einfg.
+        if (e.Key == Key.Apps && !ctrl && !alt) { _menu.Open(this); e.Handled = true; return; }
         if (ctrl && shift && !alt && e.Key == Key.C) { _ = CopyAsync(); e.Handled = true; return; }
-        if ((ctrl && shift && !alt && e.Key == Key.V) || (shift && !ctrl && e.Key == Key.Insert)) { _ = PasteAsync(); e.Handled = true; return; }
+        if ((ctrl && !alt && e.Key == Key.V) || (shift && !ctrl && !alt && e.Key == Key.Insert)) { _ = PasteAsync(); e.Handled = true; return; }
+        if (ctrl && !alt && e.Key == Key.Insert && !shift) { _ = CopyAsync(); e.Handled = true; return; }
         if (ctrl && !shift && !alt && e.Key == Key.C && HasSelection)
         {
-            _ = CopyAsync();
-            _selStart = _selEnd = null;
-            InvalidateVisual();
+            CopyAndClearSelection();
             e.Handled = true;
             return;
         }

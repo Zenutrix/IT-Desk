@@ -56,6 +56,12 @@ public sealed class SqlTestServer : ITestServer
         return await ServerBackend.ScalarAsync<long>(conn, null, "SELECT COUNT_BIG(*) FROM itdesk.folders", default);
     }
 
+    public async Task ExecAsSuperAsync(string sql)
+    {
+        await using var conn = await SuperAsync(Database);
+        await ServerBackend.ExecAsync(conn, null, sql, default);
+    }
+
     public async ValueTask DisposeAsync()
     {
         SqlConnection.ClearAllPools();
@@ -80,6 +86,7 @@ public class SqlDataSourceTests
     [SqlFact] public Task Offline_Conflict_Keeps_Copy() => ServerScenarios.Offline_Conflict_Keeps_Copy(Create);
     [SqlFact] public Task Folder_Acl_Restricts_Inherits_And_Is_Enforced_By_Server() => ServerScenarios.Folder_Acl_Restricts_Inherits_And_Is_Enforced_By_Server(Create);
     [SqlFact] public Task Audit_Log_Filter_And_Paging() => ServerScenarios.Audit_Log_Filter_And_Paging(Create);
+    [SqlFact] public Task Audit_Chain_Detects_Tampering() => ServerScenarios.Audit_Chain_Detects_Tampering(Create);
 
     [Fact]
     public void Script_Contains_No_Password()

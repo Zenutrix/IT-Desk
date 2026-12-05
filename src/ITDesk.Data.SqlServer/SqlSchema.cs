@@ -15,7 +15,7 @@ namespace ITDesk.Data.SqlServer;
 public static partial class SqlSchema
 {
     /// <summary>Schema-Stand, den dieses Programm erwartet und anlegen kann.</summary>
-    public const int CurrentVersion = 2;
+    public const int CurrentVersion = 3;
 
     /// <summary>Schema-Stand, den dieser Client dem Server meldet (Versionssperre per Row-Level-Security).</summary>
     public const int ClientSchema = 2;
@@ -41,7 +41,7 @@ public static partial class SqlSchema
     [GeneratedRegex(@"^\s*GO\s*$", RegexOptions.Multiline)]
     private static partial Regex GoRegex();
 
-    internal static readonly Migration[] Migrations = [new(1, Migration1.Replace("{{MIN_APP_VERSION}}", MinAppVersion)), new(2, Migration2)];
+    internal static readonly Migration[] Migrations = [new(1, Migration1.Replace("{{MIN_APP_VERSION}}", MinAppVersion)), new(2, Migration2), new(3, Migration3)];
 
     /// <summary>Spielt fehlende Migrationen ein (mit Sperre, damit zwei Clients nicht gleichzeitig migrieren).</summary>
     internal static async Task MigrateAsync(SqlConnection conn, IProgress<string>? progress, CancellationToken ct)
@@ -610,5 +610,69 @@ public static partial class SqlSchema
         GRANT SELECT, INSERT, UPDATE, DELETE ON itdesk.acl_members TO itdesk_admin;
         -- Clients vor Schema-Stand 2 kennen die Berechtigungen nicht (lokale Kopie würde verborgene Ordner behalten).
         UPDATE itdesk.schema_info SET min_client_schema = 2 WHERE id = 1;
+        """;
+
+    // ───────────────────────────── Migration 3 ─────────────────────────────
+    // Manipulationssicheres Protokoll (wie PostgreSQL-Migration 4): laufende Nummer (seq) und SHA-256-Kette (hash).
+    // Inhalt als UTF-16 (nvarchar), Längenangaben in Byte – siehe AuditChain.Canonical, muss exakt übereinstimmen.
+
+    private const string Migration3 = """
+        ALTER TABLE itdesk.audit ADD seq bigint NULL, hash varbinary(32) NULL;
+        GO
+        CREATE FUNCTION itdesk.fn_audit_canon(@seq bigint, @at datetimeoffset, @login nvarchar(128), @tbl nvarchar(32),
+          @item nvarchar(200), @op nvarchar(8), @version bigint) RETURNS varbinary(max) AS
+        BEGIN
+          RETURN CAST(CONCAT(N'itdesk-audit-v1', NCHAR(10), CONVERT(nvarchar(20), @seq),
+            NCHAR(10), CONVERT(nvarchar(20), DATEDIFF_BIG(microsecond, CONVERT(datetimeoffset, '1970-01-01T00:00:00+00:00'), @at)),
+            NCHAR(10), CONVERT(nvarchar(20), DATALENGTH(@login)), N':', @login,
+            NCHAR(10), CONVERT(nvarchar(20), DATALENGTH(@tbl)), N':', @tbl,
+            NCHAR(10), CONVERT(nvarchar(20), DATALENGTH(@item)), N':', @item,
+            NCHAR(10), CONVERT(nvarchar(20), DATALENGTH(@op)), N':', @op,
+            NCHAR(10), ISNULL(CONVERT(nvarchar(20), @version), N'')) AS varbinary(max));
+        END
+        GO
+        -- Bestehende Zeilen in der Reihenfolge ihrer Entstehung verketten.
+        DECLARE @n bigint = 0, @h varbinary(32) = CONVERT(varbinary(32), REPLICATE(CHAR(0), 32));
+        DECLARE @id bigint, @at datetimeoffset, @login nvarchar(128), @tbl nvarchar(32), @item nvarchar(200), @op nvarchar(8), @version bigint;
+        DECLARE c CURSOR LOCAL FAST_FORWARD FOR
+          SELECT id, at, login, tbl, item, op, version FROM itdesk.audit WITH (TABLOCKX, HOLDLOCK) ORDER BY id;
+        OPEN c;
+        FETCH NEXT FROM c INTO @id, @at, @login, @tbl, @item, @op, @version;
+        WHILE @@FETCH_STATUS = 0
+        BEGIN
+          SET @n += 1;
+          SET @h = HASHBYTES('SHA2_256', @h + itdesk.fn_audit_canon(@n, @at, @login, @tbl, @item, @op, @version));
+          UPDATE itdesk.audit SET seq = @n, hash = @h WHERE id = @id;
+          FETCH NEXT FROM c INTO @id, @at, @login, @tbl, @item, @op, @version;
+        END
+        CLOSE c;
+        DEALLOCATE c;
+        GO
+        CREATE UNIQUE INDEX ux_audit_seq ON itdesk.audit(seq) WHERE seq IS NOT NULL;
+        GO
+        CREATE TRIGGER itdesk.trg_audit_chain ON itdesk.audit AFTER INSERT AS
+        BEGIN
+          SET NOCOUNT ON;
+          DECLARE @r int;
+          EXEC @r = sp_getapplock @Resource = N'itdesk_audit', @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 30000;
+          IF @r < 0 THROW 50001, N'Das Protokoll ist gerade gesperrt. Bitte noch einmal versuchen.', 1;
+          DECLARE @seq bigint, @prev varbinary(32);
+          SELECT TOP (1) @seq = seq, @prev = hash FROM itdesk.audit WITH (UPDLOCK) WHERE seq IS NOT NULL ORDER BY seq DESC;
+          SET @seq = ISNULL(@seq, 0);
+          SET @prev = ISNULL(@prev, CONVERT(varbinary(32), REPLICATE(CHAR(0), 32)));
+          DECLARE @id bigint, @at datetimeoffset, @login nvarchar(128), @tbl nvarchar(32), @item nvarchar(200), @op nvarchar(8), @version bigint;
+          DECLARE c CURSOR LOCAL FAST_FORWARD FOR SELECT id, at, login, tbl, item, op, version FROM inserted ORDER BY id;
+          OPEN c;
+          FETCH NEXT FROM c INTO @id, @at, @login, @tbl, @item, @op, @version;
+          WHILE @@FETCH_STATUS = 0
+          BEGIN
+            SET @seq += 1;
+            SET @prev = HASHBYTES('SHA2_256', @prev + itdesk.fn_audit_canon(@seq, @at, @login, @tbl, @item, @op, @version));
+            UPDATE itdesk.audit SET seq = @seq, hash = @prev WHERE id = @id;
+            FETCH NEXT FROM c INTO @id, @at, @login, @tbl, @item, @op, @version;
+          END
+          CLOSE c;
+          DEALLOCATE c;
+        END
         """;
 }

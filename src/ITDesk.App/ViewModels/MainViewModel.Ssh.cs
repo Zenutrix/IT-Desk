@@ -41,6 +41,7 @@ public partial class MainViewModel
                 {
                     Keys = options.Keys,
                     UseAgent = options.UseAgent,
+                    AllowLegacyAlgorithms = options.AllowLegacyAlgorithms,
                 };
             }
             previous = hopOptions with { Jump = previous };
@@ -67,6 +68,7 @@ public partial class MainViewModel
             Keys = keys,
             UseAgent = entry.UseAgent,
             Forwards = entry.PortForwards,
+            AllowLegacyAlgorithms = entry.SshExtras?.AllowLegacyAlgorithms ?? false,
         };
     }
 

@@ -145,6 +145,8 @@ public sealed class SqlBackend : ServerBackend
 
     public override IsolationLevel SnapshotIsolation => IsolationLevel.Snapshot;
 
+    public override System.Text.Encoding AuditEncoding => System.Text.Encoding.Unicode;
+
     // ---- Sperren und Abgleich ----
 
     public override Task LockVaultAsync(DbConnection conn, DbTransaction tx, bool exclusive, CancellationToken ct) =>

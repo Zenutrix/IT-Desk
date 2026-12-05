@@ -23,6 +23,7 @@ public sealed partial class SshExtrasEditorViewModel : ViewModelBase
             .Select(e => new ChoiceOption(e.Id, $"{e.Name}  ·  {e.Host}"))];
 
         KeyFilePath = entry.SshExtras?.KeyFilePath ?? "";
+        AllowLegacyAlgorithms = entry.SshExtras?.AllowLegacyAlgorithms ?? false;
         foreach (var hop in JumpChain.HopsOf(entry)) Hops.Add(JumpHopRow.From(hop, SessionChoices));
 
         Terminal = new TerminalOverrideEditorViewModel(entry.TerminalOverride);
@@ -34,6 +35,9 @@ public sealed partial class SshExtrasEditorViewModel : ViewModelBase
     // ---- Schlüsseldatei ----
 
     [ObservableProperty] public partial string KeyFilePath { get; set; }
+
+    /// <summary>Ältere SSH-Verfahren für alte Geräte.</summary>
+    [ObservableProperty] public partial bool AllowLegacyAlgorithms { get; set; }
 
     [RelayCommand]
     private async Task BrowseKeyFile()
@@ -104,7 +108,12 @@ public sealed partial class SshExtrasEditorViewModel : ViewModelBase
         }
         else entry.JumpHostId = null;
 
-        var extras = new SshExtras { KeyFilePath = string.IsNullOrWhiteSpace(KeyFilePath) ? null : KeyFilePath.Trim(), JumpHops = hops };
+        var extras = new SshExtras
+        {
+            KeyFilePath = string.IsNullOrWhiteSpace(KeyFilePath) ? null : KeyFilePath.Trim(),
+            JumpHops = hops,
+            AllowLegacyAlgorithms = AllowLegacyAlgorithms,
+        };
         entry.SshExtras = extras.IsEmpty ? null : extras;
     }
 }

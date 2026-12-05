@@ -20,6 +20,9 @@ public sealed record NewItemKind(
     bool IsAvailable = true)
 {
     public bool IsComingSoon => !IsAvailable;
+    /// <summary>Herstellerlogo statt Symbol (TeamViewer, AnyDesk …).</summary>
+    public IImage? Logo => Type is { } t ? VendorLogo.ForType(t) : null;
+    public bool HasLogo => Logo is not null;
     public double ItemOpacity => IsAvailable ? 1.0 : 0.5;
 }
 
@@ -140,6 +143,7 @@ public sealed partial class NewItemDialogViewModel : DialogViewModel
             Session(ConnectionType.AnyDesk, "Fernwartung über AnyDesk-ID oder Alias – Passwort wird automatisch übergeben", "Fernwartung"),
             Session(ConnectionType.Credential, "Benutzername, Passwort und Einmalcode ohne Verbindung – z. B. Portale, WLAN, Lizenzen", "Organisation"),
             Session(ConnectionType.Document, "Notiz bzw. Dokumentation in Markdown, verschlüsselt in der Datei", "Wissen"),
+            Session(ConnectionType.Certificate, "TLS-Zertifikat mit Ablaufdatum, Namen und Fingerabdruck – PEM einfügen", "Organisation"),
             Session(ConnectionType.Telnet, "Ältere Netzwerkgeräte und Konsolenserver ohne SSH – unverschlüsselt", "Terminal"),
             Session(ConnectionType.Serial, "Konsolenkabel (COM/USB) mit Baudrate, Parität und Flusssteuerung pro Sitzung", "Terminal"),
             Session(ConnectionType.PowerShell, "Windows-Fernverwaltung per PowerShell-Remoting (Enter-PSSession)", "Terminal"),
@@ -147,6 +151,7 @@ public sealed partial class NewItemDialogViewModel : DialogViewModel
             Session(ConnectionType.Ftp, "Dateibrowser für FTP und FTPS (TLS) – Dateien über SSH: Kontextmenü einer SSH-Sitzung", "Dateien"),
             Session(ConnectionType.Smb, "Windows-Freigabe mit gespeicherten Zugangsdaten im Explorer öffnen", "Dateien"),
             Session(ConnectionType.VmConsole, "Proxmox- oder ESXi-Konsole im Tab, Hyper-V über vmconnect", "Infrastruktur"),
+            Session(ConnectionType.WinBox, "MikroTik-Router über WinBox – per IP, Name oder MAC-Adresse, mit automatischer Anmeldung", "Infrastruktur"),
             Session(ConnectionType.Ipmi, "iDRAC, iLO, IPMI: Weboberfläche im Tab, optional Seriell über LAN (SOL)", "Infrastruktur"),
             Session(ConnectionType.Database, "SQL Server, PostgreSQL, MySQL – mit SSMS, sqlcmd, psql oder DBeaver", "Infrastruktur"),
             Session(ConnectionType.RustDesk, "Fernwartung über die RustDesk-ID – Passwort wird bereitgelegt", "Fernwartung"),

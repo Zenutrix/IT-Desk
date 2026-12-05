@@ -41,6 +41,26 @@ public static class TreeMoves
         return result;
     }
 
+    /// <summary>Reihenfolge unter Geschwistern: selbst gewählte Position zuerst, der Rest alphabetisch dahinter.</summary>
+    public static IOrderedEnumerable<T> Ordered<T>(IEnumerable<T> siblings, IComparer<string> names) where T : ItemBase =>
+        siblings.OrderBy(s => s.SortOrder is null ? 1 : 0).ThenBy(s => s.SortOrder ?? 0).ThenBy(s => s.Name, names);
+
+    /// <summary>
+    /// Neue Reihenfolge nach dem Ablegen: <paramref name="moving"/> (in ihrer bisherigen Reihenfolge) wird vor bzw. hinter
+    /// <paramref name="anchorId"/> in <paramref name="siblings"/> eingefügt (ohne Anker: ans Ende). Liefert alle Geschwister
+    /// mit fortlaufender Position (10, 20, 30 …) – Abstände lassen spätere Einzelverschiebungen ohne Umnummerieren zu.
+    /// </summary>
+    public static IReadOnlyList<(Guid Id, int SortOrder)> Reorder(IReadOnlyList<Guid> siblings, IReadOnlyList<Guid> moving, Guid? anchorId, bool after)
+    {
+        ArgumentNullException.ThrowIfNull(siblings);
+        ArgumentNullException.ThrowIfNull(moving);
+        var movingSet = moving.ToHashSet();
+        var rest = siblings.Where(id => !movingSet.Contains(id)).ToList();
+        var index = anchorId is { } a && rest.IndexOf(a) is var i and >= 0 ? (after ? i + 1 : i) : rest.Count;
+        rest.InsertRange(index, moving.Distinct());
+        return rest.Select((id, n) => (id, (n + 1) * 10)).ToList();
+    }
+
     private static bool HasSelectedAncestor(Guid? start, HashSet<Guid> selectedFolders, Dictionary<Guid, Guid?> parents)
     {
         var seen = new HashSet<Guid>();

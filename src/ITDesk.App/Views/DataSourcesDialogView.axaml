@@ -89,6 +89,10 @@
                                             <Button Classes="icon" ToolTip.Tip="Nach unten" Command="{Binding $parent[ItemsControl].((vm:DataSourcesDialogViewModel)DataContext).MoveDownCommand}" CommandParameter="{Binding}">
                                                 <c:IconPath Data="{x:Static c:Icons.ChevronDown}" Width="15" Height="15" />
                                             </Button>
+                                            <Button Classes="icon" ToolTip.Tip="{Binding EditToolTip}" IsVisible="{Binding CanEdit}"
+                                                    Command="{Binding $parent[ItemsControl].((vm:DataSourcesDialogViewModel)DataContext).EditCommand}" CommandParameter="{Binding}">
+                                                <c:IconPath Data="{x:Static c:Icons.Edit}" Width="15" Height="15" />
+                                            </Button>
                                             <Button Classes="icon" ToolTip.Tip="Im Ordner zeigen" IsVisible="{Binding IsFile}"
                                                     Command="{Binding $parent[ItemsControl].((vm:DataSourcesDialogViewModel)DataContext).ShowInFolderCommand}" CommandParameter="{Binding}">
                                                 <c:IconPath Data="{x:Static c:Icons.FolderOpen}" Width="15" Height="15" />

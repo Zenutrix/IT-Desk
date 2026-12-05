@@ -97,6 +97,8 @@ public sealed class PgBackend : ServerBackend
 
     public override IsolationLevel SnapshotIsolation => IsolationLevel.RepeatableRead;
 
+    public override System.Text.Encoding AuditEncoding => System.Text.Encoding.UTF8;
+
     // ---- Sperren und Abgleich ----
 
     public override Task LockVaultAsync(DbConnection conn, DbTransaction tx, bool exclusive, CancellationToken ct) =>

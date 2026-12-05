@@ -101,9 +101,10 @@ public partial class MainViewModel
                      nameof(OpenSelectionHeader), nameof(DeleteHeader), nameof(ShowFolderPermissions), nameof(TreeSelection),
                      nameof(CanOpenSelectedFolder), nameof(OpenFolderHeader), nameof(SelectedHasUsername), nameof(SelectedHasPassword),
                      nameof(SelectedHasUsernameAndPassword), nameof(SelectedHasHost), nameof(SelectedHasUrl), nameof(SelectedHasDomain),
-                     nameof(SelectedHasOtp), nameof(SelectedIsSsh), nameof(SelectedIsEmbeddable), nameof(SelectedIsIpmi), nameof(SelectedCanOpenWith),
+                     nameof(SelectedHasOtp), nameof(SelectedHasWol), nameof(SelectedIsSsh), nameof(SelectedIsEmbeddable), nameof(SelectedIsIpmi), nameof(SelectedCanOpenWith),
                      nameof(SelectedSupportsOtherCredentials)])
             OnPropertyChanged(name);
+        RefreshDashboard();
         OpenFolderCommand.NotifyCanExecuteChanged();
         ConnectWithCredentialsCommand.NotifyCanExecuteChanged();
         DuplicateCommand.NotifyCanExecuteChanged();
@@ -259,6 +260,99 @@ public partial class MainViewModel
 
     /// <summary>Ids der markierten Knoten für Drag &amp; Drop: die ganze Markierung, wenn der gezogene Knoten dazugehört.</summary>
     public IReadOnlyList<Guid> DragIdsFor(NodeViewModel dragged) => TreeSelection.Contains(dragged) ? TopLevelSelectionIds() : [dragged.Id];
+
+    /// <summary>Name des Zielordners für Hinweise („Kunden“ bzw. „oberste Ebene“).</summary>
+    public string DropTargetName(Guid? target) =>
+        target is { } t && _folders.TryGetValue(t, out var f) ? $"„{f.Name}“" : "die oberste Ebene";
+
+    /// <summary>Gehören alle Ids zu Ordnern bzw. alle zu Sitzungen? Nur dann lässt sich eine Position (davor/dahinter) wählen.</summary>
+    public bool AllFolders(IReadOnlyList<Guid> ids) => ids.Count > 0 && ids.All(_folders.ContainsKey);
+    public bool AllEntries(IReadOnlyList<Guid> ids) => ids.Count > 0 && ids.All(_entries.ContainsKey);
+
+    /// <summary>Ablegen vor/hinter <paramref name="anchorId"/> im Ordner <paramref name="target"/> möglich? (Auch im selben Ordner – Reihenfolge ändern.)</summary>
+    public bool CanPlaceNodes(IReadOnlyList<Guid> ids, Guid? target, Guid anchorId)
+    {
+        if (_source is null || ids.Count == 0 || ids.Contains(anchorId) || (target is { } t && !_folders.ContainsKey(t))) return false;
+        return ids.All(id => !_folders.ContainsKey(id) || TreeMoves.CanMoveFolder(_folders.Values, id, target));
+    }
+
+    /// <summary>
+    /// Ablegen per Drag &amp; Drop: in einen Ordner (<paramref name="anchorId"/> = null) oder vor/hinter einen Knoten.
+    /// Ordner, die dabei in einen anderen Ordner wandern, erst nach Rückfrage; Umsortieren im selben Ordner ohne.
+    /// </summary>
+    public async Task DropNodesAsync(IReadOnlyList<Guid> ids, Guid? target, Guid? anchorId = null, bool after = false)
+    {
+        var folders = ids.Where(_folders.ContainsKey).Select(id => _folders[id]).Where(f => f.ParentId != target).ToList();
+        if (folders.Count > 0)
+        {
+            var what = folders.Count == 1 ? $"den Ordner „{folders[0].Name}“" : $"{folders.Count} Ordner";
+            var others = ids.Count - folders.Count;
+            var extra = others > 0 ? $" und {(others == 1 ? "eine weitere Sitzung" : $"{others} weitere Sitzungen")}" : "";
+            var message = $"Willst du {what}{extra} samt Inhalt wirklich nach {DropTargetName(target)} verschieben?";
+            if (!await ShowDialogAsync(new ConfirmDialogViewModel("Ordner verschieben", message, "Verschieben", danger: false, Controls.Icons.Folder)))
+            {
+                StatusText = "Verschieben abgebrochen.";
+                return;
+            }
+        }
+        if (anchorId is { } anchor) await PlaceNodesAsync(ids, target, anchor, after);
+        else await MoveNodesAsync(ids, target);
+    }
+
+    /// <summary>Gleichartige Knoten (nur Ordner oder nur Sitzungen) vor/hinter <paramref name="anchorId"/> einsortieren und Reihenfolge speichern.</summary>
+    private async Task PlaceNodesAsync(IReadOnlyList<Guid> ids, Guid? target, Guid anchorId, bool after)
+    {
+        if (_source is null) return;
+        var foldersMode = _folders.ContainsKey(anchorId);
+        IReadOnlyList<Guid> siblings = foldersMode
+            ? TreeMoves.Ordered(_folders.Values.Where(f => f.ParentId == target), NameComparer).Select(f => f.Id).ToList()
+            : TreeMoves.Ordered(_entries.Values.Where(e => e.FolderId == target), NameComparer).Select(e => e.Id).ToList();
+        var moving = ids.Where(id => foldersMode ? _folders.ContainsKey(id) : _entries.ContainsKey(id)).ToList();
+        if (moving.Count == 0) return;
+        try
+        {
+            foreach (var (id, order) in TreeMoves.Reorder(siblings, moving, anchorId, after))
+            {
+                if (foldersMode)
+                {
+                    var f = _folders[id];
+                    if (f.ParentId == target && f.SortOrder == order) continue;
+                    var copy = f.Clone();
+                    copy.ParentId = target;
+                    copy.SortOrder = order;
+                    await _source.SaveFolderAsync(copy);
+                    _folders[id] = copy;
+                }
+                else
+                {
+                    var e = _entries[id];
+                    if (e.FolderId == target && e.SortOrder == order) continue;
+                    var copy = e.Clone();
+                    copy.FolderId = target;
+                    copy.SortOrder = order;
+                    await _source.SaveEntryAsync(copy, PasswordChange.Keep);
+                    _entries[id] = copy;
+                }
+            }
+        }
+        catch (ConflictException ex)
+        {
+            StatusText = ex.Message;
+            await ReloadFromSourceAsync();
+            return;
+        }
+        catch (Exception ex)
+        {
+            StatusText = $"Verschieben fehlgeschlagen: {ex.Message}";
+            RebuildTree();
+            return;
+        }
+        RefreshDocumentTabs();
+        ExpandPathTo(target);
+        RebuildTree();
+        SelectById(moving[^1]);
+        StatusText = (moving.Count == 1 ? "1 Element" : $"{moving.Count} Elemente") + $" in {DropTargetName(target)} einsortiert.";
+    }
 
     /// <summary>Verschiebt Einträge und Ordner (Drag &amp; Drop, „Verschieben nach …“). Ungültige Ordner-Ziele werden übersprungen.</summary>
     public async Task MoveNodesAsync(IReadOnlyList<Guid> ids, Guid? target)

@@ -45,7 +45,7 @@
                 <Button x:Name="First" Classes="tile" Command="{Binding PickCommand}" CommandParameter="{x:Static vm:WelcomeSource.Local}">
                     <StackPanel>
                         <Border Classes="logo">
-                            <c:IconPath Data="{x:Static c:Icons.LocalVault}" Stroke="{x:Static c:Icons.LocalSourceBrush}" Width="30" Height="30" />
+                            <Image Source="{x:Static c:VendorLogo.ItDeskFile}" Width="30" Height="30" />
                         </Border>
                         <TextBlock Text="Lokal" FontWeight="SemiBold" FontSize="15" HorizontalAlignment="Center" />
                         <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" TextAlignment="Center" Margin="0,4,0,0"
@@ -55,7 +55,7 @@
                 <Button Grid.Column="1" Classes="tile" Command="{Binding PickCommand}" CommandParameter="{x:Static vm:WelcomeSource.PostgreSql}">
                     <StackPanel>
                         <Border Classes="logo">
-                            <c:IconPath Data="{x:Static c:Icons.PostgreSqlMark}" Stroke="{x:Static c:Icons.PostgreSqlBrush}" Width="30" Height="30" />
+                            <Image Source="{DynamicResource PostgreSqlLogo}" Width="30" Height="30" />
                         </Border>
                         <TextBlock Text="PostgreSQL" FontWeight="SemiBold" FontSize="15" HorizontalAlignment="Center" />
                         <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" TextAlignment="Center" Margin="0,4,0,0"
@@ -65,7 +65,7 @@
                 <Button Grid.Column="2" Classes="tile" Command="{Binding PickCommand}" CommandParameter="{x:Static vm:WelcomeSource.SqlServer}">
                     <StackPanel>
                         <Border Classes="logo">
-                            <c:IconPath Data="{x:Static c:Icons.SqlServerMark}" Stroke="{x:Static c:Icons.SqlServerBrush}" Width="30" Height="30" />
+                            <Image Source="{DynamicResource SqlServerLogo}" Width="30" Height="30" />
                         </Border>
                         <TextBlock Text="SQL Server" FontWeight="SemiBold" FontSize="15" HorizontalAlignment="Center" />
                         <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" TextAlignment="Center" Margin="0,4,0,0"
@@ -83,7 +83,10 @@
         <StackPanel IsVisible="{Binding !IsStart}">
             <Grid ColumnDefinitions="Auto,*">
                 <Border Classes="logo" Margin="0,0,14,0" VerticalAlignment="Top">
-                    <c:IconPath Data="{Binding SourceIcon}" Stroke="{Binding SourceBrush}" Width="30" Height="30" />
+                    <Panel>
+                        <c:IconPath Data="{Binding SourceIcon}" Stroke="{Binding SourceBrush}" Width="30" Height="30" IsVisible="{Binding !SourceHasLogo}" />
+                        <Image Source="{Binding SourceLogo}" Width="30" Height="30" IsVisible="{Binding SourceHasLogo}" />
+                    </Panel>
                 </Border>
                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
                     <TextBlock Text="{Binding SourceTitle}" FontSize="18" FontWeight="SemiBold" />

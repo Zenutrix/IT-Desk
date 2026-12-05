@@ -24,6 +24,9 @@ public sealed record SshConnectOptions(string Host, int Port, string Username, s
     public SshConnectOptions? Jump { get; init; }
 
     public IReadOnlyList<PortForward> Forwards { get; init; } = [];
+
+    /// <summary>Ältere Verfahren erlauben (SHA-1, CBC, 3DES, hmac-md5, ssh-dss) – nur für alte Geräte.</summary>
+    public bool AllowLegacyAlgorithms { get; init; }
 }
 
 /// <summary>Rückfrage des Servers (keyboard-interactive, z. B. Einmalcode).</summary>
@@ -51,6 +54,7 @@ public abstract class SshConnectionBase : IDisposable
     private string? _failedHop;
     private bool _hostKeyRejected;
     private bool _promptCanceled;
+    private bool _stageLegacy;
 
     /// <summary>Prüft den Host-Schlüssel; true = vertrauen. Wird auf einem Hintergrund-Thread aufgerufen.</summary>
     public Func<HostKeyInfo, Task<bool>>? VerifyHostKey { get; set; }
@@ -100,6 +104,7 @@ public abstract class SshConnectionBase : IDisposable
                 if (i == 0) (connectHost, connectPort) = (hopHost, hop.Port);
                 _stage = $"Jump-Host {hopHost}: ";
                 _failedHop = hopHost;
+                _stageLegacy = hop.AllowLegacyAlgorithms;
                 var jc = new SshClient(BuildConnectionInfo(connectHost, connectPort, hop, hopHost));
                 jc.KeepAliveInterval = TimeSpan.FromSeconds(30);
                 jc.HostKeyReceived += (_, e) => OnHostKey(hopHost, hop.Port, e);
@@ -118,6 +123,7 @@ public abstract class SshConnectionBase : IDisposable
 
             _stage = "";
             _failedHop = null;
+            _stageLegacy = options.AllowLegacyAlgorithms;
             client = create(BuildConnectionInfo(connectHost, connectPort, options, host));
             client.KeepAliveInterval = TimeSpan.FromSeconds(30);
             // Host-Schlüssel immer gegen das eigentliche Ziel prüfen (nicht gegen den lokalen Tunnel).
@@ -205,10 +211,12 @@ public abstract class SshConnectionBase : IDisposable
         };
         methods.Add(ki);
 
-        return new ConnectionInfo(host, port, o.Username, [.. methods])
+        var info = new ConnectionInfo(host, port, o.Username, [.. methods])
         {
             Timeout = TimeSpan.FromSeconds(15),
         };
+        SshAlgorithms.Apply(info, o.AllowLegacyAlgorithms);
+        return info;
     }
 
     private static bool LooksLikePasswordPrompt(string? prompt) =>
@@ -269,6 +277,9 @@ public abstract class SshConnectionBase : IDisposable
                 _ => $"Netzwerkfehler: {se.Message}",
             }, ex),
             SshOperationTimeoutException => new SshConnectException(SshErrorKind.Network, "Zeitüberschreitung beim Verbinden.", ex),
+            SshConnectionException when !_stageLegacy && SshAlgorithms.IsNegotiationFailure(ex) => new SshConnectException(SshErrorKind.Other,
+                $"Kein gemeinsames Verschlüsselungsverfahren ({ex.Message}). Das Gerät verlangt vermutlich ältere Verfahren: "
+                + "aktiviere in der Sitzung unter SSH „Ältere Verfahren erlauben“.", ex),
             SshConnectionException => new SshConnectException(SshErrorKind.Network, $"Verbindung fehlgeschlagen: {ex.Message}", ex),
             ObjectDisposedException => new SshConnectException(SshErrorKind.Canceled, "Verbindungsaufbau abgebrochen.", ex),
             _ => new SshConnectException(SshErrorKind.Other, ex.Message, ex),

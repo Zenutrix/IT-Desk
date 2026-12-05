@@ -24,6 +24,9 @@ public sealed record TlsOption(TlsMode Mode, string Name)
 /// <summary>Auswahl des Datenbankservers.</summary>
 public sealed record ServerKindOption(ServerKind Kind, string Name, string Versions)
 {
+    /// <summary>Original-Logo des Datenbankservers.</summary>
+    public Avalonia.Media.IImage? Logo => Controls.VendorLogo.For(Kind);
+
     public static IReadOnlyList<ServerKindOption> All { get; } =
     [
         new(ServerKind.PostgreSql, "PostgreSQL", "Version 14 bis 18"),
@@ -238,6 +241,27 @@ public sealed partial class ServerConnectDialogViewModel : ServerDialogBase
             Error = ex.Message;
         }
         return false;
+    }
+}
+
+/// <summary>Datenquellen verwalten → Bearbeiten: Server, Port, Datenbank, Benutzer und TLS ändern (ohne zu verbinden).</summary>
+public sealed partial class ServerEditDialogViewModel : ServerDialogBase
+{
+    public ServerEditDialogViewModel(ServerProfile profile) : base(profile) => Username = profile.Username;
+
+    public override string Title => "Datenquelle bearbeiten";
+    public override string ConfirmText => "Speichern";
+
+    [ObservableProperty]
+    public partial string Username { get; set; } = "";
+
+    /// <summary>Geänderte Verbindung nach „Speichern“.</summary>
+    public ServerProfile? Changed { get; private set; }
+
+    protected override Task<bool> ValidateAsync()
+    {
+        Changed = BuildProfile(Username.Trim().ToLowerInvariant());
+        return Task.FromResult(Changed is not null);
     }
 }
 

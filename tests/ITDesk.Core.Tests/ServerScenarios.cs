@@ -442,4 +442,38 @@ public static class ServerScenarios
         var past = await adminDs.GetAuditAsync(new AuditQuery(To: DateTimeOffset.UtcNow.AddHours(1), From: DateTimeOffset.UtcNow.AddHours(-1)));
         Assert.Equal(all.Total, past.Total);
     }
+
+    public static async Task Audit_Chain_Detects_Tampering(Func<ITestServer> create)
+    {
+        var (server, admin) = await SetUpAsync(create);
+        await using var _ = server;
+        await using var adminDs = await ServerDataSource.OpenAsync(server.As(admin), AdminPw);
+        var folder = new Folder { Name = "Kette – Ordner ä€😀" };
+        await adminDs.SaveFolderAsync(folder);
+        var entry = new Entry { Name = "Kette", FolderId = folder.Id, Type = ConnectionType.Ssh, Host = "k" };
+        await adminDs.SaveEntryAsync(entry, PasswordChange.Keep);
+        entry.Notes = "2";
+        await adminDs.SaveEntryAsync(entry, PasswordChange.Keep);
+        var anna = server.Login("anna");
+        await adminDs.CreateUserAsync(anna, null, ServerRole.User, "Start-Anna-1");
+        await adminDs.SetFolderAclAsync(folder.Id, [new FolderAclMember(anna, true)]);
+
+        var ok = await adminDs.VerifyAuditAsync(null);
+        Assert.Equal(AuditChainStatus.Intact, ok.Status);
+        Assert.True(ok.Checked >= 6, ok.Message);
+        var anchor = ok.Latest!;
+
+        // Weitere Änderung: Kette wächst, der alte Anker bleibt gültig.
+        entry.Notes = "3";
+        await adminDs.SaveEntryAsync(entry, PasswordChange.Keep);
+        var grown = await adminDs.VerifyAuditAsync(anchor);
+        Assert.Equal(AuditChainStatus.Intact, grown.Status);
+        Assert.Equal(ok.Checked + 1, grown.Checked);
+
+        // Jemand mit Datenbankrechten ändert eine Zeile direkt.
+        await server.ExecAsSuperAsync("UPDATE itdesk.audit SET login = 'mallory' WHERE seq = 3");
+        var broken = await adminDs.VerifyAuditAsync(anchor);
+        Assert.Equal(AuditChainStatus.Broken, broken.Status);
+        Assert.Equal(3, broken.FirstBadSeq);
+    }
 }

@@ -11,8 +11,8 @@
             <StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="10">
                     <Panel>
-                        <c:IconPath Data="{x:Static c:Icons.PostgreSqlMark}" Stroke="{x:Static c:Icons.PostgreSqlBrush}" Width="22" Height="22" IsVisible="{Binding !IsSqlServer}" />
-                        <c:IconPath Data="{x:Static c:Icons.SqlServerMark}" Stroke="{x:Static c:Icons.SqlServerBrush}" Width="22" Height="22" IsVisible="{Binding IsSqlServer}" />
+                        <Image Source="{DynamicResource PostgreSqlLogo}" Width="22" Height="22" IsVisible="{Binding !IsSqlServer}" />
+                        <Image Source="{DynamicResource SqlServerLogo}" Width="22" Height="22" IsVisible="{Binding IsSqlServer}" />
                     </Panel>
                     <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
                 </StackPanel>
@@ -30,6 +30,7 @@
                     <ComboBox.ItemTemplate>
                         <DataTemplate x:DataType="vm:ServerKindOption">
                             <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Image Source="{Binding Logo}" Width="16" Height="16" VerticalAlignment="Center" />
                                 <TextBlock Text="{Binding Name}" />
                                 <TextBlock Classes="muted" Text="{Binding Versions}" />
                             </StackPanel>

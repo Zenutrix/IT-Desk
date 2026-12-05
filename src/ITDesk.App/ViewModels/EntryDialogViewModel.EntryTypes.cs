@@ -28,7 +28,8 @@ public sealed partial class EntryDialogViewModel
     public bool ShowDomain => ConnectionTypeInfo.HasDomain(Type);
     public string UrlLabel => Type == ConnectionType.Web ? "URL *" : "URL";
     public bool ShowOptions => SelectedSection?.Key == "options";
-    public bool HasOptionsSection => Type is not (ConnectionType.Document or ConnectionType.Credential);
+    public bool HasOptionsSection => Type is not (ConnectionType.Document or ConnectionType.Credential or ConnectionType.Certificate);
+    public bool IsCertificate => Type == ConnectionType.Certificate;
 
     public bool IsTelnet => Type == ConnectionType.Telnet;
     public bool IsSerial => Type == ConnectionType.Serial;
@@ -42,6 +43,8 @@ public sealed partial class EntryDialogViewModel
     public bool IsContainer => Type == ConnectionType.Container;
     public bool IsCloudShell => Type == ConnectionType.CloudShell;
     public bool ShowWebExternal => Type is ConnectionType.Web or ConnectionType.VmConsole or ConnectionType.Ipmi;
+    /// <summary>WinBox im Tab gibt es nur unter Windows; dort lässt es sich auf „eigenes Fenster“ umstellen.</summary>
+    public bool ShowWinBoxExternal => Type == ConnectionType.WinBox && OperatingSystem.IsWindows();
     public bool ShowVpn => HasOptionsSection;
 
     /// <summary>Das Host-Feld ist eine Netzwerkadresse (sonst Schnittstelle, Container oder Cloud-Ressource – eigene Prüfung).</summary>
@@ -57,6 +60,7 @@ public sealed partial class EntryDialogViewModel
         ConnectionType.Container => "Container / Pod *",
         ConnectionType.CloudShell => "Ziel-VM / Instanz *",
         ConnectionType.Citrix => "StoreFront / Server *",
+        ConnectionType.WinBox => "Adresse oder MAC *",
         _ => null,
     };
 
@@ -67,6 +71,7 @@ public sealed partial class EntryDialogViewModel
         ConnectionType.CloudShell => "Azure: Ressourcen-ID der VM · AWS: i-0123456789abcdef0",
         ConnectionType.Container => "z. B. web-1 bzw. api-7d9f8-abcde",
         ConnectionType.Splashtop => "Name des Computers in Splashtop",
+        ConnectionType.WinBox => "z. B. 192.168.88.1 oder D4:CA:6D:01:02:03",
         _ => null,
     };
 
@@ -74,6 +79,7 @@ public sealed partial class EntryDialogViewModel
     {
         ConnectionType.Credential => IsNew ? "Neue Zugangsdaten" : "Zugangsdaten bearbeiten",
         ConnectionType.Document => IsNew ? "Neues Dokument" : "Dokument bearbeiten",
+        ConnectionType.Certificate => IsNew ? "Neues Zertifikat" : "Zertifikat bearbeiten",
         ConnectionType.Database => IsNew ? "Neue Datenbank-Verbindung" : "Datenbank-Verbindung bearbeiten",
         ConnectionType.Smb => IsNew ? "Neue Freigabe" : "Freigabe bearbeiten",
         _ => null,
@@ -82,8 +88,12 @@ public sealed partial class EntryDialogViewModel
     // ---- Felder ----
 
     [ObservableProperty] public partial bool WebExternal { get; set; }
+    [ObservableProperty] public partial bool WinBoxExternal { get; set; }
     [ObservableProperty] public partial ValueOption VpnKind { get; set; } = VpnKinds[0];
     [ObservableProperty] public partial string VpnProfile { get; set; } = "";
+    [ObservableProperty] public partial string WolMac { get; set; } = "";
+    [ObservableProperty] public partial string WolBroadcast { get; set; } = "";
+    [ObservableProperty] public partial bool WolBefore { get; set; }
 
     [ObservableProperty] public partial bool TelnetAutoLogin { get; set; }
 
@@ -184,8 +194,12 @@ public sealed partial class EntryDialogViewModel
     private void LoadEntryTypeOptions(Entry e)
     {
         WebExternal = e.GetBool(EntryOptions.WebExternal);
+        WinBoxExternal = e.GetBool(EntryOptions.WinBoxExternal);
         VpnKind = Pick(VpnKinds, e.Get(EntryOptions.VpnKind));
         VpnProfile = e.Get(EntryOptions.VpnProfile) ?? "";
+        WolMac = e.Get(EntryOptions.WolMac) ?? "";
+        WolBroadcast = e.Get(EntryOptions.WolBroadcast) ?? "";
+        WolBefore = e.GetBool(EntryOptions.WolBefore);
         TelnetAutoLogin = e.GetBool(EntryOptions.TelnetAutoLogin);
 
         var serial = SerialSettings.From(e);
@@ -236,7 +250,7 @@ public sealed partial class EntryDialogViewModel
     {
         foreach (var name in (string[])[nameof(ShowHost), nameof(ShowUrl), nameof(ShowDomain), nameof(UrlLabel), nameof(HasOptionsSection), nameof(IsTelnet), nameof(IsSerial),
                      nameof(IsPowerShell), nameof(IsFtp), nameof(IsVmConsole), nameof(IsDatabase), nameof(IsSmb), nameof(IsCitrix), nameof(IsX2Go),
-                     nameof(IsContainer), nameof(IsCloudShell), nameof(ShowWebExternal), nameof(ShowVpn)])
+                     nameof(IsContainer), nameof(IsCloudShell), nameof(ShowWebExternal), nameof(ShowWinBoxExternal), nameof(ShowVpn), nameof(IsCertificate)])
             OnPropertyChanged(name);
         if (Type == ConnectionType.Serial && SerialPorts.Count == 0) RefreshSerialPorts();
         _plaintextConfirmed = false;
@@ -273,6 +287,10 @@ public sealed partial class EntryDialogViewModel
         if (Type == ConnectionType.CloudShell && CloudProvider.Value == "azure"
             && (!ArgGuard.IsSafeIdentifier(NullIfEmptyText(CloudBastion)) || !ArgGuard.IsSafeIdentifier(NullIfEmptyText(CloudResourceGroup))))
             return Fail("options", "Bitte Bastion-Name und Ressourcengruppe angeben.");
+        if (ShowVpn && WolMac.Trim().Length > 0 && WakeOnLan.ParseMac(WolMac) is null)
+            return Fail("options", "Ungültige MAC-Adresse für Wake-on-LAN (z. B. AA:BB:CC:DD:EE:FF).");
+        if (ShowVpn && WolMac.Trim().Length > 0 && WakeOnLan.ParseBroadcast(WolBroadcast) is null)
+            return Fail("options", "Ungültige Broadcast-Adresse (IPv4, z. B. 192.168.1.255).");
         if (VpnKind.Value.Length > 0 && (!ArgGuard.IsSafeName(NullIfEmptyText(VpnProfile), 260) || VpnProfile.Contains('"')))
             return Fail("options", "Bitte das VPN-Profil (Name bzw. Konfigurationsdatei) angeben.");
 
@@ -299,8 +317,14 @@ public sealed partial class EntryDialogViewModel
         void Flag(string key, bool value, bool when) => e.SetBool(key, when && value);
 
         Flag(EntryOptions.WebExternal, WebExternal, ShowWebExternal);
+        // Nur unter Windows wählbar; anderswo den gespeicherten Wert behalten.
+        if (ShowWinBoxExternal) Flag(EntryOptions.WinBoxExternal, WinBoxExternal, true);
         Put(EntryOptions.VpnKind, VpnKind.Value, ShowVpn);
         Put(EntryOptions.VpnProfile, VpnProfile, ShowVpn && VpnKind.Value.Length > 0);
+        var mac = WakeOnLan.ParseMac(WolMac);
+        Put(EntryOptions.WolMac, mac is null ? null : WakeOnLan.FormatMac(mac), ShowVpn);
+        Put(EntryOptions.WolBroadcast, WolBroadcast, ShowVpn && mac is not null);
+        Flag(EntryOptions.WolBefore, WolBefore, ShowVpn && mac is not null);
         Flag(EntryOptions.TelnetAutoLogin, TelnetAutoLogin, t == ConnectionType.Telnet);
 
         // Seriell: nur abweichende Werte speichern.

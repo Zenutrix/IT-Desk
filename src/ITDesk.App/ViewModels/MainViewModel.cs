@@ -38,8 +38,10 @@ public partial class MainViewModel : ViewModelBase
         Overview = new OverviewTabViewModel(this);
         Tabs.Add(Overview);
         SelectedTab = Overview;
+        Tabs.CollectionChanged += (_, _) => OnPropertyChanged(nameof(StatOpenSessions));
         RefreshSources();
         ApplyTheme(_settings.Theme);
+        ITDesk.Protocols.Remote.WinBoxLauncher.ProgramPath = _settings.WinBoxPath;
     }
 
     /// <summary>Bekannte SSH-Host-Schlüssel (pro Benutzer und Rechner).</summary>
@@ -406,6 +408,7 @@ public partial class MainViewModel : ViewModelBase
         try
         {
             splash?.Report(StartupStep.Settings);
+            if (!await UnlockTwoFactorAsync()) return;
             StartBackgroundUpdateCheck();
             StartSourceProbing();
             var file = args.FirstOrDefault(a => a.EndsWith(ItDeskFile.Extension, StringComparison.OrdinalIgnoreCase) && File.Exists(a));
@@ -489,10 +492,54 @@ public partial class MainViewModel : ViewModelBase
         switch (dlg.Action)
         {
             case DataSourcesAction.Open when dlg.ActionPath is { } path: await SwitchSource(path); break;
+            case DataSourcesAction.Edit when dlg.ActionPath is { } edit: await EditSourceAsync(edit); break;
             case DataSourcesAction.AddFile: await OpenFile(); break;
             case DataSourcesAction.NewFile: await NewFile(); break;
             case DataSourcesAction.AddServer: await ConnectServerAsync(null); break;
             case DataSourcesAction.SetupServer: await SetupServerAsync(null); break;
+        }
+    }
+
+    /// <summary>
+    /// Datenquelle bearbeiten: bei Servern Adresse, Datenbank, Benutzer und TLS, bei Dateien der Speicherort.
+    /// Danach geht es zurück in „Datenquellen verwalten“; die geöffnete Server-Quelle wird neu verbunden.
+    /// </summary>
+    private async Task EditSourceAsync(string location)
+    {
+        var isCurrent = string.Equals(_source?.Location, location, StringComparison.OrdinalIgnoreCase);
+        string? updated;
+        var sameAccount = true;
+        if (ServerProfile.TryParse(location, out var profile))
+        {
+            var dlg = new ServerEditDialogViewModel(profile);
+            updated = await ShowDialogAsync(dlg) && dlg.Changed is { } result ? result.ToLocation() : null;
+            sameAccount = dlg.Changed is { } r && r.Username == profile.Username;
+        }
+        else
+        {
+            updated = isCurrent || Host is null ? null : await Host.PickOpenFileAsync();
+        }
+        if (updated is null || string.Equals(updated, location, StringComparison.Ordinal))
+        {
+            await ManageSources();
+            return;
+        }
+
+        // Gemerktes Passwort gehört zum Konto: bei gleichem Benutzer (bzw. gleicher Datei) mitnehmen.
+        var remembered = CredentialStore.Get(location);
+        CredentialStore.Forget(location);
+        if (remembered is not null && sameAccount) CredentialStore.Set(updated, remembered);
+        _settings.ReplaceSource(location, updated);
+        RefreshSources();
+
+        if (isCurrent && ServerProfile.TryParse(updated, out var changed))
+        {
+            StatusText = $"Verbindung geändert – verbinde mit {changed.DisplayName} …";
+            await ConnectServerAsync(changed, kind: changed.Kind);
+        }
+        else
+        {
+            await ManageSources();
         }
     }
 
@@ -877,7 +924,13 @@ public partial class MainViewModel : ViewModelBase
         OnPropertyChanged(nameof(HasNoSourceLogo));
     }
 
-    partial void OnSourceStateChanged(DataSourceState value) => UpdateCurrentSourceDot();
+    partial void OnSourceStateChanged(DataSourceState value)
+    {
+        UpdateCurrentSourceDot();
+        OnPropertyChanged(nameof(DashboardSubtitle));
+    }
+
+    partial void OnDataSourceNameChanged(string value) => OnPropertyChanged(nameof(DashboardTitle));
 
     /// <summary>Die aktive Quelle zeigt ihren echten Verbindungszustand statt einer Port-Prüfung.</summary>
     private void UpdateCurrentSourceDot()
@@ -1122,6 +1175,7 @@ public partial class MainViewModel : ViewModelBase
     {
         // Die Knoten werden neu erzeugt: alte Mehrfachmarkierung verwerfen, der Baum meldet die neue.
         _treeSelection = [];
+        RefreshDashboard();
         var selectedId = SelectedNode?.Id;
         var filter = FilterText.Trim();
         var filtering = filter.Length > 0;
@@ -1133,7 +1187,7 @@ public partial class MainViewModel : ViewModelBase
 
         void AddChildren(Guid? parentId, FolderNodeViewModel? parentNode, ICollection<NodeViewModel> target, bool parentMatched)
         {
-            foreach (var folder in foldersByParent[parentId].OrderBy(f => f.Name, NameComparer))
+            foreach (var folder in TreeMoves.Ordered(foldersByParent[parentId], NameComparer))
             {
                 var node = new FolderNodeViewModel(folder, parentNode) { ExpandedChanged = OnExpandedChanged };
                 var matched = parentMatched || (filtering && EntryNodeViewModel.Contains(folder.Name, filter));
@@ -1145,7 +1199,7 @@ public partial class MainViewModel : ViewModelBase
                 if (node.Id == selectedId) toSelect = node;
             }
 
-            foreach (var entry in entriesByFolder[parentId].OrderBy(e => e.Name, NameComparer))
+            foreach (var entry in TreeMoves.Ordered(entriesByFolder[parentId], NameComparer))
             {
                 var node = new EntryNodeViewModel(entry, parentNode);
                 if (filtering && !parentMatched && !node.Matches(filter)) continue;
@@ -1204,7 +1258,7 @@ public partial class MainViewModel : ViewModelBase
 
         void Walk(Guid? parent, string prefix, int depth)
         {
-            foreach (var f in byParent[parent].OrderBy(f => f.Name, NameComparer))
+            foreach (var f in TreeMoves.Ordered(byParent[parent], NameComparer))
             {
                 if (f.Id == exclude) continue;
                 var path = prefix.Length == 0 ? f.Name : $"{prefix}\\{f.Name}";
@@ -1285,6 +1339,7 @@ public partial class MainViewModel : ViewModelBase
                 var dlg = new EntryDialogViewModel(copy, false, options, options.FirstOrDefault(o => o.Id == copy.FolderId) ?? FolderOption.Root, BuildLibrary())
                 {
                     HistoryText = e.HistoryText,
+                    LoadStoredPassword = copy.HasPassword && _source is { } src ? () => src.GetPasswordAsync(copy.Id) : null,
                 };
                 if (!await ShowDialogAsync(dlg)) return;
                 await SaveAndRefresh(async () => await _source.SaveEntryAsync(copy, dlg.PasswordChange, dlg.OtpChange), () => _entries[copy.Id] = copy, copy.FolderId, copy.Id);

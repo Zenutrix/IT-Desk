@@ -9,7 +9,7 @@
              Width="900" Height="580">
     <!--
         Sitzungseditor
-        Kopf:   Symbolkachel, Name, Ordnerpfad, Typumschalter, Favorit
+        Kopf:   Symbolkachel, Name, Ordnerpfad, Favorit (der Typ wird bei „Neuer Eintrag“ gewählt)
         Links:  Abschnitte + Live-Vorschau
         Rechts: Felder des gewählten Abschnitts (Beschriftung links, Feld rechts)
     -->
@@ -34,18 +34,6 @@
                 </StackPanel>
 
                 <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <TextBlock Classes="muted" Text="Typ" VerticalAlignment="Center" FontSize="12" />
-                    <ComboBox ItemsSource="{Binding Types}" SelectedItem="{Binding Type}" MinWidth="170">
-                        <ComboBox.ItemTemplate>
-                            <DataTemplate x:DataType="core:ConnectionType">
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <c:IconPath Data="{Binding Converter={x:Static c:Converters.TypeIcon}}"
-                                                Stroke="{Binding Converter={x:Static c:Converters.TypeBrush}}" Width="15" Height="15" />
-                                    <TextBlock Text="{Binding Converter={x:Static c:Converters.TypeName}}" FontSize="13" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </DataTemplate>
-                        </ComboBox.ItemTemplate>
-                    </ComboBox>
                     <ToggleButton IsChecked="{Binding IsFavorite}" Padding="8" CornerRadius="8" Background="Transparent" BorderThickness="0"
                                   ToolTip.Tip="Favorit">
                         <c:IconPath Data="{x:Static c:Icons.Star}" Width="18" Height="18"
@@ -97,8 +85,9 @@
             <ScrollViewer Grid.Column="1" Padding="28,20,28,16">
                 <Panel>
 
-                    <!-- Verbindung -->
-                    <StackPanel IsVisible="{Binding ShowGeneral}" Spacing="14">
+                    <!-- Verbindung und Anmeldung auf einer Seite: alles Nötige ohne Abschnittswechsel eintragen -->
+                    <StackPanel IsVisible="{Binding ShowGeneral}" Spacing="30">
+                    <StackPanel Spacing="14">
                         <StackPanel Spacing="2">
                             <TextBlock Classes="sectionTitle" Text="Verbindung" />
                             <TextBlock Classes="muted" FontSize="12" Text="Wohin verbunden wird und wo die Sitzung abgelegt ist." />
@@ -156,7 +145,6 @@
                         </Grid>
                     </StackPanel>
 
-                    <!-- Anmeldung -->
                     <StackPanel IsVisible="{Binding ShowLogin}" Spacing="14">
                         <StackPanel Spacing="2">
                             <TextBlock Classes="sectionTitle" Text="Anmeldung" />
@@ -227,6 +215,7 @@
                         <TextBlock Text="{Binding OtpStatus}" Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="140,-8,0,0"
                                    FontFamily="Cascadia Mono, Consolas, Menlo, monospace" />
                         <CheckBox Content="Gespeichertes OTP-Geheimnis entfernen" IsChecked="{Binding RemoveOtp}" IsVisible="{Binding HadOtp}" Margin="140,-4,0,0" />
+                    </StackPanel>
                     </StackPanel>
 
                     <!-- SSH -->
@@ -360,7 +349,9 @@
                     <DockPanel IsVisible="{Binding ShowNotes}">
                         <StackPanel DockPanel.Dock="Top" Spacing="2" Margin="0,0,0,14">
                             <TextBlock Classes="sectionTitle" Text="Notizen" />
-                            <TextBlock Classes="muted" FontSize="12" Text="Freitext, z. B. Ansprechpartner, Wartungsfenster, Besonderheiten." />
+                            <TextBlock Classes="muted" FontSize="12" Text="Freitext, z. B. Ansprechpartner, Wartungsfenster, Besonderheiten." IsVisible="{Binding !IsCertificate}" />
+                            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding IsCertificate}"
+                                       Text="Füge das Zertifikat im PEM-Format ein (-----BEGIN CERTIFICATE----- …). IT-Desk zeigt daraus Gültigkeit, Namen und Fingerabdruck. Weitere Notizen dürfen davor oder danach stehen." />
                         </StackPanel>
                         <TextBlock DockPanel.Dock="Bottom" Classes="muted" FontSize="12" Text="{Binding HistoryText}" IsVisible="{Binding HasHistory}"
                                    TextWrapping="Wrap" Margin="0,12,0,0" />

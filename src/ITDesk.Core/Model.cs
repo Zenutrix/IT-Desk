@@ -36,6 +36,10 @@ public enum ConnectionType
     Container = 23,
     /// <summary>Cloud-Zugang über CLI (Azure Bastion / AWS SSM).</summary>
     CloudShell = 24,
+    /// <summary>MikroTik-Router über WinBox (Adresse oder MAC-Adresse, Standard-Port 8291).</summary>
+    WinBox = 25,
+    /// <summary>X.509-Zertifikat (PEM in den Notizen) mit Ablaufdatum und Fingerabdruck – ohne Verbindung.</summary>
+    Certificate = 26,
 }
 
 public static class ConnectionTypeInfo
@@ -78,6 +82,8 @@ public static class ConnectionTypeInfo
         ConnectionType.Citrix => "Citrix",
         ConnectionType.Container => "Container",
         ConnectionType.CloudShell => "Cloud-Shell",
+        ConnectionType.WinBox => "WinBox",
+        ConnectionType.Certificate => "Zertifikat",
         _ => "Unbekannt",
     };
 
@@ -93,6 +99,7 @@ public static class ConnectionTypeInfo
         ConnectionType.X2Go => 22,
         ConnectionType.NoMachine => 4000,
         ConnectionType.Citrix => 1494,
+        ConnectionType.WinBox => 8291,
         _ => null,
     };
 
@@ -103,14 +110,14 @@ public static class ConnectionTypeInfo
     public static bool HasPort(ConnectionType t) => DefaultPort(t) is not null || t == ConnectionType.Database;
 
     /// <summary>Eintrag ohne Verbindung (nur Daten): Zugangsdaten und Dokumente.</summary>
-    public static bool IsConnectionless(ConnectionType t) => t is ConnectionType.Credential or ConnectionType.Document;
+    public static bool IsConnectionless(ConnectionType t) => t is ConnectionType.Credential or ConnectionType.Document or ConnectionType.Certificate;
 
     /// <summary>Ziel ist eine Adresse (URL) statt eines Hosts.</summary>
     public static bool UsesUrl(ConnectionType t) => t is ConnectionType.Web or ConnectionType.Ipmi or ConnectionType.VmConsole or ConnectionType.Credential;
 
     /// <summary>Ziel ist ein Host (bzw. Gerätename, Schnittstelle oder ID).</summary>
     public static bool UsesHost(ConnectionType t) => t is not (ConnectionType.Web or ConnectionType.Document or ConnectionType.Credential
-        or ConnectionType.ChromeRemoteDesktop);
+        or ConnectionType.ChromeRemoteDesktop or ConnectionType.Certificate);
 
     /// <summary>Host ist Pflicht (sonst optional, z. B. bei iDRAC nur für SOL).</summary>
     public static bool RequiresHost(ConnectionType t) => UsesHost(t) && t is not (ConnectionType.Ipmi or ConnectionType.VmConsole or ConnectionType.Splashtop);
@@ -120,7 +127,7 @@ public static class ConnectionTypeInfo
         or ConnectionType.Container or ConnectionType.CloudShell;
 
     /// <summary>Ein Benutzername ist sinnvoll.</summary>
-    public static bool HasUsername(ConnectionType t) => !UsesRemoteId(t) && t is not (ConnectionType.Document or ConnectionType.Serial
+    public static bool HasUsername(ConnectionType t) => !UsesRemoteId(t) && t is not (ConnectionType.Document or ConnectionType.Certificate or ConnectionType.Serial
         or ConnectionType.Container or ConnectionType.Splashtop or ConnectionType.ChromeRemoteDesktop);
 
     /// <summary>Domäne (Windows-Anmeldung).</summary>
@@ -143,6 +150,9 @@ public abstract class ItemBase
 
     /// <summary>Gewählte Farbe (Schlüssel aus der Farbpalette der Oberfläche); null = Standard.</summary>
     public string? Color { get; set; }
+
+    /// <summary>Selbst gewählte Position unter den Geschwistern (per Ziehen); null = alphabetisch hinter den sortierten.</summary>
+    public int? SortOrder { get; set; }
 
     /// <summary>
     /// Felder aus dem verschlüsselten Datensatz, die diese Programmversion nicht kennt (von einer neueren Version geschrieben).

@@ -4,13 +4,18 @@
         x:Class="ITDesk.App.Views.SplashWindow"
         x:DataType="vm:SplashViewModel"
         Title="IT-Desk"
-        Width="640" Height="260" CanResize="False"
+        Width="680" Height="300" CanResize="False"
         WindowStartupLocation="CenterScreen" WindowDecorations="None"
         Background="Transparent" TransparencyLevelHint="Transparent"
         ShowInTaskbar="True" Topmost="True" Icon="/Assets/itdesk.ico">
     <!-- Startfenster ohne Fensterfläche: nur großes Logo mit Schriftzug, darunter ein schmaler Ladebalken.
+         Unter Windows zeichnet eine abgerundete Fläche ums Logo den Hintergrund unscharf (SplashWindow.axaml.cs).
          Logo-Variante passend zum System-Design (hell: Original, dunkel: helle Variante). -->
-    <Grid RowDefinitions="*,Auto" Margin="40,20,40,24">
+    <Panel>
+    <!-- Nur Windows (Effekt sichtbar): Glanz von der Mitte her und feiner Rand entlang der abgerundeten Form. -->
+    <Border x:Name="Glow" IsVisible="False" CornerRadius="70" />
+    <Border x:Name="Rim" IsVisible="False" CornerRadius="70" BorderThickness="1.5" />
+    <Grid RowDefinitions="*,Auto" Margin="60,34,60,34">
         <Panel VerticalAlignment="Center" HorizontalAlignment="Center">
             <Image x:Name="LogoLight" Source="/Assets/branding/IT-Desk-horizontal-original-1200.png" Width="560"
                    RenderOptions.BitmapInterpolationMode="HighQuality" />
@@ -21,4 +26,5 @@
                      Value="{Binding Progress}" IsIndeterminate="{Binding IsIndeterminate}" Height="4" MinHeight="4" CornerRadius="2"
                      Foreground="{DynamicResource AccentBrush}" Background="#33808080" ToolTip.Tip="{Binding StepText}" />
     </Grid>
+    </Panel>
 </Window>

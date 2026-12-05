@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\ITDesk.Data.Sqlite\ITDesk.Data.Sqlite.csproj" />
+    <ProjectReference Include="..\..\src\ITDesk.Data.PostgreSql\ITDesk.Data.PostgreSql.csproj" />
   </ItemGroup>
 
   <PropertyGroup>

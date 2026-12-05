@@ -6,39 +6,170 @@
              x:Class="ITDesk.App.Views.OverviewView"
              x:DataType="vm:MainViewModel">
     <Panel>
-        <!-- Nichts ausgewählt -->
-        <StackPanel IsVisible="{Binding NothingSelected}" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="6">
-            <TextBlock Text="Keine Sitzung ausgewählt" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" />
-            <TextBlock Classes="muted" Text="Wähle links eine Sitzung aus oder lege über die Werkzeugleiste eine neue an." HorizontalAlignment="Center" />
-        </StackPanel>
+        <!-- Übersicht (Dashboard): ganze Datenquelle bzw. gewählter Ordner -->
+        <ScrollViewer IsVisible="{Binding ShowDashboard}">
+            <StackPanel Margin="28,22,28,28" Spacing="18">
+                <StackPanel.Styles>
+                    <Style Selector="Border.statCard">
+                        <Setter Property="Background" Value="{DynamicResource CardBrush}" />
+                        <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
+                        <Setter Property="BorderThickness" Value="1" />
+                        <Setter Property="CornerRadius" Value="10" />
+                        <Setter Property="Padding" Value="16,14" />
+                        <Setter Property="Margin" Value="0,0,14,14" />
+                    </Style>
+                    <Style Selector="Border.statIcon">
+                        <Setter Property="Width" Value="38" />
+                        <Setter Property="Height" Value="38" />
+                        <Setter Property="CornerRadius" Value="19" />
+                        <Setter Property="Background" Value="{DynamicResource CardHoverBrush}" />
+                        <Setter Property="Margin" Value="0,0,14,0" />
+                    </Style>
+                    <Style Selector="TextBlock.statValue">
+                        <Setter Property="FontSize" Value="28" />
+                        <Setter Property="FontWeight" Value="SemiBold" />
+                        <Setter Property="VerticalAlignment" Value="Center" />
+                    </Style>
+                    <Style Selector="TextBlock.statLabel">
+                        <Setter Property="FontSize" Value="14" />
+                        <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+                        <Setter Property="VerticalAlignment" Value="Center" />
+                        <Setter Property="Margin" Value="0,6,0,0" />
+                    </Style>
+                    <Style Selector="Border.panelCard">
+                        <Setter Property="Background" Value="{DynamicResource CardBrush}" />
+                        <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
+                        <Setter Property="BorderThickness" Value="1" />
+                        <Setter Property="CornerRadius" Value="10" />
+                        <Setter Property="Padding" Value="18,14" />
+                    </Style>
+                    <Style Selector="TextBlock.panelTitle">
+                        <Setter Property="FontSize" Value="12" />
+                        <Setter Property="FontWeight" Value="SemiBold" />
+                        <Setter Property="LetterSpacing" Value="0.8" />
+                        <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+                        <Setter Property="Margin" Value="0,0,0,10" />
+                    </Style>
+                </StackPanel.Styles>
 
-        <!-- Ordner ausgewählt -->
-        <StackPanel IsVisible="{Binding SelectedFolder, Converter={x:Static ObjectConverters.IsNotNull}}" Margin="28,24" Spacing="18">
-            <Grid ColumnDefinitions="Auto,*">
-                <Border Width="52" Height="52" CornerRadius="12" Background="{DynamicResource CardBrush}" Margin="0,0,16,0">
-                    <c:IconPath Data="{Binding SelectedFolder.Icon}" Stroke="{Binding SelectedFolder.IconBrush}" Fill="{Binding SelectedFolder.IconFill}"
-                                Width="30" Height="30" StrokeThickness="1.6" />
-                </Border>
-                <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding SelectedFolder.Name}" FontSize="22" FontWeight="SemiBold" />
-                    <TextBlock Classes="muted" Text="{Binding SelectedFolder.Summary}" />
-                </StackPanel>
-            </Grid>
-            <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Classes="primary" Command="{Binding NewItemCommand}">
-                    <StackPanel Orientation="Horizontal" Spacing="8"><c:IconPath Data="{x:Static c:Icons.Plus}" Width="16" Height="16" /><TextBlock Text="Neuer Eintrag" /></StackPanel>
-                </Button>
-                <Button Command="{Binding NewFolderCommand}" CornerRadius="6" Padding="14,7">
-                    <StackPanel Orientation="Horizontal" Spacing="8"><c:IconPath Data="{x:Static c:Icons.FolderPlus}" Width="16" Height="16" /><TextBlock Text="Unterordner" /></StackPanel>
-                </Button>
-                <Button Command="{Binding EditCommand}" CornerRadius="6" Padding="14,7">
-                    <StackPanel Orientation="Horizontal" Spacing="8"><c:IconPath Data="{x:Static c:Icons.Edit}" Width="16" Height="16" /><TextBlock Text="Umbenennen / verschieben" /></StackPanel>
-                </Button>
+                <!-- Kopf -->
+                <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel>
+                        <TextBlock Text="{Binding DashboardTitle}" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource AccentTextBrush}"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock Classes="muted" Text="{Binding DashboardSubtitle}" FontSize="12" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Button Command="{Binding EditCommand}" CornerRadius="6" Padding="12,7" IsVisible="{Binding DashboardIsFolder}">
+                            <StackPanel Orientation="Horizontal" Spacing="8"><c:IconPath Data="{x:Static c:Icons.Edit}" Width="16" Height="16" /><TextBlock Text="Umbenennen / verschieben" /></StackPanel>
+                        </Button>
+                        <Button Command="{Binding NewFolderCommand}" CornerRadius="6" Padding="12,7">
+                            <StackPanel Orientation="Horizontal" Spacing="8"><c:IconPath Data="{x:Static c:Icons.FolderPlus}" Width="16" Height="16" /><TextBlock Text="{Binding NewFolderButtonText}" /></StackPanel>
+                        </Button>
+                        <Button Classes="primary" Command="{Binding NewItemCommand}">
+                            <StackPanel Orientation="Horizontal" Spacing="8"><c:IconPath Data="{x:Static c:Icons.Plus}" Width="16" Height="16" /><TextBlock Text="Neuer Eintrag" /></StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+
+                <!-- Kennzahlen -->
+                <UniformGrid Columns="4" Margin="0,0,-14,-14">
+                    <Border Classes="statCard">
+                        <Grid ColumnDefinitions="Auto,*">
+                            <Border Classes="statIcon"><c:IconPath Data="{x:Static c:Icons.Folder}" Stroke="{DynamicResource AccentTextBrush}" Width="20" Height="20" /></Border>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <TextBlock Classes="statValue" Text="{Binding StatEntries}" />
+                                <TextBlock Classes="statLabel" Text="{Binding StatEntriesLabel}" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="statCard">
+                        <Grid ColumnDefinitions="Auto,*">
+                            <Border Classes="statIcon"><c:IconPath Data="{x:Static c:Icons.FolderPlus}" Stroke="{DynamicResource AccentTextBrush}" Width="20" Height="20" /></Border>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <TextBlock Classes="statValue" Text="{Binding StatFolders}" />
+                                <TextBlock Classes="statLabel" Text="{Binding StatFoldersLabel}" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="statCard">
+                        <Grid ColumnDefinitions="Auto,*">
+                            <Border Classes="statIcon"><c:IconPath Data="{x:Static c:Icons.Star}" Stroke="{DynamicResource AccentTextBrush}" Width="20" Height="20" /></Border>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <TextBlock Classes="statValue" Text="{Binding StatFavorites}" />
+                                <TextBlock Classes="statLabel" Text="Favoriten" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="statCard">
+                        <Grid ColumnDefinitions="Auto,*">
+                            <Border Classes="statIcon"><c:IconPath Data="{x:Static c:Icons.Play}" Stroke="{DynamicResource AccentTextBrush}" Width="20" Height="20" /></Border>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <TextBlock Classes="statValue" Text="{Binding StatOpenSessions}" />
+                                <TextBlock Classes="statLabel" Text="Offene Sitzungen" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                </UniformGrid>
+
+                <!-- Typen und zuletzt geändert -->
+                <Grid ColumnDefinitions="*,14,*">
+                    <Border Classes="panelCard">
+                        <StackPanel>
+                            <TextBlock Classes="panelTitle" Text="NACH TYP" />
+                            <TextBlock Classes="muted" FontSize="12" Text="Noch keine Einträge." IsVisible="{Binding !HasDashboardTypes}" />
+                            <ItemsControl ItemsSource="{Binding DashboardTypes}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="vm:DashboardTypeRow">
+                                        <Grid ColumnDefinitions="Auto,130,*,Auto" Margin="0,4">
+                                            <Panel Width="16" Height="16" Margin="0,0,10,0" VerticalAlignment="Center">
+                                                <c:IconPath IsVisible="{Binding !HasLogo}" Data="{Binding Icon}" Stroke="{Binding Brush}" Width="16" Height="16" />
+                                                <Image IsVisible="{Binding HasLogo}" Source="{Binding Logo}" Width="16" Height="16" />
+                                            </Panel>
+                                            <TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                            <Border Grid.Column="2" Height="6" CornerRadius="3" Background="{Binding Brush}" Opacity="0.75"
+                                                    Width="{Binding BarWidth}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="8,0" />
+                                            <TextBlock Grid.Column="3" Text="{Binding Count}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+                    <Border Grid.Column="2" Classes="panelCard">
+                        <StackPanel>
+                            <TextBlock Classes="panelTitle" Text="ZULETZT GEÄNDERT" />
+                            <TextBlock Classes="muted" FontSize="12" Text="Noch keine Einträge." IsVisible="{Binding !HasDashboardRecent}" />
+                            <ItemsControl ItemsSource="{Binding DashboardRecent}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="vm:DashboardRecentRow">
+                                        <Button Background="Transparent" BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                                Padding="6,5" Margin="-6,0" CornerRadius="6" ToolTip.Tip="Im Baum anzeigen"
+                                                Command="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).OpenRecentCommand}"
+                                                CommandParameter="{Binding Id}">
+                                            <Grid ColumnDefinitions="Auto,*,Auto">
+                                                <Panel Width="16" Height="16" Margin="0,0,10,0" VerticalAlignment="Center">
+                                                <c:IconPath IsVisible="{Binding !HasLogo}" Data="{Binding Icon}" Stroke="{Binding Brush}" Width="16" Height="16" />
+                                                <Image IsVisible="{Binding HasLogo}" Source="{Binding Logo}" Width="16" Height="16" />
+                                            </Panel>
+                                                <StackPanel Grid.Column="1">
+                                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Classes="muted" Text="{Binding Path}" FontSize="11" TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                                <TextBlock Grid.Column="2" Classes="muted" Text="{Binding When}" FontSize="11" VerticalAlignment="Center" Margin="10,0,0,0" />
+                                            </Grid>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+                </Grid>
             </StackPanel>
-        </StackPanel>
+        </ScrollViewer>
 
         <!-- Sitzung ausgewählt -->
-        <DockPanel IsVisible="{Binding SelectedEntry, Converter={x:Static ObjectConverters.IsNotNull}}">
+        <DockPanel IsVisible="{Binding !ShowDashboard}">
             <!-- Kopf -->
             <Border DockPanel.Dock="Top" Padding="24,18" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1">
                 <Grid ColumnDefinitions="Auto,*,Auto">
@@ -117,6 +248,26 @@
                             </Button>
                             <Button Grid.Column="2" Classes="icon" Command="{Binding CopyPasswordCommand}" ToolTip.Tip="Kopieren (wird nach 30 s gelöscht)"><c:IconPath Data="{x:Static c:Icons.Copy}" /></Button>
                         </Grid>
+                    </Border>
+                    <!-- Zertifikat: Gültigkeit, Namen, Fingerabdruck -->
+                    <Border Classes="field" IsVisible="{Binding SelectedEntry.IsCertificate}">
+                        <StackPanel Spacing="8">
+                            <TextBlock Classes="fieldLabel" Text="Zertifikat" />
+                            <TextBlock Text="{Binding SelectedEntry.CertificateStatus}" FontWeight="SemiBold" TextWrapping="Wrap" IsVisible="{Binding !SelectedEntry.CertificateWarning}" />
+                            <TextBlock Text="{Binding SelectedEntry.CertificateStatus}" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource DangerBrush}"
+                                       IsVisible="{Binding SelectedEntry.CertificateWarning}" />
+                            <Grid ColumnDefinitions="110,*" RowDefinitions="Auto,Auto,Auto,Auto" IsVisible="{Binding SelectedEntry.HasCertificate}">
+                                <TextBlock Classes="muted" Text="Inhaber" FontSize="12" />
+                                <SelectableTextBlock Grid.Column="1" Text="{Binding SelectedEntry.Certificate.Subject}" TextWrapping="Wrap" />
+                                <TextBlock Grid.Row="1" Classes="muted" Text="Aussteller" FontSize="12" Margin="0,4,0,0" />
+                                <SelectableTextBlock Grid.Row="1" Grid.Column="1" Text="{Binding SelectedEntry.Certificate.Issuer}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                <TextBlock Grid.Row="2" Classes="muted" Text="Namen" FontSize="12" Margin="0,4,0,0" />
+                                <SelectableTextBlock Grid.Row="2" Grid.Column="1" Text="{Binding SelectedEntry.CertificateNames}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                <TextBlock Grid.Row="3" Classes="muted" Text="SHA-256" FontSize="12" Margin="0,4,0,0" />
+                                <SelectableTextBlock Grid.Row="3" Grid.Column="1" Text="{Binding SelectedEntry.Certificate.FingerprintText}" TextWrapping="Wrap"
+                                                     FontFamily="Consolas, Menlo, monospace" FontSize="11" Margin="0,4,0,0" />
+                            </Grid>
+                        </StackPanel>
                     </Border>
                     <Border Classes="field" IsVisible="{Binding SelectedEntry.HasDescription}">
                         <StackPanel><TextBlock Classes="fieldLabel" Text="Beschreibung" /><SelectableTextBlock Text="{Binding SelectedEntry.Description}" TextWrapping="Wrap" Margin="0,4,0,0" /></StackPanel>

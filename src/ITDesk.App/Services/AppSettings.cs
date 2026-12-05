@@ -32,6 +32,15 @@ public sealed class AppSettings
     /// <summary>Persönliche Befehlsbausteine für SSH- und Konsolen-Tabs (unverschlüsselt, nur lokal).</summary>
     public List<ITDesk.Core.CommandSnippet> CommandSnippets { get; set; } = [];
 
+    /// <summary>
+    /// Zuletzt geprüfter Stand der Protokoll-Kette je Team-Datenbank („seq:hash“). Damit fällt auf, wenn jemand mit
+    /// Datenbankrechten frühere Einträge ändert und die Kette neu berechnet. Kein Geheimnis.
+    /// </summary>
+    public Dictionary<string, string> AuditAnchors { get; set; } = [];
+
+    /// <summary>Selbst gewählter Pfad zu WinBox (wenn es nicht automatisch gefunden wird).</summary>
+    public string? WinBoxPath { get; set; }
+
     /// <summary>Programm-Updates (Kanal, automatische Prüfung).</summary>
     public UpdateSettings Updates { get; set; } = new();
 
@@ -83,6 +92,22 @@ public sealed class AppSettings
     {
         DataSources.RemoveAll(p => string.Equals(p, location, StringComparison.OrdinalIgnoreCase));
         RecentFiles.RemoveAll(p => string.Equals(p, location, StringComparison.OrdinalIgnoreCase));
+        Save();
+    }
+
+    /// <summary>Datenquelle an gleicher Stelle durch eine geänderte ersetzen (bearbeitete Verbindung, verschobene Datei).</summary>
+    public void ReplaceSource(string oldLocation, string newLocation)
+    {
+        static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+        void Replace(List<string> list)
+        {
+            var i = list.FindIndex(p => Same(p, oldLocation));
+            if (i < 0) return;
+            if (!Same(oldLocation, newLocation) && list.Any(p => Same(p, newLocation))) list.RemoveAt(i); // schon vorhanden
+            else list[i] = newLocation;
+        }
+        Replace(DataSources);
+        Replace(RecentFiles);
         Save();
     }
 

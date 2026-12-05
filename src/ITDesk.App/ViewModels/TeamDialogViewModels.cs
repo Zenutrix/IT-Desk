@@ -226,9 +226,14 @@ public sealed partial class AuditLogDialogViewModel : DialogViewModel
     private bool _ready;
     private int _loadVersion;
 
-    public AuditLogDialogViewModel(ServerDataSource source)
+    private readonly AuditAnchor? _anchor;
+    private readonly Action<AuditAnchor>? _saveAnchor;
+
+    public AuditLogDialogViewModel(ServerDataSource source, AuditAnchor? anchor = null, Action<AuditAnchor>? saveAnchor = null)
     {
         _source = source;
+        _anchor = anchor;
+        _saveAnchor = saveAnchor;
         SelectedLogin = AllLogins;
         SelectedArea = AuditFilterOption.Areas[0];
         SelectedPeriod = AuditPeriodOption.All[0];
@@ -279,9 +284,51 @@ public sealed partial class AuditLogDialogViewModel : DialogViewModel
         _ = LoadAsync();
     }
 
+    // ---- Hash-Kette ----
+
+    [ObservableProperty] public partial string ChainText { get; set; } = "Protokoll wird geprüft …";
+    [ObservableProperty] public partial bool ChainOk { get; set; }
+    [ObservableProperty] public partial bool ChainBroken { get; set; }
+    [ObservableProperty] public partial bool ChainChecking { get; set; }
+
+    public static AuditAnchor? ParseAnchor(string value)
+    {
+        var i = value.IndexOf(':', StringComparison.Ordinal);
+        return i > 0 && long.TryParse(value.AsSpan(0, i), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var seq)
+            ? new AuditAnchor(seq, value[(i + 1)..]) : null;
+    }
+
+    [RelayCommand]
+    private async Task VerifyChain()
+    {
+        ChainChecking = true;
+        ChainOk = ChainBroken = false;
+        ChainText = "Protokoll wird geprüft …";
+        try
+        {
+            var result = await _source.VerifyAuditAsync(_anchor);
+            ChainOk = result.Status == AuditChainStatus.Intact;
+            ChainBroken = !ChainOk;
+            ChainText = ChainOk
+                ? result.Message + (_anchor is null ? "" : " Auch der Stand der letzten Prüfung stimmt.")
+                : "Achtung: " + result.Message + " Jemand mit direktem Zugriff auf die Datenbank hat das Protokoll verändert.";
+            if (ChainOk && result.Latest is { } latest) _saveAnchor?.Invoke(latest);
+        }
+        catch (Exception ex)
+        {
+            ChainBroken = true;
+            ChainText = "Protokoll konnte nicht geprüft werden: " + ex.Message;
+        }
+        finally
+        {
+            ChainChecking = false;
+        }
+    }
+
     private async Task InitAsync()
     {
         await LoadAsync();
+        await VerifyChain();
         try
         {
             foreach (var l in await _source.GetAuditLoginsAsync()) Logins.Add(l);

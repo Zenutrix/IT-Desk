@@ -203,6 +203,93 @@ public sealed class CommandsTests
         Assert.NotNull(error);
     }
 
+    // ---- WinBox (MikroTik) ----
+
+    [Fact]
+    public void WinBox_prefers_chosen_path_and_ignores_missing_one()
+    {
+        var file = Path.Combine(Path.GetTempPath(), $"WinBox-{Guid.NewGuid():N}.exe");
+        File.WriteAllBytes(file, []);
+        var before = WinBoxLauncher.ProgramPath;
+        try
+        {
+            WinBoxLauncher.ProgramPath = file;
+            Assert.Equal(file, WinBoxLauncher.Find());
+            WinBoxLauncher.ProgramPath = file + ".fehlt";
+            Assert.NotEqual(file + ".fehlt", WinBoxLauncher.Find());
+        }
+        finally
+        {
+            WinBoxLauncher.ProgramPath = before;
+            File.Delete(file);
+        }
+    }
+
+    [Theory]
+    [InlineData("https://download.mikrotik.com/routeros/winbox/4.5/WinBox_Windows.zip", true)]
+    [InlineData("http://download.mikrotik.com/routeros/winbox/4.5/WinBox_Windows.zip", false)]
+    [InlineData("https://download.mikrotik.com.evil.example/WinBox_Windows.zip", false)]
+    [InlineData("https://download.mikrotik.com/routeros/winbox/4.5/WinBox.dmg", false)]
+    public void WinBox_installer_only_loads_mikrotik_zip(string url, bool allowed) =>
+        Assert.Equal(allowed, WinBoxInstaller.IsAllowedUrl(url));
+
+    [Fact]
+    public void WinBox_installer_finds_executable_in_subfolder()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"wb-{Guid.NewGuid():N}");
+        var sub = Directory.CreateDirectory(Path.Combine(dir, "WinBox_Windows")).FullName;
+        var name = OperatingSystem.IsWindows() ? "WinBox.exe" : "WinBox";
+        File.WriteAllBytes(Path.Combine(sub, name), []);
+        try { Assert.Equal(Path.Combine(sub, name), WinBoxInstaller.FindExecutable(dir)); }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void WinBox_download_is_official_mikrotik() =>
+        Assert.StartsWith("https://download.mikrotik.com/routeros/winbox/", WinBoxLauncher.DownloadUrl);
+
+    [Fact]
+    public void WinBox_passes_address_user_and_password()
+    {
+        var e = E(ConnectionType.WinBox, "192.168.88.1", "admin");
+        Assert.Equal(["192.168.88.1", "admin", "geheim"], WinBoxLauncher.BuildArguments(e, "geheim"));
+    }
+
+    [Fact]
+    public void WinBox_appends_non_default_port_and_brackets_ipv6()
+    {
+        var e = E(ConnectionType.WinBox, "router.example", "admin");
+        e.Port = 18291;
+        Assert.Equal("router.example:18291", WinBoxLauncher.BuildArguments(e, null)[0]);
+        e.Port = 8291;
+        Assert.Equal("router.example", WinBoxLauncher.BuildArguments(e, null)[0]);
+        var v6 = E(ConnectionType.WinBox, "fe80::1", "admin");
+        v6.Port = 18291;
+        Assert.Equal("[fe80::1]:18291", WinBoxLauncher.BuildArguments(v6, null)[0]);
+    }
+
+    [Fact]
+    public void WinBox_mac_address_is_passed_without_port()
+    {
+        var e = E(ConnectionType.WinBox, "D4:CA:6D:01:02:03", "admin");
+        e.Port = 18291;
+        Assert.Equal("D4:CA:6D:01:02:03", WinBoxLauncher.BuildArguments(e, null)[0]);
+    }
+
+    [Fact]
+    public void WinBox_without_user_passes_only_address()
+    {
+        Assert.Equal(["10.0.0.1"], WinBoxLauncher.BuildArguments(E(ConnectionType.WinBox, "10.0.0.1"), "pw"));
+        Assert.Equal(["10.0.0.1", "admin", ""], WinBoxLauncher.BuildArguments(E(ConnectionType.WinBox, "10.0.0.1", "admin"), null));
+    }
+
+    [Fact]
+    public void WinBox_defaults()
+    {
+        Assert.Equal("WinBox", ConnectionTypeInfo.DisplayName(ConnectionType.WinBox));
+        Assert.Equal(8291, ConnectionTypeInfo.DefaultPort(ConnectionType.WinBox));
+    }
+
     [Theory]
     [InlineData("a b", "'a b'")]
     [InlineData("it's", "'it'\\''s'")]

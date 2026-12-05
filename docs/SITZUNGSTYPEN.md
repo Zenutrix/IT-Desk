@@ -7,7 +7,7 @@
 | Typ | Umsetzung | Hinweise |
 |---|---|---|
 | RDP | eingebettet (IronRDP) oder extern (mstsc / FreeRDP) | NLA/TLS mit Kerberos oder NTLM, Zertifikatsprüfung (TOFU), dynamische Größe mit HiDPI-Skalierung, Verbindungsbroker, Ton, Laufwerke und Smartcard (Windows), Text-Zwischenablage (Windows), Windows-Taste/Alt+Tab; RD-Gateway, Drucker und Multi-Monitor automatisch extern |
-| SSH | eingebettet (eigenes Terminal) | Schlüssel aus Bibliothek oder Datei (mit Passphrase), Agent (OpenSSH/Pageant/`SSH_AUTH_SOCK`), mehrere Jump-Hosts, Port-Weiterleitung mit Status im Tab, OTP, Hervorhebung pro Sitzung/Ordner, Terminal-Darstellung pro Sitzung |
+| SSH | eingebettet (eigenes Terminal) | Schlüssel aus Bibliothek oder Datei (mit Passphrase), Agent (OpenSSH/Pageant/`SSH_AUTH_SOCK`), mehrere Jump-Hosts, Port-Weiterleitung mit Status im Tab, OTP, Hervorhebung pro Sitzung/Ordner, Terminal-Darstellung pro Sitzung. Standard: nur moderne Verfahren; pro Sitzung „Ältere Verfahren erlauben“ für alte Geräte (SHA-1, CBC, 3DES, `hmac-md5`, Host-Schlüssel `ssh-rsa` und `ssh-dss`) |
 | SFTP | eingebettet (Dateibrowser-Tab) | aus jeder SSH-Sitzung („Dateien“) oder Kontextmenü; Ordner hoch-/herunterladen, Rechte ändern. Ohne SFTP-Subsystem automatisch Rückfall über die SSH-Shell („SCP“: `ls`/`cat` auf derselben Verbindung) |
 | Web | eingebettet (WebView2, Windows) oder Standardbrowser | Zugangsdaten-Vorbelegung (nur gleiche Herkunft), Basic-Auth, Zertifikatsabfrage; pro Sitzung „im Standardbrowser öffnen“; Favicon |
 | VNC | extern (TightVNC, TigerVNC, RealVNC, UltraVNC) | Passwort per Zwischenablage |
@@ -26,6 +26,8 @@
 | Windows-Freigabe (SMB) | Explorer | Verbindung mit gespeicherten Zugangsdaten (`WNetAddConnection2`), dann `\\server\freigabe` öffnen |
 | RustDesk / Splashtop / Chrome Remote Desktop | extern | RustDesk mit ID; Splashtop startet den Client (kein Direktaufruf mit ID); CRD im Browser |
 | X2Go / NoMachine / Citrix | extern | X2Go über Sitzungsdatei, NoMachine über `nx://`, Citrix über eine erzeugte ICA-Datei |
+| Zertifikat | ohne Verbindung | PEM in den Notizen; Übersicht zeigt Inhaber, Aussteller, Namen (SAN), SHA-256-Fingerabdruck und Ablauf (rot ab 30 Tagen vorher). Öffnen kopiert das PEM |
+| WinBox (MikroTik) | Windows: im Tab (WinBox-Fenster eingebettet), Option „als eigenes Fenster“ und Kontextmenü „Extern öffnen“; sonst extern (`winbox`) | `winbox Adresse Benutzer Passwort`; Adresse auch als MAC-Adresse, Port nur wenn ≠ 8291. WinBox kennt nur diese Art der automatischen Anmeldung: Das Passwort steht in der Befehlszeile des WinBox-Prozesses. Gesucht wird in den Programmordnern, unter Downloads und Desktop (entpacktes ZIP) und im PATH; sonst bietet IT-Desk an, WinBox automatisch von download.mikrotik.com zu laden und unter `%LOCALAPPDATA%\IT-Desk\Tools\WinBox` (Linux `~/.local/share/IT-Desk/Tools/WinBox`) abzulegen, oder die Datei auszuwählen (Pfad wird gemerkt). macOS: Download des DMG im Browser |
 | Container | eingebettet (Terminal über ConPTY) oder extern | `docker exec` / `kubectl exec` mit Kontext, Namespace, Container, Shell |
 | Cloud-Shell | eingebettet (Terminal über ConPTY) oder extern | Azure Bastion (`az network bastion ssh`), AWS SSM (`aws ssm start-session`) |
 | VPN vor der Sitzung | für alle Typen | rasdial, WireGuard, OpenVPN (bzw. `scutil`/`nmcli`); wartet bis zu 60 s |
@@ -94,3 +96,4 @@ Diese Bausteine machen neue Typen günstig:
 - **Kommandozeilen-Typen** (`Commands`, `CommandSpec`): Aufrufe ohne Shell, Passwörter nur über Umgebungsvariablen des Kindprozesses; eingebettet über die Windows-Pseudokonsole (ConPTY).
 - **Typ-Optionen** (`Entry.Options`): kleine Schlüssel/Wert-Liste pro Eintrag; unbekannte Felder späterer Versionen bleiben beim Speichern erhalten.
 - **OTP und Passwort-Generator** gelten für alle Typen.
+- **Wake-on-LAN** (MAC-Adresse, optional Broadcast-Adresse) und **Netzwerk prüfen** (Ping, Port, Traceroute) gibt es für alle Verbindungstypen im Kontextmenü; „vor dem Verbinden aufwecken“ pro Sitzung.

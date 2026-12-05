@@ -7,13 +7,14 @@
              Width="420">
     <StackPanel>
         <StackPanel Orientation="Horizontal" Spacing="10">
-            <c:IconPath Data="{Binding Icon}" Stroke="{DynamicResource DangerBrush}" Width="22" Height="22" />
+            <c:IconPath Data="{Binding Icon}" Stroke="{DynamicResource DangerBrush}" Width="22" Height="22" IsVisible="{Binding IsDanger}" />
+            <c:IconPath Data="{Binding Icon}" Stroke="{DynamicResource AccentTextBrush}" Width="22" Height="22" IsVisible="{Binding !IsDanger}" />
             <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
         </StackPanel>
         <TextBlock Text="{Binding Message}" TextWrapping="Wrap" Margin="0,14,0,0" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,22,0,0">
             <Button x:Name="First" Content="Abbrechen" Command="{Binding CancelCommand}" CornerRadius="6" Padding="14,7" />
-            <Button Classes="danger" Content="{Binding ConfirmText}" Command="{Binding ConfirmCommand}" />
+            <Button Classes.danger="{Binding IsDanger}" Classes.primary="{Binding !IsDanger}" Content="{Binding ConfirmText}" Command="{Binding ConfirmCommand}" />
         </StackPanel>
     </StackPanel>
 </UserControl>

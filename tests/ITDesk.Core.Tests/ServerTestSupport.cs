@@ -24,6 +24,9 @@ public interface ITestServer : IAsyncDisposable
 
     /// <summary>Zählt Ordner direkt per SQL als Client mit dem angegebenen Schema-Stand (Versionssperre).</summary>
     Task<long> CountFoldersAsync(string login, string password, int clientSchema);
+
+    /// <summary>SQL mit dem Einrichtungskonto in der Testdatenbank ausführen (z. B. um eine Manipulation zu simulieren).</summary>
+    Task ExecAsSuperAsync(string sql);
 }
 
 public static class ServerTestEnvironment

@@ -59,7 +59,10 @@
                             <DataTemplate x:DataType="vm:NewItemKind">
                                 <Grid ColumnDefinitions="Auto,*" Opacity="{Binding ItemOpacity}">
                                     <Border Width="44" Height="44" CornerRadius="11" Background="{Binding Tint}" VerticalAlignment="Top">
-                                        <c:IconPath Data="{Binding Icon}" Stroke="{Binding Brush}" Width="24" Height="24" StrokeThickness="1.6" />
+                                        <Panel>
+                                            <c:IconPath IsVisible="{Binding !HasLogo}" Data="{Binding Icon}" Stroke="{Binding Brush}" Width="24" Height="24" StrokeThickness="1.6" />
+                                            <Image IsVisible="{Binding HasLogo}" Source="{Binding Logo}" Width="28" Height="28" />
+                                        </Panel>
                                     </Border>
                                     <StackPanel Grid.Column="1" Margin="14,1,0,0" Spacing="3">
                                         <StackPanel Orientation="Horizontal" Spacing="8">

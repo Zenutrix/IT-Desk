@@ -13,6 +13,13 @@
             <Button Grid.Column="2" Margin="6,0,0,0" Content="Durchsuchen …" Command="{Binding BrowseKeyFileCommand}" IsVisible="{Binding CanBrowse}" CornerRadius="6" />
         </Grid>
 
+        <StackPanel Margin="140,-6,0,0" Spacing="2">
+            <CheckBox Content="Ältere Verfahren erlauben (unsicher, nur für alte Geräte)" IsChecked="{Binding AllowLegacyAlgorithms}"
+                      ToolTip.Tip="Erlaubt zusätzlich SHA-1, CBC, 3DES, hmac-md5 sowie Host-Schlüssel ssh-rsa und ssh-dss. Nur einschalten, wenn das Gerät sonst keine Verbindung annimmt." />
+            <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap" IsVisible="{Binding AllowLegacyAlgorithms}"
+                       Text="Diese Verfahren gelten als gebrochen oder schwach. Moderne Verfahren werden weiterhin bevorzugt." />
+        </StackPanel>
+
         <Grid ColumnDefinitions="*,Auto" Margin="0,6,0,0">
             <StackPanel>
                 <TextBlock Classes="cardTitle" Text="JUMP-HOSTS" VerticalAlignment="Center" />

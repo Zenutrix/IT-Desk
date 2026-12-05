@@ -71,7 +71,7 @@ dotnet run --project tools/DemoData
   - Unterstützt: PostgreSQL 14 bis 18 sowie SQL Server 2016 SP1 bis 2025 (auch Express), jeweils unter Windows, Linux oder in Docker.
   - Datei → Team-Server hinzufügen … / Team-Server einrichten …; der Assistent richtet eine leere Datenbank ein (Schema, Rollen, erster Administrator) oder erzeugt ein SQL-Skript für den DBA.
   - Ende-zu-Ende-verschlüsselt: eigenes Schlüsselpaar pro Benutzer, gemeinsamer Team-Schlüssel; der Server sieht keine Inhalte.
-  - Eigenes Datenbank-Konto pro Benutzer, Rollen Nur lesen / Bearbeiten / Administrator, serverseitig über Row-Level-Security durchgesetzt (Extras → Benutzer & Rechte).
+  - Eigenes Datenbank-Konto pro Benutzer, Rollen Nur lesen / Bearbeiten / Administrator, serverseitig über Row-Level-Security durchgesetzt (Extras → Benutzer & Rechte oder Werkzeugleiste → Administration → Benutzer).
   - Änderungen anderer erscheinen sofort; gleichzeitige Änderungen werden erkannt.
   - Entfernen eines Benutzers erneuert den Team-Schlüssel; ältere Programmversionen werden serverseitig ausgesperrt.
   - Ohne Server weiterarbeiten: verschlüsselte lokale Kopie, Änderungen werden nach dem Wiederverbinden übertragen; bei gleichzeitigen Änderungen an einer Sitzung bleibt die eigene Fassung als Konflikt-Kopie erhalten.
@@ -91,7 +91,7 @@ dotnet run --project tools/DemoData
   - Weboberflächen eingebettet im Tab (WebView2, Windows) mit Zugangsdaten-Vorbelegung – pro Sitzung auch im Standardbrowser; dazu VM-Konsolen (Proxmox, ESXi, Hyper-V) und iDRAC/iLO/IPMI.
   - Dateibrowser auch für FTP/FTPS; SSH-Server ohne SFTP über die Shell (SCP-Rückfall).
   - Zugangsdaten ohne Verbindung und Dokumente (Markdown) direkt in der Datei.
-  - Extern: PowerShell-Remoting, Mosh, Datenbank-Clients (SSMS, psql, DBeaver …), Windows-Freigaben, RustDesk, Splashtop, Chrome Remote Desktop, X2Go, NoMachine, Citrix.
+  - Extern: PowerShell-Remoting, Mosh, Datenbank-Clients (SSMS, psql, DBeaver …), Windows-Freigaben, RustDesk, Splashtop, Chrome Remote Desktop, X2Go, NoMachine, Citrix, WinBox (MikroTik).
   - Pro Sitzung „vorher VPN verbinden“ (rasdial, WireGuard, OpenVPN).
 - **SSH für Fortgeschrittene**:
   - Schlüsselbibliothek in der Datenquelle für alle Benutzer (Extras → SSH-Schlüssel: importieren, einfügen, Ed25519 erzeugen, öffentlichen Schlüssel kopieren).
@@ -121,7 +121,9 @@ dotnet run --project tools/DemoData
 - `.itdesk`-Datei anlegen/öffnen, Master-Passwort, vollständig verschlüsselt, Sperren (Strg+L)
 - Ordnerbaum mit Unterordnern, Sitzungen vom Typ RDP, SSH und Web; anlegen, bearbeiten, verschieben, löschen
 - Suche über Name, Host, URL, Benutzer, Beschreibung (Strg+K)
-- Übersicht mit Kopieren-Buttons; Passwort anzeigen/kopieren (Zwischenablage wird nach 30 s geleert)
+- Optional: Anmeldung mit zweitem Faktor beim Öffnen (Code aus einer Authenticator-App, Wiederherstellungscodes; Extras → Anmeldung mit zweitem Faktor)
+- Wake-on-LAN und „Netzwerk prüfen“ (Ping, Port, Traceroute) im Kontextmenü; Eintragstyp „Zertifikat“ mit Ablaufdatum
+- Übersichtsseite mit Kennzahlen, Verteilung nach Typ und zuletzt geänderten Einträgen (Datenquelle oder Ordner); Detailansicht mit Kopieren-Buttons; Passwort anzeigen/kopieren (Zwischenablage wird nach 30 s geleert)
 - **SSH eingebettet in Tabs**: eigenes xterm-kompatibles Terminal (256 Farben/Truecolor, UTF-8, vim/top/htop, Maus, Scrollback, Markieren & Kopieren), Host-Schlüssel-Prüfung mit Warnung bei Änderung, Anmeldung per Passwort, Rückfrage (z. B. Einmalcode) oder Schlüssel aus `~/.ssh`
 - RDP extern über mstsc bzw. FreeRDP mit hinterlegten Zugangsdaten (jetzt optional, siehe oben), Web im Standardbrowser, SSH optional im System-Terminal
 - Mehrere Datenquellen (lokale Dateien, PostgreSQL- und SQL-Server) unter Datei → Datenquellen einrichten und oben in der Navigation umschalten; beim Start öffnet die zuletzt verwendete
@@ -134,8 +136,10 @@ dotnet run --project tools/DemoData
 
 | Kürzel | Aktion |
 |---|---|
-| Strg+C mit Markierung · Strg+Umschalt+C | Kopieren |
-| Strg+Umschalt+V · Umschalt+Einfg · mittlere Maustaste | Einfügen |
+| Maus ziehen · Doppelklick (Wort) · Dreifachklick (Zeile) | Markieren (bei Programmen mit Mausbedienung mit Umschalt) |
+| Strg+C mit Markierung · Rechtsklick mit Markierung · Strg+Umschalt+C · Strg+Einfg | Kopieren |
+| Strg+V · Rechtsklick ohne Markierung · Strg+Umschalt+V · Umschalt+Einfg · mittlere Maustaste | Einfügen |
+| Umschalt+Rechtsklick · Menütaste | Terminal-Menü |
 | Umschalt+Bild↑/↓ · Mausrad | Scrollback |
 | Strg+Mausrad | Schriftgröße |
 | Strg+Tab / Strg+Umschalt+Tab | Tab wechseln |

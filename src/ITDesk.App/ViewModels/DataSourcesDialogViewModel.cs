@@ -8,7 +8,7 @@ using ITDesk.Data.Server;
 namespace ITDesk.App.ViewModels;
 
 /// <summary>Was nach dem Schließen von „Datenquellen verwalten“ passieren soll.</summary>
-public enum DataSourcesAction { None, Open, AddFile, NewFile, AddServer, SetupServer }
+public enum DataSourcesAction { None, Open, Edit, AddFile, NewFile, AddServer, SetupServer }
 
 /// <summary>Zeile in „Datenquellen verwalten“.</summary>
 public sealed partial class DataSourceRow : ObservableObject
@@ -31,11 +31,14 @@ public sealed partial class DataSourceRow : ObservableObject
     public string Kind => _server is { } s ? $"{s.Product} · {s.Username}@{s.Host}:{s.Port}" : "Lokale Datei";
     public string Location => _server is null ? Path : $"Datenbank {_server.Database} · TLS: {TlsText(_server.Tls)}";
     public Avalonia.Media.Geometry Icon => IsServer ? Controls.Icons.Database : Controls.Icons.File;
-    public Avalonia.Media.IImage? Logo => Controls.VendorLogo.For(_server?.Kind);
+    public Avalonia.Media.IImage? Logo => Controls.VendorLogo.ForLocation(Path);
     public bool HasLogo => Logo is not null;
     public bool HasNoLogo => !HasLogo;
     public bool IsMissing => _server is null && !File.Exists(Path);
     public bool CanRemove => !IsCurrent;
+    /// <summary>Server: Verbindung ändern. Datei: neuen Speicherort wählen (nicht bei der gerade geöffneten).</summary>
+    public bool CanEdit => IsServer || !IsCurrent;
+    public string EditToolTip => IsServer ? "Bearbeiten (Server, Port, Datenbank, Benutzer, TLS)" : "Speicherort ändern (Datei verschoben oder umbenannt)";
     public bool CanOpen => !IsCurrent && !IsMissing;
 
     public string Status => IsCurrent ? "Geöffnet" : IsMissing ? "Datei nicht gefunden" : "";
@@ -104,6 +107,12 @@ public sealed partial class DataSourcesDialogViewModel : DialogViewModel
     private void Open(DataSourceRow row)
     {
         if (row.CanOpen) Finish(DataSourcesAction.Open, row.Path);
+    }
+
+    [RelayCommand]
+    private void Edit(DataSourceRow row)
+    {
+        if (row.CanEdit) Finish(DataSourcesAction.Edit, row.Path);
     }
 
     [RelayCommand] private void AddFile() => Finish(DataSourcesAction.AddFile);

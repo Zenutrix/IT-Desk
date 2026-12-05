@@ -56,6 +56,13 @@ public sealed class PgTestServer : ITestServer
         return await PgSchema.ScalarAsync<long>(conn, null, "SELECT count(*) FROM itdesk.folders", default);
     }
 
+    public async Task ExecAsSuperAsync(string sql)
+    {
+        await using var conn = await SuperAsync(Database);
+        await using var cmd = new NpgsqlCommand(sql, conn);
+        await cmd.ExecuteNonQueryAsync();
+    }
+
     public async ValueTask DisposeAsync()
     {
         NpgsqlConnection.ClearAllPools();
@@ -93,6 +100,7 @@ public class PgDataSourceTests
     [PgFact] public Task Offline_Conflict_Keeps_Copy() => ServerScenarios.Offline_Conflict_Keeps_Copy(Create);
     [PgFact] public Task Folder_Acl_Restricts_Inherits_And_Is_Enforced_By_Server() => ServerScenarios.Folder_Acl_Restricts_Inherits_And_Is_Enforced_By_Server(Create);
     [PgFact] public Task Audit_Log_Filter_And_Paging() => ServerScenarios.Audit_Log_Filter_And_Paging(Create);
+    [PgFact] public Task Audit_Chain_Detects_Tampering() => ServerScenarios.Audit_Chain_Detects_Tampering(Create);
 
     [Fact]
     public void Script_Contains_Only_Password_Hash()

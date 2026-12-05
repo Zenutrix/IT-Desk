@@ -14,7 +14,7 @@ Technische Hintergründe stehen in [TECHSTACK.md](TECHSTACK.md), die Sitzungstyp
   - Ende-zu-Ende-verschlüsselt.
   - Eigenes Konto pro Benutzer, Rollen Nur lesen / Bearbeiten / Administrator.
   - **Ordnerberechtigungen**, serverseitig durchgesetzt.
-  - **Protokoll-Ansicht** für Administratoren.
+  - **Protokoll-Ansicht** für Administratoren, manipulationssicher über eine Hash-Kette (Prüfung beim Öffnen).
   - Lokale Kopie für den Offline-Betrieb mit Abgleich und Konflikt-Kopien.
 - **Startassistent:** Datenquelle wählen (Lokal, PostgreSQL, SQL Server). Datenbank in einem Schritt einrichten oder ein Skript für den DBA erzeugen.
 - Mehrere Datenquellen gleichzeitig mit Umschalter. Passwort auf Wunsch gemerkt (Windows: DPAPI).
@@ -27,6 +27,10 @@ Technische Hintergründe stehen in [TECHSTACK.md](TECHSTACK.md), die Sitzungstyp
 - Drag & Drop und Mehrfachauswahl im Baum.
 - Persönliche Befehlsbausteine für SSH- und Konsolen-Tabs.
 - Geteilte Ansicht mit zwei Tabs nebeneinander, Terminal-Schema „IT-Desk Schwarz“.
+- Übersichtsseite mit Kennzahlen (Einträge, Ordner, Favoriten, offene Sitzungen), Verteilung nach Typ und zuletzt geänderten Einträgen – für die ganze Datenquelle oder einen Ordner.
+- Gruppe „Administration“ in der Werkzeugleiste (Benutzer, Protokoll), nur für Administratoren einer Team-Datenbank.
+- Optionale Anmeldung mit zweitem Faktor beim Öffnen (Authenticator-App, Wiederherstellungscodes; Windows). Gemerkte Passwörter sind daran gebunden.
+- Wake-on-LAN und Netzwerkprüfung (Ping, Port, Traceroute) im Kontextmenü.
 
 ### Sitzungen
 
@@ -42,7 +46,9 @@ Technische Hintergründe stehen in [TECHSTACK.md](TECHSTACK.md), die Sitzungstyp
 - **Terminal-Typen:** Telnet, serielle Konsole (COM/USB), PowerShell/WinRM, kubectl/docker exec.
 - **Dateibrowser:** SFTP mit SCP-Rückfall, FTP/FTPS, Ordner hoch- und herunterladen.
 - **Weitere Typen:**
-  - Fernwartung: VNC, TeamViewer, AnyDesk, Splashtop, RustDesk, Chrome Remote Desktop, X2Go, NoMachine, Citrix.
+  - Fernwartung: VNC, TeamViewer, AnyDesk, Splashtop, RustDesk, Chrome Remote Desktop, X2Go, NoMachine, Citrix, WinBox (MikroTik).
+  - Zertifikate mit Ablaufdatum und Fingerabdruck.
+  - SSH: ältere Verfahren pro Sitzung zuschaltbar (inkl. `hmac-md5` und `ssh-dss`).
   - Infrastruktur: iDRAC/iLO/IPMI, Proxmox, ESXi, Hyper-V.
   - Werkzeuge: Datenbank-Werkzeuge, SMB-Freigaben, Mosh, Azure Bastion, AWS SSM.
   - Ohne Verbindung: Zugangsdaten, Dokumente (Markdown).
@@ -72,7 +78,6 @@ Technische Hintergründe stehen in [TECHSTACK.md](TECHSTACK.md), die Sitzungstyp
 | Punkt | Warum offen / nächster Schritt |
 |---|---|
 | SQL Server mit Windows-/AD-Anmeldung | Der persönliche Schlüssel jedes Benutzers ist mit seinem Datenbank-Passwort geschützt. Bei Windows-Anmeldung fehlt dieses Passwort. Lösungsweg (eigenes Schlüssel-Passwort oder DPAPI-gebundener Schlüssel) ist in [SQLSERVER-SETUP.md](SQLSERVER-SETUP.md) beschrieben. |
-| Hash-Kette im Protokoll | Manipulationssicheres Audit-Log. |
 | Offline-Kopie nur lesend bei zu alter Version | Heute öffnet IT-Desk die Kopie dann gar nicht. |
 | Velopack für macOS und Linux, MSI für Verteilung per Gruppenrichtlinie | Windows-Installer ist fertig. |
 | SSH-Agent-Weiterleitung (`ssh -A`) | SSH.NET hat dafür keine öffentliche Schnittstelle. Braucht einen Beitrag zu SSH.NET oder eine eigene Kanal-Implementierung. |

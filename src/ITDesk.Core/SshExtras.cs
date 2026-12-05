@@ -14,7 +14,10 @@ public sealed class SshExtras
     /// <summary>Jump-Hosts in Verbindungsreihenfolge (der erste wird direkt verbunden). Leer = <see cref="Entry.JumpHostId"/> gilt.</summary>
     public List<JumpHop> JumpHops { get; set; } = [];
 
-    public bool IsEmpty => string.IsNullOrWhiteSpace(KeyFilePath) && JumpHops.Count == 0;
+    /// <summary>Ältere SSH-Verfahren erlauben (SHA-1, CBC, 3DES, hmac-md5, ssh-dss) – nur für alte Geräte, die nichts anderes können.</summary>
+    public bool AllowLegacyAlgorithms { get; set; }
+
+    public bool IsEmpty => string.IsNullOrWhiteSpace(KeyFilePath) && JumpHops.Count == 0 && !AllowLegacyAlgorithms;
 
     public SshExtras Clone()
     {

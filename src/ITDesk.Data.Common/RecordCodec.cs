@@ -57,6 +57,7 @@ public sealed class RecordCodec(Vault vault, string user)
             UpdatedBy = folder.UpdatedBy,
             Icon = Key(folder.Icon),
             Color = Key(folder.Color),
+            SortOrder = folder.SortOrder,
             HighlightMode = folder.HighlightMode,
             HighlightSetId = folder.HighlightMode == HighlightMode.Set ? folder.HighlightSetId : null,
         }, PayloadJsonContext.Default.FolderPayload, FolderPurpose(folder.Id));
@@ -70,7 +71,7 @@ public sealed class RecordCodec(Vault vault, string user)
             UnknownFields = p.Extra,
             Id = id, ParentId = parentId, Version = version, UpdatedAt = updatedAt,
             Name = p.Name, CreatedAt = p.CreatedAt, CreatedBy = p.CreatedBy, UpdatedBy = p.UpdatedBy,
-            Icon = p.Icon, Color = p.Color,
+            Icon = p.Icon, Color = p.Color, SortOrder = p.SortOrder,
             HighlightMode = p.HighlightMode, HighlightSetId = p.HighlightSetId,
         };
     }
@@ -100,6 +101,7 @@ public sealed class RecordCodec(Vault vault, string user)
             UpdatedBy = entry.UpdatedBy,
             Icon = Key(entry.Icon),
             Color = Key(entry.Color),
+            SortOrder = entry.SortOrder,
             RdpExternal = entry.Type == ConnectionType.Rdp && entry.RdpExternal,
             RdpGateway = entry.Type == ConnectionType.Rdp ? Clean(entry.RdpGateway) : null,
             RdpGatewayUsername = entry.Type == ConnectionType.Rdp ? Clean(entry.RdpGatewayUsername) : null,
@@ -133,7 +135,7 @@ public sealed class RecordCodec(Vault vault, string user)
             Url = p.Url, Description = p.Description, Notes = p.Notes, IsFavorite = p.IsFavorite,
             IconImage = DecodeImage(p.IconImage),
             CreatedAt = p.CreatedAt, CreatedBy = p.CreatedBy, UpdatedBy = p.UpdatedBy,
-            Icon = p.Icon, Color = p.Color,
+            Icon = p.Icon, Color = p.Color, SortOrder = p.SortOrder,
             RdpExternal = p.RdpExternal,
             RdpGateway = p.RdpGateway,
             RdpGatewayUsername = p.RdpGatewayUsername,
@@ -162,6 +164,7 @@ public sealed class RecordCodec(Vault vault, string user)
         var c = new SshExtras
         {
             KeyFilePath = string.IsNullOrWhiteSpace(x.KeyFilePath) ? null : x.KeyFilePath.Trim(),
+            AllowLegacyAlgorithms = x.AllowLegacyAlgorithms,
             JumpHops = [.. x.JumpHops
                 .Where(h => h.EntryId is { } id ? id != self : !string.IsNullOrWhiteSpace(h.Target))
                 .Select(h => new JumpHop { EntryId = h.EntryId, Target = h.EntryId is null ? h.Target!.Trim() : null })

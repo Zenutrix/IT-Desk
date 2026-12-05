@@ -1,0 +1,43 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ITDesk.App.ViewModels"
+             xmlns:c="using:ITDesk.App.Controls"
+             x:Class="ITDesk.App.Views.TwoFactorDialogView"
+             x:DataType="vm:TwoFactorDialogViewModel"
+             Width="480">
+    <StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="10">
+            <c:IconPath Data="{x:Static c:Icons.Shield}" Stroke="{DynamicResource AccentTextBrush}" Width="22" Height="22" />
+            <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
+        </StackPanel>
+        <TextBlock Text="{Binding Instruction}" TextWrapping="Wrap" Margin="0,14,0,0" FontSize="13" />
+
+        <!-- Einrichten: Schlüssel und Wiederherstellungscodes -->
+        <StackPanel IsVisible="{Binding IsSetup}" Spacing="6" Margin="0,14,0,0">
+            <TextBlock Classes="formLabel" Text="Schlüssel für die App" />
+            <Grid ColumnDefinitions="*,Auto">
+                <SelectableTextBlock Text="{Binding SetupKey}" FontFamily="Cascadia Mono, Consolas, Menlo, monospace" FontSize="16" VerticalAlignment="Center" />
+                <Button Grid.Column="1" Content="Als Link kopieren" Command="{Binding CopyKeyCommand}" CornerRadius="6" Padding="10,4"
+                        ToolTip.Tip="otpauth-Link, z. B. für einen Passwort-Manager mit Einmalcodes" />
+            </Grid>
+            <TextBlock Classes="formLabel" Text="Wiederherstellungscodes" Margin="0,8,0,0" />
+            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                       Text="Notiere sie und bewahre sie sicher auf. Jeder Code gilt einmal, falls das Handy fehlt. Sie werden nur jetzt angezeigt." />
+            <Grid ColumnDefinitions="*,Auto">
+                <SelectableTextBlock Text="{Binding RecoveryText}" FontFamily="Cascadia Mono, Consolas, Menlo, monospace" TextWrapping="Wrap" VerticalAlignment="Center" />
+                <Button Grid.Column="1" Content="Kopieren" Command="{Binding CopyRecoveryCommand}" CornerRadius="6" Padding="10,4" Margin="8,0,0,0" />
+            </Grid>
+        </StackPanel>
+
+        <TextBlock Classes="formLabel" Text="Code" />
+        <TextBox x:Name="First" Text="{Binding Code}" PlaceholderText="123456" FontSize="16" MaxLength="12">
+            <TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding ConfirmCommand}" /></TextBox.KeyBindings>
+        </TextBox>
+        <TextBlock Text="{Binding Error}" Foreground="{DynamicResource DangerBrush}" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" TextWrapping="Wrap" Margin="0,8,0,0" />
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,20,0,0">
+            <Button Content="Abbrechen" Command="{Binding CancelCommand}" CornerRadius="6" Padding="14,7" />
+            <Button Classes="primary" Content="{Binding ConfirmText}" Command="{Binding ConfirmCommand}" />
+        </StackPanel>
+    </StackPanel>
+</UserControl>

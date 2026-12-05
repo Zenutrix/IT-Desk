@@ -13,7 +13,7 @@ namespace ITDesk.Data.PostgreSql;
 public static class PgSchema
 {
     /// <summary>Schema-Stand, den dieses Programm erwartet und anlegen kann.</summary>
-    public const int CurrentVersion = 3;
+    public const int CurrentVersion = 4;
 
     /// <summary>Schema-Stand, den dieser Client dem Server meldet (Versionssperre per Row-Level-Security).</summary>
     public const int ClientSchema = 3;
@@ -26,6 +26,7 @@ public static class PgSchema
 
     internal const long MigrationLockKey = 0x4954_4453_4D49_4752; // "ITDSMIGR"
     internal const long VaultLockKey = 0x4954_4453_5641_554C;     // "ITDSVAUL"
+    internal const long AuditLockKey = 0x4954_4453_4155_4454;     // "ITDSAUDT"
 
     public sealed record RoleNames(string Prefix)
     {
@@ -51,7 +52,7 @@ public static class PgSchema
         public string Checksum => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Template.ReplaceLineEndings("\n"))))[..16];
     }
 
-    internal static readonly Migration[] Migrations = [new(1, Migration1), new(2, Migration2), new(3, Migration3)];
+    internal static readonly Migration[] Migrations = [new(1, Migration1), new(2, Migration2), new(3, Migration3), new(4, Migration4)];
 
     /// <summary>SQL einer Migration mit eingesetzten Rollen- und Datenbanknamen.</summary>
     internal static string Render(string template, string database, RoleNames roles) => template
@@ -63,7 +64,8 @@ public static class PgSchema
         .Replace("{{USER_LIT}}", Literal(roles.User))
         .Replace("{{READONLY_LIT}}", Literal(roles.ReadOnly))
         .Replace("{{PREFIX_LIT}}", Literal(roles.Prefix))
-        .Replace("{{MIN_APP_VERSION}}", Literal(MinAppVersion));
+        .Replace("{{MIN_APP_VERSION}}", Literal(MinAppVersion))
+        .Replace("{{AUDIT_LOCK}}", AuditLockKey.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
     /// <summary>Spielt fehlende Migrationen ein (mit Sperre, damit zwei Clients nicht gleichzeitig migrieren).</summary>
     internal static async Task MigrateAsync(NpgsqlConnection conn, string database, IProgress<string>? progress, CancellationToken ct)
@@ -573,5 +575,61 @@ public static class PgSchema
 
         -- Clients vor Schema-Stand 3 kennen die Berechtigungen nicht (lokale Kopie würde verborgene Ordner behalten).
         UPDATE itdesk.schema_info SET min_client_schema = 3 WHERE id = 1;
+        """;
+
+    // ───────────────────────────── Migration 4 ─────────────────────────────
+    // Manipulationssicheres Protokoll: Jede Zeile bekommt eine laufende Nummer (seq) und einen SHA-256-Wert über die
+    // vorherige Zeile und den eigenen Inhalt (Hash-Kette). Wer eine Zeile nachträglich ändert oder löscht, bricht die Kette;
+    // IT-Desk prüft sie beim Anzeigen (AuditChain). Aufbau des Inhalts: siehe AuditChain.Canonical – muss exakt übereinstimmen.
+    // Die Sperre serialisiert das Anhängen, damit die Kette auch bei gleichzeitigen Änderungen eindeutig bleibt.
+
+    private const string Migration4 = """
+        ALTER TABLE itdesk.audit ADD COLUMN seq bigint, ADD COLUMN hash bytea;
+
+        CREATE FUNCTION itdesk.audit_canon(p_seq bigint, p_at timestamptz, p_login text, p_tbl text, p_item text, p_op text, p_version bigint)
+          RETURNS bytea LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $f$
+          SELECT convert_to('itdesk-audit-v1' || E'\n' || p_seq::text
+            || E'\n' || ((extract(epoch FROM p_at) * 1000000)::bigint)::text
+            || E'\n' || octet_length(convert_to(p_login, 'UTF8'))::text || ':' || p_login
+            || E'\n' || octet_length(convert_to(p_tbl, 'UTF8'))::text || ':' || p_tbl
+            || E'\n' || octet_length(convert_to(p_item, 'UTF8'))::text || ':' || p_item
+            || E'\n' || octet_length(convert_to(p_op, 'UTF8'))::text || ':' || p_op
+            || E'\n' || coalesce(p_version::text, ''), 'UTF8')
+        $f$;
+
+        CREATE FUNCTION itdesk.audit_chain() RETURNS trigger
+          LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $f$
+        DECLARE
+          prev_seq bigint;
+          prev_hash bytea;
+        BEGIN
+          PERFORM pg_advisory_xact_lock({{AUDIT_LOCK}});
+          SELECT seq, hash INTO prev_seq, prev_hash FROM itdesk.audit WHERE seq IS NOT NULL ORDER BY seq DESC LIMIT 1;
+          NEW.seq := coalesce(prev_seq, 0) + 1;
+          NEW.hash := sha256(coalesce(prev_hash, decode(repeat('00', 32), 'hex'))
+            || itdesk.audit_canon(NEW.seq, NEW.at, NEW.login, NEW.tbl, NEW.item, NEW.op, NEW.version));
+          RETURN NEW;
+        END
+        $f$;
+
+        -- Bestehende Zeilen in der Reihenfolge ihrer Entstehung verketten.
+        LOCK TABLE itdesk.audit IN EXCLUSIVE MODE;
+        DO $f$
+        DECLARE
+          r record;
+          n bigint := 0;
+          h bytea := decode(repeat('00', 32), 'hex');
+        BEGIN
+          FOR r IN SELECT id, at, login, tbl, item, op, version FROM itdesk.audit ORDER BY id LOOP
+            n := n + 1;
+            h := sha256(h || itdesk.audit_canon(n, r.at, r.login, r.tbl, r.item, r.op, r.version));
+            UPDATE itdesk.audit SET seq = n, hash = h WHERE id = r.id;
+          END LOOP;
+        END
+        $f$;
+
+        CREATE UNIQUE INDEX ux_audit_seq ON itdesk.audit(seq);
+        CREATE TRIGGER trg_audit_chain BEFORE INSERT ON itdesk.audit FOR EACH ROW EXECUTE FUNCTION itdesk.audit_chain();
+        REVOKE ALL ON FUNCTION itdesk.audit_canon(bigint, timestamptz, text, text, text, text, bigint), itdesk.audit_chain() FROM PUBLIC;
         """;
 }

@@ -11,7 +11,8 @@ Was als Nächstes geplant ist, steht in [docs/ROADMAP.md](docs/ROADMAP.md).
 - UI-Vorbild: Struktur ähnlich RDM (Werkzeugleiste, Baum links, Übersicht rechts), aber eigener Stil, nicht 1:1 kopiert.
 - Logo: das gelieferte Logo-Paket unter `assets/branding`. Nicht selbst entwerfen.
 - Import aus RDM, Royal TS oder mRemoteNG ist bewusst abgewählt. Nicht vorschlagen.
-- Für PostgreSQL und Microsoft SQL Server die Original-Logos verwenden (Entscheidung vom 4. Dezember 2026). Für andere Hersteller weiterhin eigene Symbole, keine Firmenlogos.
+- Für PostgreSQL und Microsoft SQL Server die Original-Logos verwenden (Entscheidung vom 4. Dezember 2026).
+- Für Sitzungstypen die Herstellerlogos verwenden (Entscheidung vom 5. Dezember 2026, auf Wunsch des Benutzers trotz restriktiver Markenrichtlinien einzelner Hersteller). Quelle und Liste: `assets/vendor-logos/README.md`. Neue Downloads weiterhin vorher abstimmen.
 
 ## Sprache
 

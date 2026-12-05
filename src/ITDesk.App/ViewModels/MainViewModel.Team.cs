@@ -32,6 +32,14 @@ public partial class MainViewModel
     private async Task ShowAuditLog()
     {
         if (_source is not ServerDataSource server) return;
-        await ShowDialogAsync(new AuditLogDialogViewModel(server));
+        var p = server.Profile;
+        var key = $"{p.Kind}|{p.Host}|{p.Port}|{p.Database}".ToLowerInvariant();
+        await ShowDialogAsync(new AuditLogDialogViewModel(server,
+            _settings.AuditAnchors.TryGetValue(key, out var saved) ? AuditLogDialogViewModel.ParseAnchor(saved) : null,
+            anchor =>
+            {
+                _settings.AuditAnchors[key] = $"{anchor.Seq}:{anchor.HashHex}";
+                _settings.Save();
+            }));
     }
 }

@@ -1,0 +1,78 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ITDesk.App.ViewModels"
+             x:Class="ITDesk.App.Views.ServerEditDialogView"
+             x:DataType="vm:ServerEditDialogViewModel"
+             Width="500">
+    <!-- Datenquellen verwalten → Bearbeiten: Verbindungsdaten eines Team-Servers ändern (ohne zu verbinden). -->
+    <StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="10">
+            <Panel>
+                <Image Source="{DynamicResource PostgreSqlLogo}" Width="22" Height="22" IsVisible="{Binding !IsSqlServer}" />
+                <Image Source="{DynamicResource SqlServerLogo}" Width="22" Height="22" IsVisible="{Binding IsSqlServer}" />
+            </Panel>
+            <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
+        </StackPanel>
+        <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="32,2,0,0"
+                   Text="Ändert nur, wie dieses Gerät den Server erreicht. Die Daten auf dem Server bleiben unverändert." />
+
+        <TextBlock Classes="formLabel" Text="Datenbankserver" />
+        <ComboBox ItemsSource="{Binding KindOptions}" SelectedItem="{Binding KindOption}" HorizontalAlignment="Stretch">
+            <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:ServerKindOption">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Image Source="{Binding Logo}" Width="16" Height="16" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding Name}" />
+                        <TextBlock Classes="muted" Text="{Binding Versions}" />
+                    </StackPanel>
+                </DataTemplate>
+            </ComboBox.ItemTemplate>
+        </ComboBox>
+        <Grid ColumnDefinitions="*,12,96">
+            <StackPanel>
+                <TextBlock Classes="formLabel" Text="Server" />
+                <TextBox x:Name="First" Text="{Binding Host}" PlaceholderText="z. B. db01.firma.local">
+                    <TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding ConfirmCommand}" /></TextBox.KeyBindings>
+                </TextBox>
+            </StackPanel>
+            <StackPanel Grid.Column="2">
+                <TextBlock Classes="formLabel" Text="Port" />
+                <TextBox Text="{Binding Port}">
+                    <TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding ConfirmCommand}" /></TextBox.KeyBindings>
+                </TextBox>
+            </StackPanel>
+        </Grid>
+        <Grid ColumnDefinitions="*,12,*">
+            <StackPanel>
+                <TextBlock Classes="formLabel" Text="Datenbank" />
+                <TextBox Text="{Binding Database}">
+                    <TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding ConfirmCommand}" /></TextBox.KeyBindings>
+                </TextBox>
+            </StackPanel>
+            <StackPanel Grid.Column="2">
+                <TextBlock Classes="formLabel" Text="Benutzer" />
+                <TextBox Text="{Binding Username}" PlaceholderText="z. B. anna.muster">
+                    <TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding ConfirmCommand}" /></TextBox.KeyBindings>
+                </TextBox>
+            </StackPanel>
+        </Grid>
+        <TextBlock Classes="formLabel" Text="Verbindung" />
+        <ComboBox ItemsSource="{Binding TlsOptions}" SelectedItem="{Binding Tls}" HorizontalAlignment="Stretch">
+            <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:TlsOption"><TextBlock Text="{Binding Name}" /></DataTemplate>
+            </ComboBox.ItemTemplate>
+        </ComboBox>
+        <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0" IsVisible="{Binding IsUnencrypted}"
+                   Text="Ohne TLS sind Anmeldung und Datenbankverkehr im Netz mitlesbar (Inhalte selbst bleiben verschlüsselt). Nur für Tests verwenden." />
+        <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="0,12,0,0"
+                   Text="Ein gemerktes Passwort bleibt erhalten, solange der Benutzer gleich bleibt." />
+
+        <TextBlock Text="{Binding Error}" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" Margin="0,12,0,0"
+                   IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,20,0,0">
+            <Button Content="Abbrechen" Command="{Binding CancelCommand}" CornerRadius="6" Padding="14,7" />
+            <Button Classes="primary" Content="{Binding ConfirmText}" Command="{Binding ConfirmCommand}" CornerRadius="6" Padding="14,7" />
+        </StackPanel>
+    </StackPanel>
+</UserControl>

@@ -59,3 +59,41 @@ public class TreeMovesTests
         Assert.Equal([e.Id, A.Id], result);
     }
 }
+
+public class TreeOrderTests
+{
+    private static readonly Guid A = Guid.NewGuid(), B = Guid.NewGuid(), C = Guid.NewGuid(), D = Guid.NewGuid();
+
+    [Fact]
+    public void Insert_Before_And_After_Anchor()
+    {
+        Assert.Equal([B, C, A, D], TreeMoves.Reorder([A, B, C, D], [A], C, after: true).Select(x => x.Id));
+        Assert.Equal([D, A, B, C], TreeMoves.Reorder([A, B, C, D], [D], A, after: false).Select(x => x.Id));
+    }
+
+    [Fact]
+    public void Several_Items_Keep_Their_Order_And_Get_Spaced_Numbers()
+    {
+        var r = TreeMoves.Reorder([A, B, C, D], [C, A], D, after: true);
+        Assert.Equal([B, D, C, A], r.Select(x => x.Id));
+        Assert.Equal([10, 20, 30, 40], r.Select(x => x.SortOrder));
+    }
+
+    [Fact]
+    public void New_Item_From_Other_Folder_And_No_Anchor_Goes_Last()
+    {
+        Assert.Equal([A, B, D], TreeMoves.Reorder([A, B], [D], null, after: false).Select(x => x.Id));
+        Assert.Equal([A, D, B], TreeMoves.Reorder([A, B], [D], B, after: false).Select(x => x.Id));
+    }
+
+    [Fact]
+    public void Ordered_Puts_Positioned_First_Then_Alphabetical()
+    {
+        var items = new[]
+        {
+            new Folder { Name = "Zeta" }, new Folder { Name = "alpha" },
+            new Folder { Name = "Mitte", SortOrder = 20 }, new Folder { Name = "Erster", SortOrder = 10 },
+        };
+        Assert.Equal(["Erster", "Mitte", "alpha", "Zeta"], TreeMoves.Ordered(items, StringComparer.OrdinalIgnoreCase).Select(f => f.Name));
+    }
+}

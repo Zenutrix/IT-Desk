@@ -63,6 +63,9 @@ public abstract class ServerBackend : IAsyncDisposable
     /// </summary>
     public abstract string ReadOnlyFoldersSql { get; }
 
+    /// <summary>Kodierung des Protokollinhalts in der Hash-Kette (<see cref="AuditChain"/>).</summary>
+    public abstract System.Text.Encoding AuditEncoding { get; }
+
     /// <summary>Isolationsstufe für einen konsistenten Abruf aller Tabellen.</summary>
     public abstract IsolationLevel SnapshotIsolation { get; }
 

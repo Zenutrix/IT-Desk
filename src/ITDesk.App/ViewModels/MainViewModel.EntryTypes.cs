@@ -23,6 +23,7 @@ public partial class MainViewModel
     /// </summary>
     private async Task<bool> LaunchExtendedAsync(Entry entry, string? password, bool external)
     {
+        if (entry.GetBool(EntryOptions.WolBefore) && !await WakeAsync(entry)) return true;
         if (!await ConnectVpnAsync(entry)) return true;
 
         var type = entry.Type;
@@ -46,6 +47,10 @@ public partial class MainViewModel
             case ConnectionType.Document:
                 OpenDocumentTab(entry);
                 return true;
+            case ConnectionType.Certificate:
+                if (CertificateInfo.TryParse(entry.Notes) is { } cert) await CopyPlain(cert.Pem, "Zertifikat (PEM)");
+                else StatusText = $"„{entry.Name}“ enthält kein lesbares Zertifikat.";
+                return true;
             case ConnectionType.Telnet:
                 OpenTelnetTab(entry, password);
                 return true;
@@ -64,6 +69,16 @@ public partial class MainViewModel
                 return true;
         }
 
+        if (type == ConnectionType.WinBox)
+        {
+            if (WinBoxLauncher.Find() is null && !await LocateWinBoxAsync()) return true;
+            if (!external && UseWinBoxTab(entry))
+            {
+                OpenWinBoxTab(entry, password);
+                return true;
+            }
+        }
+
         IConnectionLauncher launcher = type switch
         {
             ConnectionType.PowerShell or ConnectionType.Mosh => new CommandLauncher(type),
@@ -75,12 +90,48 @@ public partial class MainViewModel
             ConnectionType.X2Go => new X2GoLauncher(),
             ConnectionType.NoMachine => new NoMachineLauncher(),
             ConnectionType.Citrix => new CitrixLauncher(),
+            ConnectionType.WinBox => new WinBoxLauncher(),
             _ => throw new NotSupportedException($"{ConnectionTypeInfo.DisplayName(type)} kann nicht gestartet werden."),
         };
         var result = await launcher.LaunchAsync(entry, password);
         if (result.CopyPasswordToClipboard && !string.IsNullOrEmpty(password)) await CopySensitiveAsync(password);
         StatusText = result.Message;
         return true;
+    }
+
+    /// <summary>WinBox fehlt: Datei auswählen (Pfad wird gemerkt) oder bei MikroTik herunterladen.</summary>
+    private async Task<bool> LocateWinBoxAsync()
+    {
+        var dlg = new WinBoxMissingDialogViewModel(WinBoxLauncher.DownloadUrl,
+            () => Host?.PickAnyFileAsync("WinBox auswählen") ?? Task.FromResult<string?>(null));
+        if (!await ShowDialogAsync(dlg) || dlg.ProgramPath is not { } path)
+        {
+            StatusText = "WinBox wurde nicht gefunden.";
+            return false;
+        }
+        WinBoxLauncher.ProgramPath = path;
+        _settings.WinBoxPath = path;
+        _settings.Save();
+        return true;
+    }
+
+    /// <summary>WinBox im Tab (Windows), außer die Sitzung soll als eigenes Fenster öffnen.</summary>
+    private static bool UseWinBoxTab(Entry entry) => OperatingSystem.IsWindows() && !entry.GetBool(EntryOptions.WinBoxExternal);
+
+    private void OpenWinBoxTab(Entry entry, string? password)
+    {
+        if (!LaunchGuard.IsSafeHost(entry.Host) || !LaunchGuard.IsSafeUser(entry.Username) || !LaunchGuard.IsValidPort(entry.Port))
+        {
+            StatusText = "Ungültige Adresse, Benutzer oder Port.";
+            return;
+        }
+        var entryId = _entries.ContainsKey(entry.Id) ? entry.Id : (Guid?)null;
+        var snapshot = entry.Clone();
+        var tab = new AppWindowTabViewModel(this, entryId, entry.Name, entry.Type, () => WinBoxLauncher.StartProcess(snapshot, password));
+        Tabs.Add(tab);
+        SelectedTab = tab;
+        StatusText = $"WinBox zu {entry.Host} wird im Tab geöffnet.";
+        _ = tab.StartAsync();
     }
 
     /// <summary>Eingebettete Weboberfläche (WebView2), außer die Sitzung soll im Standardbrowser öffnen.</summary>
@@ -92,6 +143,7 @@ public partial class MainViewModel
         ConnectionType.Web or ConnectionType.Ipmi => WebTabViewModel.IsSupported,
         ConnectionType.VmConsole => WebTabViewModel.IsSupported && Commands.VmPlatformOf(entry) != "hyperv",
         ConnectionType.Container or ConnectionType.CloudShell => ConPty.IsSupported,
+        ConnectionType.WinBox => UseWinBoxTab(entry),
         ConnectionType.Database => ConPty.IsSupported && Commands.DbClientOf(entry) is "sqlcmd" or "psql" or "mysql",
         _ => false,
     };

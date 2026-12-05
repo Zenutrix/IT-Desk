@@ -11,7 +11,7 @@ public static class Icons
 {
     public static readonly Geometry Folder = P("M3,6.5 H9.5 L11.5,9 H21 V19 H3 Z");
     public static readonly Geometry FolderPlus = P("M3,6.5 H9.5 L11.5,9 H21 V19 H3 Z M12,11.5 V16.5 M9.5,14 H14.5");
-    // RDP und SSH erscheinen als Text-Abzeichen (siehe BadgeLabel); die Geometrie ist nur der Umriss für Ausnahmefälle.
+    // RDP und SSH erscheinen als gefüllte Kachel mit hellem Bildsymbol (siehe BadgeGlyph); die Geometrie ist nur der Umriss für Ausnahmefälle.
     public static readonly Geometry Rdp = P("M4,4.5 H20 A3,3 0 0 1 23,7.5 V16.5 A3,3 0 0 1 20,19.5 H4 A3,3 0 0 1 1,16.5 V7.5 A3,3 0 0 1 4,4.5 Z");
     public static readonly Geometry Ssh = P("M4,4.5 H20 A3,3 0 0 1 23,7.5 V16.5 A3,3 0 0 1 20,19.5 H4 A3,3 0 0 1 1,16.5 V7.5 A3,3 0 0 1 4,4.5 Z");
 
@@ -20,9 +20,14 @@ public static class Icons
     /// <summary>Terminalfenster (frühere SSH-Linienform) – für Symbolauswahl und Kategorien.</summary>
     public static readonly Geometry Terminal = P("M3,4.5 H21 V19.5 H3 Z M7,9.5 L10,12 L7,14.5 M12,15 H16.5");
 
-    /// <summary>Beschriftung, wenn die Geometrie als Text-Abzeichen gezeichnet wird (RDP, SSH); sonst null.</summary>
-    public static string? BadgeLabel(Geometry? g) =>
-        ReferenceEquals(g, Rdp) ? "RDP" : ReferenceEquals(g, Ssh) ? "SSH" : null;
+    /// <summary>Kräftige Innenformen für die Kacheln: Bildschirm (RDP) und Eingabeaufforderung (SSH).</summary>
+    private static readonly Geometry RdpGlyph = P("M5.5,6.5 H18.5 V14.5 H5.5 Z M9.5,18 H14.5 M12,14.5 V18");
+    private static readonly Geometry SshGlyph = P("M6.5,8 L10.5,12 L6.5,16 M12.5,16.5 H17.5");
+
+    /// <summary>Innenform, wenn die Geometrie als gefüllte Kachel gezeichnet wird (RDP, SSH); sonst null.
+    /// Früher stand dort „RDP“/„SSH“ als Text – bei 15 px nicht lesbar.</summary>
+    public static Geometry? BadgeGlyph(Geometry? g) =>
+        ReferenceEquals(g, Rdp) ? RdpGlyph : ReferenceEquals(g, Ssh) ? SshGlyph : null;
     public static readonly Geometry Web = P("M12,3 A9,9 0 1 1 11.99,3 Z M3,12 H21 M12,3 C8.5,6.5 8.5,17.5 12,21 M12,3 C15.5,6.5 15.5,17.5 12,21");
     // Eigene Symbole statt Herstellerlogos (Markenrecht); unterscheidbar über Form und Typfarbe.
     /// <summary>VNC: Bildschirm mit Auge (Bildschirm eines anderen Rechners ansehen und steuern).</summary>
@@ -50,8 +55,9 @@ public static class Icons
     public static readonly Geometry Edit = P("M4,20 V16 L15,5 L19,9 L8,20 Z M12.5,7.5 L16.5,11.5");
     public static readonly Geometry Delete = P("M4,7 H20 M9,7 V4 H15 V7 M6,7 L7,20 H17 L18,7 M10,11 V16 M14,11 V16");
     public static readonly Geometry Copy = P("M8.5,8.5 H19.5 V19.5 H8.5 Z M5,15.5 V4.5 H15.5");
-    public static readonly Geometry Eye = P("M2,12 C5,6 19,6 22,12 C19,18 5,18 2,12 Z M12,9.5 A2.5,2.5 0 1 1 11.99,9.5 Z");
-    public static readonly Geometry EyeOff = P("M2,12 C5,6 19,6 22,12 C19,18 5,18 2,12 Z M12,9.5 A2.5,2.5 0 1 1 11.99,9.5 Z M4,4 L20,20");
+    // Auge: weiche Mandelform mit Iris; „aus“ = gleiche Form, schräg durchgestrichen.
+    public static readonly Geometry Eye = P("M2.5,12 C4.8,7.6 8.2,5.5 12,5.5 C15.8,5.5 19.2,7.6 21.5,12 C19.2,16.4 15.8,18.5 12,18.5 C8.2,18.5 4.8,16.4 2.5,12 Z M12,8.75 A3.25,3.25 0 1 1 11.99,8.75 Z");
+    public static readonly Geometry EyeOff = P("M2.5,12 C4.8,7.6 8.2,5.5 12,5.5 C15.8,5.5 19.2,7.6 21.5,12 C19.2,16.4 15.8,18.5 12,18.5 C8.2,18.5 4.8,16.4 2.5,12 Z M12,8.75 A3.25,3.25 0 1 1 11.99,8.75 Z M4,3.5 L20,20.5");
     public static readonly Geometry Lock = P("M5,11 H19 V20.5 H5 Z M8,11 V8 A4,4 0 0 1 16,8 V11 M12,14.5 V17");
     public static readonly Geometry Search = P("M10.5,4 A6.5,6.5 0 1 1 10.49,4 Z M15.3,15.3 L20,20");
     public static readonly Geometry Star = P("M12,3 L14.6,8.9 L21,9.4 L16.1,13.6 L17.6,20 L12,16.6 L6.4,20 L7.9,13.6 L3,9.4 L9.4,8.9 Z");
@@ -93,6 +99,8 @@ public static class Icons
     public static readonly Geometry SqlServerMark = P("M4,7 C4,4.6 16,4.6 16,7 C16,9.4 4,9.4 4,7 Z M4,7 V18 C4,20.4 16,20.4 16,18 V7 M4,12.5 C4,14.9 16,14.9 16,12.5 M19.5,3 V14 M19.5,3.5 L22,5.5 L19.5,7.5");
     public static readonly Geometry Database = P("M5,6 C5,3.3 19,3.3 19,6 C19,8.7 5,8.7 5,6 Z M5,6 V18 C5,20.7 19,20.7 19,18 V6 M5,12 C5,14.7 19,14.7 19,12");
     public static readonly Geometry Cloud = P("M7,18.5 H17.5 A4,4 0 0 0 17.2,10.5 A5.5,5.5 0 0 0 6.6,11.6 A3.5,3.5 0 0 0 7,18.5 Z");
+    public static readonly Geometry Certificate = P("M4,4.5 H20 V15.5 H14 M10,15.5 H4 Z M7,8 H17 M7,11 H12 M12,16.5 A2.5,2.5 0 1 0 17,16.5 A2.5,2.5 0 1 0 12,16.5 M13,18.5 V21.5 L14.5,20.5 L16,21.5 V18.5");
+    public static readonly Geometry Power = P("M12,3 V11.5 M7.4,6.3 A7.5,7.5 0 1 0 16.6,6.3");
     public static readonly Geometry Shield = P("M12,3 L19.5,6 V11.5 C19.5,16 16.5,19.5 12,21 C7.5,19.5 4.5,16 4.5,11.5 V6 Z M9,12 L11.2,14.2 L15.2,10");
     public static readonly Geometry Firewall = P("M3,5 H21 V19 H3 Z M3,9.67 H21 M3,14.33 H21 M9,5 V9.67 M15,5 V9.67 M6,9.67 V14.33 M12,9.67 V14.33 M18,9.67 V14.33 M9,14.33 V19 M15,14.33 V19");
     public static readonly Geometry Switch = P("M2.5,8 H21.5 V16 H2.5 Z M6,12 H6.5 M9,12 H9.5 M12,12 H12.5 M15,12 H15.5 M18,11 V13");
@@ -181,6 +189,8 @@ public static class Icons
         ConnectionType.Citrix => Citrix,
         ConnectionType.Container => Container,
         ConnectionType.CloudShell => CloudShell,
+        ConnectionType.WinBox => Router,
+        ConnectionType.Certificate => Certificate,
         _ => UnknownType,
     };
 
@@ -215,6 +225,8 @@ public static class Icons
         ConnectionType.VmConsole or ConnectionType.Splashtop => VncBrush,
         ConnectionType.Ipmi => AnyDeskBrush,
         ConnectionType.Citrix => WebBrush,
+        ConnectionType.WinBox => AnyDeskBrush,
+        ConnectionType.Certificate => FolderBrush,
         _ => SlateBrush,
     };
 

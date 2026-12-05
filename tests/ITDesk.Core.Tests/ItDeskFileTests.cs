@@ -46,6 +46,25 @@ public sealed class ItDeskFileTests : IDisposable
     }
 
     [Fact]
+    public async Task Sort_order_roundtrips_and_stays_encrypted()
+    {
+        var folder = new Folder { Name = "Kunden", SortOrder = 20 };
+        var entry = new Entry { Name = "DC01", Type = ConnectionType.Rdp, Host = "10.0.0.10", SortOrder = 30 };
+        await using (var file = await ItDeskFile.CreateAsync(_path, Pw))
+        {
+            await file.SaveFolderAsync(folder);
+            await file.SaveEntryAsync(entry, PasswordChange.Keep);
+        }
+        await using (var file = await ItDeskFile.OpenAsync(_path, Pw))
+        {
+            Assert.Equal(20, Assert.Single(await file.GetFoldersAsync()).SortOrder);
+            Assert.Equal(30, Assert.Single(await file.GetEntriesAsync()).SortOrder);
+        }
+        // Feld steht nur im verschlüsselten Inhalt, nicht im Klartext der Datei.
+        Assert.DoesNotContain("SortOrder", Encoding.UTF8.GetString(await File.ReadAllBytesAsync(_path)));
+    }
+
+    [Fact]
     public async Task Icon_and_color_roundtrip_and_invalid_keys_fall_back_to_default()
     {
         var folder = new Folder { Name = "Kunden", Icon = "building", Color = "amber" };

@@ -19,6 +19,8 @@
         <!-- Web / Konsolen im Browser -->
         <CheckBox IsVisible="{Binding ShowWebExternal}" IsChecked="{Binding WebExternal}"
                   Content="Im Standardbrowser öffnen statt im eingebetteten Tab" />
+        <CheckBox IsVisible="{Binding ShowWinBoxExternal}" IsChecked="{Binding WinBoxExternal}"
+                  Content="WinBox als eigenes Fenster öffnen statt im Tab" />
 
         <!-- Telnet -->
         <StackPanel IsVisible="{Binding IsTelnet}" Spacing="8">
@@ -192,6 +194,24 @@
                 <TextBlock Classes="rowLabel" Text="Profil / Konfiguration" />
                 <TextBox Grid.Column="1" Text="{Binding VpnProfile}" PlaceholderText="Name der VPN-Verbindung bzw. Pfad der .conf/.ovpn" />
             </Grid>
+        </StackPanel>
+
+        <!-- Wake-on-LAN (alle Verbindungstypen) -->
+        <StackPanel IsVisible="{Binding ShowVpn}" Spacing="14" Margin="0,8,0,0">
+            <StackPanel Spacing="2">
+                <TextBlock Classes="sectionTitle" Text="Wake-on-LAN" FontSize="14" />
+                <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                           Text="Schaltet einen ausgeschalteten Rechner über das Netzwerk ein (Kontextmenü „Aufwecken“). Funktioniert im selben Netz oder mit passender Broadcast-Adresse." />
+            </StackPanel>
+            <Grid ColumnDefinitions="140,*">
+                <TextBlock Classes="rowLabel" Text="MAC-Adresse" />
+                <TextBox Grid.Column="1" Text="{Binding WolMac}" PlaceholderText="optional, z. B. AA:BB:CC:DD:EE:FF" />
+            </Grid>
+            <Grid ColumnDefinitions="140,*">
+                <TextBlock Classes="rowLabel" Text="Broadcast" />
+                <TextBox Grid.Column="1" Text="{Binding WolBroadcast}" PlaceholderText="leer = 255.255.255.255, sonst z. B. 192.168.1.255" />
+            </Grid>
+            <CheckBox Content="Vor dem Verbinden aufwecken" IsChecked="{Binding WolBefore}" Margin="140,-6,0,0" />
         </StackPanel>
     </StackPanel>
 </UserControl>

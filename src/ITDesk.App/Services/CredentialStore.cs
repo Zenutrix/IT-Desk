@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -76,7 +75,32 @@ public static class CredentialStore
     private static string Key(string location) => location.Trim().ToLowerInvariant();
 
     // Bindet den Wert an die Datenquelle: Ein kopierter Eintrag passt nicht zu einer anderen.
-    private static byte[] Entropy(string location) => Encoding.UTF8.GetBytes("IT-Desk credential:" + Key(location));
+    // Bei eingeschalteter Zwei-Faktor-Sperre zusätzlich an deren Zufallswert gebunden: Wer die Sperre durch Löschen
+    // ihrer Datei umgeht, kann auch die gemerkten Passwörter nicht mehr lesen.
+    private static byte[] Entropy(string location, string? bind = null) =>
+        Encoding.UTF8.GetBytes("IT-Desk credential:" + Key(location) + ((bind ?? TwoFactorStore.CredentialBinding) is { Length: > 0 } b ? "|2fa:" + b : ""));
+
+    /// <summary>Alle gemerkten Passwörter von einer Bindung auf eine andere umschlüsseln (2FA ein-/ausschalten). Nicht lesbare werden verworfen.</summary>
+    public static void Rebind(string? oldBinding, string? newBinding)
+    {
+        if (!IsSupported) return;
+        lock (Gate)
+        {
+            var all = Load();
+            var result = new Dictionary<string, string>();
+            foreach (var (key, stored) in all)
+            {
+                try
+                {
+                    var plain = Dpapi.Unprotect(Convert.FromBase64String(stored), Entropy(key, oldBinding ?? ""));
+                    try { result[key] = Convert.ToBase64String(Dpapi.Protect(plain, Entropy(key, newBinding ?? ""))); }
+                    finally { Array.Clear(plain); }
+                }
+                catch (Exception) { /* nicht lesbar → verwerfen */ }
+            }
+            Save(result);
+        }
+    }
 
     private static Dictionary<string, string> Load()
     {
@@ -97,64 +121,6 @@ public static class CredentialStore
             File.WriteAllText(FilePath, JsonSerializer.Serialize(all, CredentialJsonContext.Default.DictionaryStringString));
         }
         catch (Exception) { /* nicht kritisch: dann eben Passwort eingeben */ }
-    }
-
-    /// <summary>Windows Data Protection API (CryptProtectData), Bereich: aktueller Benutzer.</summary>
-    private static class Dpapi
-    {
-        private const int UiForbidden = 0x1;
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct DataBlob
-        {
-            public int Size;
-            public IntPtr Data;
-        }
-
-        [DllImport("crypt32.dll", SetLastError = true)]
-        private static extern bool CryptProtectData(ref DataBlob input, IntPtr description, ref DataBlob entropy, IntPtr reserved,
-            IntPtr prompt, int flags, out DataBlob output);
-
-        [DllImport("crypt32.dll", SetLastError = true)]
-        private static extern bool CryptUnprotectData(ref DataBlob input, IntPtr description, ref DataBlob entropy, IntPtr reserved,
-            IntPtr prompt, int flags, out DataBlob output);
-
-        [DllImport("kernel32.dll")]
-        private static extern IntPtr LocalFree(IntPtr mem);
-
-        public static byte[] Protect(byte[] data, byte[] entropy) => Run(data, entropy, protect: true);
-
-        public static byte[] Unprotect(byte[] data, byte[] entropy) => Run(data, entropy, protect: false);
-
-        private static byte[] Run(byte[] data, byte[] entropy, bool protect)
-        {
-            var dataHandle = GCHandle.Alloc(data, GCHandleType.Pinned);
-            var entropyHandle = GCHandle.Alloc(entropy, GCHandleType.Pinned);
-            try
-            {
-                var input = new DataBlob { Size = data.Length, Data = dataHandle.AddrOfPinnedObject() };
-                var extra = new DataBlob { Size = entropy.Length, Data = entropyHandle.AddrOfPinnedObject() };
-                var ok = protect
-                    ? CryptProtectData(ref input, IntPtr.Zero, ref extra, IntPtr.Zero, IntPtr.Zero, UiForbidden, out var output)
-                    : CryptUnprotectData(ref input, IntPtr.Zero, ref extra, IntPtr.Zero, IntPtr.Zero, UiForbidden, out output);
-                if (!ok) throw new InvalidOperationException($"DPAPI-Fehler {Marshal.GetLastPInvokeError()}");
-                try
-                {
-                    var result = new byte[output.Size];
-                    Marshal.Copy(output.Data, result, 0, output.Size);
-                    return result;
-                }
-                finally
-                {
-                    LocalFree(output.Data);
-                }
-            }
-            finally
-            {
-                dataHandle.Free();
-                entropyHandle.Free();
-            }
-        }
     }
 }
 

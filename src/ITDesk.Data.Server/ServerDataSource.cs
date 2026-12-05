@@ -1536,6 +1536,29 @@ public sealed class ServerDataSource : IDataSource
         }, ct);
     }
 
+    /// <summary>
+    /// Prüft die Hash-Kette des gesamten Protokolls (nur Administratoren). <paramref name="anchor"/> ist der bei der letzten
+    /// Prüfung gemerkte Stand – damit fällt auch auf, wenn jemand mit Datenbankrechten die ganze Kette neu berechnet hat.
+    /// </summary>
+    public Task<AuditVerification> VerifyAuditAsync(AuditAnchor? anchor, CancellationToken ct = default)
+    {
+        RequireAdmin();
+        return RunAsync(Mode.Read, async (conn, tx) =>
+        {
+            var links = new List<AuditLink>();
+            await using var cmd = ServerBackend.Command(conn, tx,
+                "SELECT id, at, login, tbl, item, op, version, seq, hash FROM itdesk.audit ORDER BY seq");
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct))
+            {
+                var record = new AuditRecord(r.GetInt64(0), r.GetFieldValue<DateTimeOffset>(1), r.GetString(2), r.GetString(3), r.GetString(4),
+                    r.GetString(5), r.IsDBNull(6) ? null : r.GetInt64(6));
+                links.Add(new AuditLink(record, r.IsDBNull(7) ? 0 : r.GetInt64(7), r.IsDBNull(8) ? [] : r.GetFieldValue<byte[]>(8)));
+            }
+            return AuditChain.Verify(links, _db.AuditEncoding, anchor);
+        }, ct);
+    }
+
     /// <summary>Alle Konten, die im Protokoll vorkommen (für den Filter; nur Administratoren).</summary>
     public Task<IReadOnlyList<string>> GetAuditLoginsAsync(CancellationToken ct = default)
     {

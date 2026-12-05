@@ -15,6 +15,18 @@
                     <ProgressBar IsIndeterminate="True" Width="60" MinWidth="60" Height="4" IsVisible="{Binding IsWorking}" VerticalAlignment="Center" />
                 </StackPanel>
                 <TextBlock Classes="muted" FontSize="12" Text="{Binding SourceText}" Margin="32,2,0,0" TextWrapping="Wrap" />
+                <Grid ColumnDefinitions="Auto,*,Auto" Margin="32,8,0,0">
+                    <Panel Width="16" Height="16" Margin="0,0,8,0" VerticalAlignment="Center">
+                        <c:IconPath Data="{x:Static c:Icons.Shield}" Stroke="#2E9D5B" IsVisible="{Binding ChainOk}" Width="16" Height="16" />
+                        <c:IconPath Data="{x:Static c:Icons.Shield}" Stroke="#D9534F" IsVisible="{Binding ChainBroken}" Width="16" Height="16" />
+                    </Panel>
+                    <TextBlock Grid.Column="1" Classes="muted" Text="{Binding ChainText}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"
+                               IsVisible="{Binding !ChainBroken}" />
+                    <TextBlock Grid.Column="1" Text="{Binding ChainText}" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center"
+                               Foreground="#D9534F" IsVisible="{Binding ChainBroken}" />
+                    <Button Grid.Column="2" Content="Erneut prüfen" Command="{Binding VerifyChainCommand}" IsEnabled="{Binding !ChainChecking}"
+                            Padding="10,3" FontSize="12" CornerRadius="6" Margin="10,0,0,0" />
+                </Grid>
             </StackPanel>
         </Border>
 

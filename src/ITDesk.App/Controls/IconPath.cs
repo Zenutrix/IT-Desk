@@ -43,9 +43,9 @@ public sealed class IconPath : Control
         var pen = new Pen(brush, StrokeThickness / scale, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
         var dx = (Bounds.Width - 24 * scale) / 2;
         var dy = (Bounds.Height - 24 * scale) / 2;
-        if (Icons.BadgeLabel(Data) is { } label)
+        if (Icons.BadgeGlyph(Data) is { } glyph)
         {
-            RenderBadge(context, label, brush, scale, dx, dy);
+            RenderBadge(context, glyph, brush, scale, dx, dy);
             return;
         }
         using (context.PushTransform(Matrix.CreateScale(scale, scale) * Matrix.CreateTranslation(dx, dy)))
@@ -55,23 +55,18 @@ public sealed class IconPath : Control
     }
 
     /// <summary>
-    /// Text-Abzeichen (z. B. „RDP“, „SSH“): gefülltes, abgerundetes Feld in der Typfarbe mit fetter heller Schrift.
-    /// Die Schrift wird so verkleinert, dass sie in jeder Symbolgröße ins Feld passt.
+    /// Kachel (z. B. RDP, SSH): abgerundetes Feld in der Typfarbe mit weißem Bildsymbol – wie die Herstellerlogos.
+    /// Die Strichstärke wächst etwas mit, damit das Symbol auch bei 15 px klar bleibt.
     /// </summary>
-    private static void RenderBadge(DrawingContext context, string label, IBrush brush, double scale, double dx, double dy)
+    private static void RenderBadge(DrawingContext context, Geometry glyph, IBrush brush, double scale, double dx, double dy)
     {
-        var rect = new Rect(dx + 1 * scale, dy + 4.5 * scale, 22 * scale, 15 * scale);
-        context.DrawRectangle(brush, null, rect, 3 * scale, 3 * scale);
-        var typeface = new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.Bold);
-        var size = rect.Height * 0.66;
-        FormattedText text;
-        do
+        var size = 24 * scale;
+        context.DrawRectangle(brush, null, new Rect(dx, dy, size, size), 5 * scale, 5 * scale);
+        var thickness = Math.Max(1.5, size / 9.0);
+        var pen = new Pen(Brushes.White, thickness / scale, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+        using (context.PushTransform(Matrix.CreateScale(scale, scale) * Matrix.CreateTranslation(dx, dy)))
         {
-            text = new FormattedText(label, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, size, Brushes.White);
-            size *= 0.92;
-        } while (text.Width > rect.Width - 2.5 * scale && size > 3);
-        // Vertikal an der Großbuchstabenhöhe ausrichten, nicht an der Zeilenhöhe.
-        var top = rect.Y + (rect.Height - text.Height) / 2 + text.Height * 0.04;
-        context.DrawText(text, new Point(rect.X + (rect.Width - text.Width) / 2, top));
+            context.DrawGeometry(null, pen, glyph);
+        }
     }
 }

@@ -102,6 +102,7 @@ Eine defekte `policy.json` schaltet Updates sicherheitshalber ab.
 
 - `ITDesk-<version>-win-x64-Setup.exe` installiert **pro Benutzer** nach `%LOCALAPPDATA%\ITDesk`, ohne Adminrechte.
 - Verknüpfungen im Startmenü und auf dem Desktop, mit dem IT-Desk-Logo aus `ITDesk.exe`. Der Installer selbst trägt das Logo über `--icon`.
+- Während der Installation zeigt Setup das Startbild [assets/installer/setup-splash.png](../assets/installer/setup-splash.png) (640 × 300, aus dem Logo-Paket) mit hellblauem Fortschrittsbalken (`--splashImage`, `--splashProgressColor`). Velopack installiert mit einem Klick, ohne Assistenten-Seiten.
 - Deinstallieren über Windows-Einstellungen → Apps.
 - Gebaut wird im Workflow mit `vpk` (dotnet-Tool, Version fest im Workflow). Ablauf:
   1. `vpk download github` holt das Vollpaket des letzten veröffentlichten Releases.
@@ -113,7 +114,7 @@ Eine defekte `policy.json` schaltet Updates sicherheitshalber ab.
   ```powershell
   dotnet tool install -g vpk --version 1.2.161
   dotnet publish src/ITDesk.App -c Release -r win-x64 -o publish
-  vpk pack --packId ITDesk --packVersion 0.1.1 --packDir publish --mainExe ITDesk.exe --packTitle IT-Desk --packAuthors IT-Desk --icon src/ITDesk.App/Assets/itdesk.ico --channel win --noPortable -o vpk
+  vpk pack --packId ITDesk --packVersion 0.1.1 --packDir publish --mainExe ITDesk.exe --packTitle IT-Desk --packAuthors IT-Desk --icon src/ITDesk.App/Assets/itdesk.ico --splashImage assets/installer/setup-splash.png --splashProgressColor "#65B4FF" --channel win --noPortable -o vpk
   ```
 - Authenticode-Signatur (optional, Zertifikat nötig): `vpk pack … --signParams "/fd sha256 /tr <timestamp-url> /td sha256 /f <zertifikat>"` bzw. `--azureTrustedSignFile`. Nicht eingerichtet.
 

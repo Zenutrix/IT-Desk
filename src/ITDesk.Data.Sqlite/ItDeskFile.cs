@@ -43,8 +43,11 @@ public sealed class ItDeskFile : IDataSource
         Location = path;
         _db = db;
         _vault = vault;
-        _codec = new RecordCodec(vault, Environment.UserName);
+        _codec = new RecordCodec(vault, AuthorName);
     }
+
+    /// <summary>Name, der bei neuen und geänderten Einträgen als Ersteller bzw. Bearbeiter gespeichert wird (Standard: Windows-Benutzer).</summary>
+    public static string AuthorName { get; set; } = Environment.UserName;
 
     public string DisplayName => Path.GetFileNameWithoutExtension(Location);
     public string Location { get; }
@@ -451,7 +454,7 @@ public sealed class ItDeskFile : IDataSource
         cmd.CommandText = "SELECT value FROM meta WHERE key = 'min_app_version'";
         if (cmd.ExecuteScalar() is not byte[] raw) return;
         var text = System.Text.Encoding.UTF8.GetString(raw);
-        if (ITDesk.Core.Updates.AppVersion.TryParse(text, out var min) && client < min)
+        if (ITDesk.Core.Updates.AppVersion.TryParse(text, out var min) && !client.MeetsMinimum(min))
             throw new ClientTooOldException($"Diese Datei erfordert IT-Desk {min} oder neuer (installiert: {client}). Bitte IT-Desk aktualisieren (Hilfe → Nach Updates suchen).", min.ToString());
     }
 

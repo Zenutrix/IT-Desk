@@ -152,6 +152,12 @@ public readonly record struct AppVersion(int Major, int Minor, int Patch, string
 
     public bool IsPrerelease => Pre is not null;
 
+    /// <summary>
+    /// Erfüllt diese Version eine Mindestversion (Dateien, Team-Datenbanken)? Verglichen wird nur Major.Minor.Patch:
+    /// eine Vorabversion wie 0.1.0-beta.1 kennt das Format von 0.1.0 und darf öffnen, was „mindestens 0.1.0“ verlangt.
+    /// </summary>
+    public bool MeetsMinimum(AppVersion minimum) => (this with { Pre = null }).CompareTo(minimum with { Pre = null }) >= 0;
+
     public int CompareTo(AppVersion other)
     {
         var c = Major.CompareTo(other.Major);

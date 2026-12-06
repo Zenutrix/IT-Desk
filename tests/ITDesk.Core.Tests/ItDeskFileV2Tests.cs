@@ -45,6 +45,24 @@ public sealed class ItDeskFileV2Tests : IDisposable
     }
 
     [Fact]
+    public async Task Beta_of_required_version_opens_file()
+    {
+        await using (await ItDeskFile.CreateAsync(_path, Pw)) { }
+        SqliteConnection.ClearAllPools();
+        var before = ItDeskFile.ClientVersion;
+        try
+        {
+            ItDeskFile.ClientVersion = ItDeskFile.MinAppVersion + "-beta.1";
+            await using var file = await ItDeskFile.OpenAsync(_path, Pw);
+            Assert.NotNull(file);
+        }
+        finally
+        {
+            ItDeskFile.ClientVersion = before;
+        }
+    }
+
+    [Fact]
     public async Task Otp_is_stored_separately_and_can_be_cleared()
     {
         var e = new Entry { Name = "VPN", Type = ConnectionType.Ssh, Host = "192.0.2.5" };

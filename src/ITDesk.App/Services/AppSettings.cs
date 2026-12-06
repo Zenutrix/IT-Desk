@@ -46,7 +46,7 @@ public sealed class AppSettings
 
     [JsonIgnore]
     public static string FilePath { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "IT-Desk", "settings.json");
+        DevProfile.Directory(Environment.SpecialFolder.ApplicationData), "settings.json");
 
     public static AppSettings Load()
     {

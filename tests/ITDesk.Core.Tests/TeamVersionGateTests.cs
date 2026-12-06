@@ -27,6 +27,12 @@ public class TeamVersionGateTests
     }
 
     [Fact]
+    public void Beta_of_required_version_is_allowed()
+    {
+        Assert.Null(Check("0.1.0-beta.1", clientSchema: 2, minClientSchema: 2, minAppVersion: "0.1.0"));
+    }
+
+    [Fact]
     public void Newer_schema_alone_does_not_lock_out_during_expand_phase()
     {
         Assert.Null(Check("1.0.0", clientSchema: 2, minClientSchema: 2, minAppVersion: "0.9.0", schemaVersion: 5));

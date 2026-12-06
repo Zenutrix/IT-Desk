@@ -13,7 +13,7 @@ namespace ITDesk.App.Services;
 public static class TwoFactorStore
 {
     private static readonly string FilePath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IT-Desk", "twofactor.dat");
+        DevProfile.Directory(Environment.SpecialFolder.LocalApplicationData), "twofactor.dat");
 
     private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("IT-Desk two-factor");
     private static TwoFactorConfig? _cached;

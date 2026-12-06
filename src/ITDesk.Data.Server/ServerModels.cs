@@ -102,11 +102,11 @@ public sealed record SchemaInfo(int SchemaVersion, int MinClientSchema, string M
     {
         AppVersion? min = AppVersion.TryParse(MinAppVersion, out var m) ? m : null;
         AppVersion? client = ServerDataSource.ClientVersion is { } cv && AppVersion.TryParse(cv, out var c) ? c : null;
-        var versionTooOld = min is { } mv && client is { } cl && cl < mv;
+        var versionTooOld = min is { } mv && client is { } cl && !cl.MeetsMinimum(mv);
         if (MinClientSchema <= clientSchema && !versionTooOld) return null;
 
         // Schema-Sperre ohne passende Mindestversion: Versionsnummer nur nennen, wenn sie über der installierten liegt.
-        var required = min is { } r && (client is not { } i || i < r) ? r.ToString() : null;
+        var required = min is { } r && (client is not { } i || !i.MeetsMinimum(r)) ? r.ToString() : null;
         var message = required is not null
             ? $"Diese Datenbank erfordert IT-Desk {required} oder neuer (installiert: {client?.ToString() ?? "unbekannt"}). Bitte IT-Desk aktualisieren (Hilfe → Nach Updates suchen)."
             : "Diese Datenbank erfordert eine neuere IT-Desk-Version. Bitte IT-Desk aktualisieren (Hilfe → Nach Updates suchen).";

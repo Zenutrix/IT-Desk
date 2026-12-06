@@ -11,6 +11,9 @@ using ITDesk.Data.Sqlite;
 // Nur für Tests – kein echtes Passwort.
 const string DemoPassword = "Demo-Passwort-2026";
 
+// Fiktiver Ersteller statt des Windows-Benutzers (die Demo-Daten landen in Screenshots).
+ItDeskFile.AuthorName = "admin";
+
 IDataSource file;
 if (args.FirstOrDefault() == "--postgres")
 {

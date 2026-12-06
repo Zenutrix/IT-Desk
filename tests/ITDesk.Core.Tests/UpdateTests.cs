@@ -24,6 +24,16 @@ public class UpdateTests
     [InlineData("1.0.0-")]
     public void InvalidVersions(string text) => Assert.False(AppVersion.TryParse(text, out _));
 
+    // Mindestversion von Dateien und Team-Datenbanken: eine Vorabversion von 0.1.0 hat das Format von 0.1.0.
+    [Theory]
+    [InlineData("0.1.0-beta.1", "0.1.0", true)]
+    [InlineData("0.1.0", "0.1.0", true)]
+    [InlineData("0.2.0-rc.1", "0.1.0", true)]
+    [InlineData("0.0.9", "0.1.0", false)]
+    [InlineData("0.1.0-beta.1", "0.1.1", false)]
+    public void Prerelease_meets_minimum_of_its_release(string client, string minimum, bool expected) =>
+        Assert.Equal(expected, AppVersion.Parse(client).MeetsMinimum(AppVersion.Parse(minimum)));
+
     [Fact]
     public void BuildMetadataIgnored() => Assert.Equal(AppVersion.Parse("1.2.3"), AppVersion.Parse("1.2.3+abc"));
 

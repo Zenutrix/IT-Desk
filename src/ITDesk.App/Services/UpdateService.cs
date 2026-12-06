@@ -63,7 +63,7 @@ public sealed class UpdateService
     /// Öffentlicher Ed25519-Schlüssel für Release-Manifeste (Base64). Erzeugen mit
     /// <c>dotnet run --project tools/ReleaseTool -- keygen</c>; leer = Update-Prüfung deaktiviert.
     /// </summary>
-    public const string PublicKey = "";
+    public const string PublicKey = "LHJb7NfcrQgtssnIWvpdO++RhpwSPe0VBqVD4RXECf0=";
 
     private const string StableBase = "https://github.com/Zenutrix/IT-Desk/releases/latest/download/";
     private const string BetaBase = "https://github.com/Zenutrix/IT-Desk/releases/download/channel-beta/";

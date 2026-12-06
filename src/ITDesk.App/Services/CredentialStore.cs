@@ -13,7 +13,7 @@ namespace ITDesk.App.Services;
 public static class CredentialStore
 {
     private static readonly string FilePath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IT-Desk", "credentials.json");
+        DevProfile.Directory(Environment.SpecialFolder.LocalApplicationData), "credentials.json");
 
     private static readonly Lock Gate = new();
 

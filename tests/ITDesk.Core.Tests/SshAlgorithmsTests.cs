@@ -60,11 +60,11 @@ public class SshAlgorithmsTests
     [Fact]
     public void Dss_Host_Key_Verifies_Real_Signature()
     {
-        using var dsa = DSA.Create(1024);
-        var p = dsa.ExportParameters(false);
-        var blob = new SshKeyData("ssh-dss", [ToBig(p.P!), ToBig(p.Q!), ToBig(p.G!), ToBig(p.Y!)]).GetBytes();
+        // Fester öffentlicher Schlüssel und echte Signatur (einmalig erzeugt, privater Teil verworfen):
+        // macOS kann keine neuen DSA-Schlüssel erzeugen, nur vorhandene importieren und prüfen.
+        var blob = new SshKeyData("ssh-dss", [Hex(DssP), Hex(DssQ), Hex(DssG), Hex(DssY)]).GetBytes();
         var data = "Austausch-Hash"u8.ToArray();
-        var signature = dsa.SignData(data, HashAlgorithmName.SHA1, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+        var signature = Convert.FromHexString(DssSignature);
 
         var info = NewInfo();
         SshAlgorithms.Apply(info, true);
@@ -95,4 +95,13 @@ public class SshAlgorithmsTests
     }
 
     private static BigInteger ToBig(byte[] bytes) => new(bytes, isUnsigned: true, isBigEndian: true);
+
+    private static BigInteger Hex(string hex) => ToBig(Convert.FromHexString(hex));
+
+    // DSA-1024-Testschlüssel (nur öffentlicher Teil) und SHA-1-Signatur über „Austausch-Hash“ (r‖s, je 20 Byte).
+    private const string DssP = "EDA2750E50B0ED8737FA9845CE523BA49312765EBE9CA2D8958007ED6583FB9F2B411A6231B05549E022CE7C7A34601AC0235C79D9C1198B9EBB2224C01964C8871BE6D2EB4081E7159551B5B16CC28F5B9FDA77C6FDAB6635D55AA0B776B31740582F66795999D70DDAF62E1B415DCA9C0B5A6455E9D75E8AD3ACC07AD8696F";
+    private const string DssQ = "F62DF1A023FE42E9462C0164C3CF1B67793F7A23";
+    private const string DssG = "01658E9CCAD9F659708A9F055339CBB18A80E3DE1E7B9A8A8C7A48248635A167A47FDAAFF1F6EE47023587F8CA454A90BE7F5566534B6AF879EED3CB2375C9557966A3C9F90AA9584FB4102EB807197D2C8AB2D074ABC5173E70FE4CEFE36686BE7E42DB4E9829A87BC1CE6265E6D2F4BDC052671D955203CE6C2E7667D29E22";
+    private const string DssY = "22A73F24D92DB7E46B4F5599466B9B610FEDAF0FFC12BB28EFE077A6738602C2825BB58A21BB1C34727D8BA24BDAF9F18A6EDD83D4BA58D38F7CD10F887120760EC3D86F6464F8EA213F7977441FCA81DB14321DB7FD87766BB589849D33145B8949B37106C6E163F07F5EDB9859CAE8EEA0AA45EF96F5B20137ED67D5DF04F8";
+    private const string DssSignature = "4BEEDFA84BD19F0A4C15B86B797415D2C59D90562462B8B97CDF04078CF241B1A1F8251CEDAAEDA9";
 }

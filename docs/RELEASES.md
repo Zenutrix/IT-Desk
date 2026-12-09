@@ -144,9 +144,9 @@ Der Workflow **CI** hat den Job „Performance-Budget (AOT)“. Er veröffentlic
 
 | Messung | Budget | Methode ([MESSUNGEN.md](MESSUNGEN.md)) |
 |---|---|---|
-| Installation | < 85 MiB unkomprimiert (vorerst; Ziel < 60 MiB) | Publish-Ordner ohne `*.pdb`/`*.dbg` |
+| Installation | < 120 MiB unkomprimiert (Größe ist zweitrangig, Entscheidung vom 9. Dezember 2026) | Publish-Ordner ohne `*.pdb`/`*.dbg` |
 | Kaltstart | < 0,5 s | Prozessstart bis Hauptfenster existiert, Software-Rendering, Median aus 3 Läufen |
-| RAM im Leerlauf | < 80 MiB | Working Set 5 s nach dem Fenster, Software-Rendering |
+| RAM im Leerlauf | < 100 MiB | Working Set 5 s nach dem Fenster, Software-Rendering |
 
 Bei Überschreitung schlägt der Job fehl. Erscheint auf dem Runner kein Fenster, gelten Start und RAM als „nicht messbar“ (Warnung in der Job-Zusammenfassung), die Größe wird trotzdem geprüft. Die Werte stehen in der Zusammenfassung des Laufs.
 

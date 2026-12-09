@@ -60,6 +60,9 @@ public partial class MainViewModel
             case ConnectionType.Ftp:
                 OpenFtpTab(entry, password);
                 return true;
+            case ConnectionType.Plugin:
+                RunCommand(entry, BuildPluginCommand(entry, password, out var pluginError), pluginError, password, external);
+                return true;
             case ConnectionType.Container or ConnectionType.CloudShell or ConnectionType.Database:
                 RunCommand(entry, Commands.For(entry, password, out var error), error, password, external);
                 return true;
@@ -97,6 +100,29 @@ public partial class MainViewModel
         if (result.CopyPasswordToClipboard && !string.IsNullOrEmpty(password)) await CopySensitiveAsync(password);
         StatusText = result.Message;
         return true;
+    }
+
+    /// <summary>Extras → Plugins: prüfen, aktivieren, deaktivieren.</summary>
+    [RelayCommand]
+    private async Task ManagePlugins()
+    {
+        Plugins.Reload();
+        await ShowDialogAsync(new PluginsDialogViewModel(Plugins));
+    }
+
+    /// <summary>Aufruf einer Plugin-Sitzung – nur mit aktiviertem, unverändertem Plugin.</summary>
+    private CommandSpec? BuildPluginCommand(Entry entry, string? password, out string? error)
+    {
+        var id = entry.Get(ITDesk.Protocols.Remote.Plugins.PluginDefinition.IdOption);
+        if (Plugins.Find(id) is not { } plugin)
+        {
+            var any = Plugins.FindAny(id);
+            error = any is null ? $"Das Plugin „{id}“ ist nicht installiert (Extras → Plugins)."
+                : Plugins.IsChanged(any) ? $"Das Plugin „{any.Manifest!.Name}“ wurde geändert – prüfe und aktiviere es erneut (Extras → Plugins)."
+                : $"Das Plugin „{any.Manifest!.Name}“ ist nicht aktiviert (Extras → Plugins).";
+            return null;
+        }
+        return plugin.BuildCommand(entry, password, ITDesk.Protocols.Remote.Plugins.PluginDefinition.CurrentPlatform, out error);
     }
 
     /// <summary>WinBox fehlt: Datei auswählen (Pfad wird gemerkt) oder bei MikroTik herunterladen.</summary>

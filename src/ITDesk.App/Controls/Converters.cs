@@ -12,9 +12,6 @@ public static class Converters
     public static readonly IValueConverter TypeIcon =
         new FuncValueConverter<ConnectionType, Geometry>(Icons.ForType);
 
-    public static readonly IValueConverter TypeBrush =
-        new FuncValueConverter<ConnectionType, IBrush>(Icons.BrushForType);
-
     /// <summary>Herstellerlogo eines Typs (null = eigenes Symbol).</summary>
     public static readonly IValueConverter TypeLogo =
         new FuncValueConverter<ConnectionType, IImage?>(VendorLogo.ForType);
@@ -26,8 +23,8 @@ public static class Converters
         new FuncValueConverter<ConnectionType, bool>(t => VendorLogo.ForType(t) is null);
 
     /// <summary>Favoriten-Stern: gefüllt, wenn true.</summary>
-    public static readonly IValueConverter FavoriteFill =
-        new FuncValueConverter<bool, IBrush?>(b => b ? Icons.FavoriteBrush : null);
+    public static readonly IValueConverter FavoriteIcon =
+        new FuncValueConverter<bool, Geometry>(b => b ? Icons.StarFilled : Icons.Star);
 
     public static readonly IValueConverter FavoriteStroke =
         new FuncValueConverter<bool, IBrush?>(b => b ? Icons.FavoriteBrush : null);

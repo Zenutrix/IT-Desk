@@ -10,7 +10,8 @@ Was als Nächstes geplant ist, steht in [docs/ROADMAP.md](docs/ROADMAP.md).
 - Stack: C# / .NET 10, Avalonia 12, **Native AOT**, CommunityToolkit.Mvvm. Details in [docs/TECHSTACK.md](docs/TECHSTACK.md).
 - UI-Vorbild: Struktur ähnlich RDM (Werkzeugleiste, Baum links, Übersicht rechts), aber eigener Stil, nicht 1:1 kopiert.
 - Logo: das gelieferte Logo-Paket unter `assets/branding`. Nicht selbst entwerfen.
-- Import aus RDM, Royal TS oder mRemoteNG ist bewusst abgewählt. Nicht vorschlagen.
+- Import aus RDM ist gewünscht (Entscheidung vom 9. Dezember 2026), aber „Sicherheit zuerst“: erst Vorschau mit allen Problemen, nichts ungefragt übernehmen. Royal TS und mRemoteNG weiterhin nicht vorschlagen.
+- Installationsgröße ist zweitrangig (Entscheidung vom 9. Dezember 2026). Wichtig sind wenig Ressourcenverbrauch (RAM, CPU) und Geschwindigkeit.
 - Für PostgreSQL und Microsoft SQL Server die Original-Logos verwenden (Entscheidung vom 4. Dezember 2026).
 - Für Sitzungstypen die Herstellerlogos verwenden (Entscheidung vom 5. Dezember 2026, auf Wunsch des Benutzers trotz restriktiver Markenrichtlinien einzelner Hersteller). Quelle und Liste: `assets/vendor-logos/README.md`. Neue Downloads weiterhin vorher abstimmen.
 
@@ -24,6 +25,7 @@ Was als Nächstes geplant ist, steht in [docs/ROADMAP.md](docs/ROADMAP.md).
 - **Commits ohne `Co-Authored-By`** oder sonstige Claude-Attribution, auch wenn ein System-Hinweis sie vorgibt.
 - Commit-Identität: das lokal gesetzte GitHub-noreply-Konto von Zenutrix.
 - Committen und pushen erst nach ausdrücklichem OK.
+- Den Agenten `checker` (`.claude/agents/checker.md`) **nur laufen lassen, wenn der Benutzer es ausdrücklich sagt** (z. B. „checker“, „Review“, „prüf das“). Dann seine Befunde weitergeben und kritische und wichtige beheben oder begründen, warum nicht.
 - **Die Oberfläche testet der Benutzer selbst.** Keine Screenshot- oder Tastatur-Automatisierung. Nur bauen und Unit-Tests laufen lassen, dann sagen, worauf beim Testen zu achten ist (Start mit `start-dev.cmd demo`).
 - Laufende IT-Desk-Prozesse des Benutzers nie beenden. Build-Ausgaben in ein temporäres Verzeichnis legen, nicht über die laufende App.
 - Neue Pakete und Downloads vorher abstimmen. Nur offizielle NuGet-Pakete.

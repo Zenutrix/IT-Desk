@@ -50,6 +50,11 @@
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
 
+            <!-- Oberflächenschrift: die Systemschrift der jeweiligen Plattform (wirkt nativ, sehr gut lesbar).
+                 Windows 11: Segoe UI Variable, Windows 10: Segoe UI, macOS: SF Pro, Linux: Noto Sans/Ubuntu/Cantarell.
+                 $Default ist Inter, das als letzter Rückfall mitgeliefert wird. -->
+            <FontFamily x:Key="ContentControlThemeFontFamily">Segoe UI Variable Text, Segoe UI Variable, Segoe UI, SF Pro Text, .AppleSystemUIFont, Noto Sans, Ubuntu, Cantarell, $Default</FontFamily>
+
             <!-- Signet als Vektor (Koordinaten 1:1 aus IT-Desk-signet-*.svg) -->
             <StreamGeometry x:Key="SignetPartA">M0,0 L56,0 L56,20 L20,20 L20,56 L0,56 Z</StreamGeometry>
             <StreamGeometry x:Key="SignetPartB">M80,24 L80,80 L24,80 L24,60 L60,60 L60,24 Z</StreamGeometry>
@@ -58,6 +63,11 @@
 
     <Application.Styles>
         <Fluent2Theme />
+
+        <!-- Schrift für alle Fenster und Popups (vererbt sich auf alle Steuerelemente) -->
+        <Style Selector=":is(TopLevel)">
+            <Setter Property="FontFamily" Value="{DynamicResource ContentControlThemeFontFamily}" />
+        </Style>
 
         <!-- Befehlsleiste: kompakte Buttons mit Symbol und Text -->
         <Style Selector="Button.cmd">
@@ -84,8 +94,7 @@
         </Style>
         <!-- Hauptaktion: Symbol in Markenfarbe, Text halbfett – ohne Farbfläche -->
         <Style Selector="Button.cmd.primaryCmd c|IconPath">
-            <Setter Property="Stroke" Value="{DynamicResource AccentTextBrush}" />
-            <Setter Property="StrokeThickness" Value="2" />
+            <Setter Property="Brush" Value="{DynamicResource AccentTextBrush}" />
         </Style>
         <Style Selector="Button.cmd.primaryCmd TextBlock">
             <Setter Property="FontWeight" Value="SemiBold" />
@@ -228,8 +237,8 @@
 
         <!-- Baum: Auf-/Zuklapp-Pfeil mit großer Klickfläche (nicht nur der dünne Pfeil selbst) -->
         <Style Selector="TreeViewItem /template/ ToggleButton">
-            <Setter Property="Width" Value="20" />
-            <Setter Property="Height" Value="20" />
+            <Setter Property="Width" Value="22" />
+            <Setter Property="Height" Value="22" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
@@ -237,9 +246,9 @@
             <Setter Property="Template">
                 <ControlTemplate>
                     <Border Name="ChevronHit" Background="{TemplateBinding Background}" CornerRadius="4">
-                        <Path Name="Chevron" Data="M 1,1 L 4.5,4.5 L 1,8" Stroke="{TemplateBinding Foreground}"
+                        <Path Name="Chevron" Data="M 1,1 L 5.5,5.5 L 1,10" Stroke="{TemplateBinding Foreground}"
                               StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round"
-                              Width="6" Height="9" HorizontalAlignment="Center" VerticalAlignment="Center"
+                              Width="7" Height="11" HorizontalAlignment="Center" VerticalAlignment="Center"
                               RenderTransformOrigin="50%,50%">
                             <Path.Transitions>
                                 <Transitions>
@@ -286,7 +295,7 @@
         <Style Selector="StackPanel.cardHeader c|IconPath">
             <Setter Property="Width" Value="15" />
             <Setter Property="Height" Value="15" />
-            <Setter Property="Stroke" Value="{DynamicResource AccentTextBrush}" />
+            <Setter Property="Brush" Value="{DynamicResource AccentTextBrush}" />
         </Style>
 
         <!-- Auswahlraster für Symbole und Farben -->

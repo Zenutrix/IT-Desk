@@ -40,9 +40,69 @@ Für Microsoft SQL Server gibt es eine eigene Anleitung: [SQLSERVER-SETUP.md](SQ
 ### Benutzer und Schlüssel
 
 - Jeder Benutzer hat ein **eigenes Datenbank-Konto** (Login).
-- Dasselbe Passwort schützt seinen persönlichen Schlüssel (X25519, Argon2id).
+- Sein IT-Desk-Passwort schützt seinen persönlichen Schlüssel (X25519, Argon2id). Die Datenbank bekommt dieses Passwort nie zu sehen:
+  Für das Login leitet IT-Desk daraus ein eigenes Passwort ab (Argon2id, Präfix `Itd1-`, Salt aus dem Login).
+  Wer die Datenbank betreibt oder Anmeldungen mitschneidet, kann damit nichts entschlüsseln.
+  - Das abgeleitete Login hängt bewusst nicht am Server- oder Datenbanknamen. So bleibt es gültig, wenn die Datenbank umbenannt,
+    unter anderem Namen wiederhergestellt oder über einen anderen Alias erreicht wird. Wer dasselbe Passwort für denselben
+    Login auf zwei IT-Desk-Servern nutzt, hat dort auch dasselbe Datenbank-Login.
+  - Folge: Mit dem IT-Desk-Passwort kann man sich nicht direkt mit psql, pgAdmin o. ä. anmelden.
+  - Konten aus älteren Versionen müssen einmal umgestellt werden. Dabei geht das Passwort einmal an den Datenbankserver, deshalb
+    fragt IT-Desk vorher nach („Konto einmalig umstellen und anmelden“). Hat sich ein Konto auf einem Rechner schon mit dem
+    abgeleiteten Login angemeldet, sendet IT-Desk dort das Passwort nie wieder – auch nicht, wenn der Server die Anmeldung ablehnt.
+    Das gilt pro Datenquelle, so wie sie eingetragen ist: Wird derselbe Server unter anderem Namen, per IP-Adresse oder mit anders
+    geschriebenem Datenbanknamen eingetragen, fragt IT-Desk dort erneut nach.
 - Der gemeinsame **Team-Schlüssel** liegt pro Benutzer verpackt in der Datenbank.
-- Wird ein Benutzer entfernt, erzeugt IT-Desk einen neuen Team-Schlüssel und verschlüsselt alles neu.
+- Wird ein Benutzer entfernt, erzeugt IT-Desk einen neuen Team-Schlüssel und verschlüsselt alles neu. Liefert der Server den
+  entfernten Benutzer danach trotzdem noch aus, bricht der Wechsel ab, statt ihm den neuen Schlüssel zu geben.
+  - Das gilt auch, wenn der entfernte Benutzer mit dem Betreiber der Datenbank zusammenarbeitet: Bestätigungen und Kettenglieder
+    unterschreiben Administratoren mit ihrem persönlichen Schlüssel, der alte Team-Schlüssel nützt dafür nichts (siehe unten).
+  - Bis zu seiner Entfernung gespeicherte Daten kennt er ohnehin. Ändere deshalb Zugänge, die er gesehen hat.
+
+### Schutz vor untergeschobenen Schlüsseln
+
+Wer die Datenbank betreibt, könnte versuchen, einen eigenen Team-Schlüssel unterzuschieben oder einen öffentlichen Schlüssel
+auszutauschen, um so an neue Daten zu kommen. IT-Desk verhindert das:
+
+- **Persönlicher Signaturschlüssel:** Jeder Benutzer erzeugt bei seiner ersten Anmeldung auf seinem eigenen Rechner einen
+  Ed25519-Schlüssel. Er ist mit seinem Passwort geschützt; niemand sonst kennt ihn, auch nicht, wer das Konto angelegt hat.
+  Seinen **Fingerabdruck** (z. B. `7K3M-QX2D-9PRT-4HWA`) sieht jeder unter **Extras → Passwort ändern … → Mein Konto**.
+- **Administrator-Log** (Tabelle `admin_log`): legt fest, wer bestätigter Administrator ist. Jede Änderung unterschreibt ein
+  bisheriger Administrator; den ersten Eintrag der einrichtende Administrator. IT-Desk merkt sich auf jedem Rechner den zuletzt
+  geprüften Stand und akzeptiert nur Logs, die ihn unverändert enthalten.
+- **Schlüsselkette** (Tabelle `key_chain`): Jeden Team-Schlüssel unterschreibt ein bestätigter Administrator. IT-Desk merkt sich
+  das zuletzt geprüfte Glied und akzeptiert einen anderen Team-Schlüssel nur über eine lückenlose Kette. Sonst verbindet es sich
+  nicht und meldet „Der Team-Schlüssel auf dem Server hat sich geändert …“.
+- **Bestätigte öffentliche Schlüssel** (Spalten `users.key_proof`, `key_proof_by`): Beim Schlüsselwechsel verpackt IT-Desk den
+  neuen Team-Schlüssel nur für öffentliche Schlüssel, die ein bestätigter Administrator unterschrieben hat. Ein ausgetauschter
+  oder eingeschleuster Schlüssel fällt auf, der Wechsel bricht mit dem Namen des Benutzers ab. Abhilfe: dessen Passwort
+  zurücksetzen, dann erneut wechseln.
+- **Administrator befördern:** Die Rolle allein reicht nicht. Der neue Administrator meldet sich einmal an und nennt seinen
+  Fingerabdruck; ein bestätigter Administrator trägt ihn unter **Benutzer & Rechte** in dessen Zeile ein und klickt
+  **Als Administrator bestätigen**. Passt der Fingerabdruck nicht, hat jemand den Schlüssel in der Datenbank verändert.
+  Bis zur Bestätigung kann der neue Administrator keine Benutzer anlegen, zurücksetzen, befördern oder entfernen und keinen
+  Schlüssel wechseln.
+- **Herabstufen, Entfernen oder Passwort zurücksetzen eines Administrators** nimmt ihn aus dem Log. Seine Bestätigungen
+  unterschreibt der ausführende Administrator dabei neu. Nach einem Zurücksetzen wird er wie beim Befördern neu bestätigt.
+- **Datenbanken aus 0.1.0-beta.1** bekommen Log und Kette bei der ersten Anmeldung eines Administrators mit der neuen Version.
+  Er wird erster Eintrag. IT-Desk zeigt ihm dabei die Liste aller anderen Benutzer; erst wenn er sie bestätigt, werden deren
+  öffentliche Schlüssel einmalig bestätigt. Steht dort ein Name, den er nicht kennt, bestätigt er nicht. Alle anderen
+  Administratoren bestätigt ihr danach per Fingerabdruck.
+- **Grenzen:**
+  - Beim ersten Verbinden übernimmt ein Rechner Log und Kette so, wie der Server sie zeigt. Wer die Datenbank schon vorher
+    manipuliert, fällt dabei nicht auf.
+  - Ein entfernter oder herabgestufter **Administrator** könnte zusammen mit dem Betreiber Rechner täuschen, die seit seiner
+    Entfernung nicht mehr verbunden waren. Rechner, die die Entfernung einmal gesehen haben, lehnen das ab. Ohne einen
+    unabhängigen, ständig erreichbaren Dienst lässt sich das nicht weiter schließen.
+  - Seine eigene Rolle kann ein Administrator nicht herabsetzen; das macht ein anderer bestätigter Administrator.
+  - Gibt es nur **einen bestätigten Administrator** und fällt er aus (Passwort vergessen, ausgeschieden), kann niemand mehr
+    Benutzer anlegen, befördern oder den Schlüssel wechseln. Dann bleibt nur, die Datenbank neu einzurichten. Bestätigt deshalb
+    möglichst zwei Administratoren.
+  - Wer Schreibrechte als Datenbank-Administrator hat, kann das Log mit unsinnigen Einträgen unbrauchbar machen. Das fällt sofort
+    auf (IT-Desk verbindet sich nicht mehr), verschafft aber keinen Zugang zu Daten.
+- **Datenbank absichtlich neu eingerichtet?** Dann erscheint die Meldung zu Recht. Im Anmeldefenster lässt sich dem neuen Schlüssel
+  ausdrücklich vertrauen („Datenbank wurde neu eingerichtet – neuem Schlüssel vertrauen“). Nur tun, wenn sicher ist, dass die
+  Datenbank wirklich neu eingerichtet wurde. Wer den Einrichtungsassistenten selbst ausführt, muss nichts tun.
 
 ### Rechte
 
@@ -76,7 +136,7 @@ Zusätzlich lassen sich einzelne Ordner auf bestimmte Benutzer beschränken ([Or
 
 | Objekt | Zweck |
 |--------|-------|
-| Schema `itdesk` | Tabellen `folders`, `entries`, `objects`, `users`, `vault`, `audit`, `schema_info`, `migrations`, `acl_folders`, `acl_members`, `acl_state` |
+| Schema `itdesk` | Tabellen `folders`, `entries`, `objects`, `users`, `vault`, `key_chain`, `audit`, `schema_info`, `migrations`, `acl_folders`, `acl_members`, `acl_state` |
 | Gruppenrollen | `itd_<datenbank>_readonly`, `itd_<datenbank>_user`, `itd_<datenbank>_admin` (ohne Login) |
 | Funktionen | `itdesk.admin_*` zur Benutzerverwaltung. Admins brauchen dadurch kein `CREATEROLE`. |
 | Login-Rollen | eine pro IT-Desk-Benutzer, z. B. `anna.muster` |
@@ -284,16 +344,18 @@ Benutzer werden unter **Extras → Benutzer & Rechte …** verwaltet. Das Menü 
   - Bei der ersten Anmeldung muss der Benutzer ein eigenes Passwort festlegen.
 - **Rolle ändern:** wirkt sofort, auch in bereits offenen Sitzungen.
   - Es bleibt immer mindestens ein Administrator.
+  - Neue Administratoren müssen per Fingerabdruck bestätigt werden, siehe [Schutz vor untergeschobenen Schlüsseln](#schutz-vor-untergeschobenen-schlüsseln).
 - **Passwort zurücksetzen** (z. B. vergessen):
   - Der Benutzer bekommt ein neues Startpasswort und ein neues Schlüsselpaar.
   - Sein altes Passwort ist danach wertlos.
+  - Ein Administrator muss danach neu per Fingerabdruck bestätigt werden.
 - **Entfernen:**
   - Löscht das Datenbank-Konto.
   - Erzeugt einen neuen Team-Schlüssel und verschlüsselt alle Einträge neu.
   - Ein früher abgegriffener Schlüssel nützt damit für den aktuellen Datenbestand nichts mehr.
 - **Eigenes Passwort ändern:** **Extras → Passwort ändern …**.
   - Ändert Datenbank-Login und Schutz des persönlichen Schlüssels gemeinsam.
-  - Passwörter gehen dabei nur als SCRAM-Hash an den Server, nie im Klartext.
+  - Der Server bekommt nur den SCRAM-Hash des abgeleiteten Login-Passworts, nie das Passwort selbst.
 
 > **Kein Generalschlüssel:** Vergessen **alle** Administratoren ihr Passwort und gibt es keinen anderen Benutzer mehr, sind die Daten nicht wiederherstellbar. Lege deshalb mindestens **zwei Administratoren** an.
 
@@ -309,6 +371,9 @@ Rechtsklick auf den Ordner → **Berechtigungen …**.
 - Wer einen Ordner nicht sehen darf, bekommt ihn vom Server gar nicht geliefert; er verschwindet auch aus seiner lokalen Kopie.
 - Einen Ordner, in dem etwas liegt, das der Benutzer nicht ändern darf, kann er nicht löschen.
 - Wird ein Benutzer entfernt, verschwindet er aus allen Berechtigungen. Der Ordner bleibt eingeschränkt und wird nicht plötzlich für alle sichtbar.
+- **SSH-Schlüssel der Bibliothek** stehen zunächst allen Benutzern zur Verfügung. Unter **Extras → SSH-Schlüssel …** lässt sich
+  ein Schlüssel bei „Sichtbar für“ einem Ordner zuordnen. Dann gelten dessen Berechtigungen: Wer den Ordner nicht sehen darf,
+  bekommt den Schlüssel vom Server nicht geliefert und kann auch keinen in den Ordner legen.
 
 **Wichtig zur Verschlüsselung:** Alle Benutzer einer Datenquelle teilen sich einen Team-Schlüssel. Die Ordnerberechtigung wird vom
 **Server** durchgesetzt, nicht durch eigene Schlüssel pro Ordner. Ein Benutzer, der zusätzlich direkten Zugriff auf die Datenbank

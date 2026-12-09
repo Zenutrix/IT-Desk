@@ -125,7 +125,7 @@
                                                     CommandParameter="{Binding}" ToolTip.Tip="Nach unten" Margin="2,0,0,0" Padding="7,5" FontSize="10" />
                                             <Button Grid.Column="10" Command="{Binding $parent[UserControl].((vm:HighlightDialogViewModel)DataContext).RemoveRuleCommand}"
                                                     CommandParameter="{Binding}" ToolTip.Tip="Regel entfernen" Margin="2,0,0,0" Padding="7,5" Background="Transparent">
-                                                <c:IconPath Data="{x:Static c:Icons.Delete}" Width="14" Height="14" Stroke="{DynamicResource MutedTextBrush}" />
+                                                <c:IconPath Data="{x:Static c:Icons.Delete}" Width="14" Height="14" Brush="{DynamicResource MutedTextBrush}" />
                                             </Button>
                                         </Grid>
                                         <TextBlock Text="{Binding Error}" IsVisible="{Binding HasError}" Foreground="{DynamicResource DangerBrush}" FontSize="11" Margin="28,3,0,0" />

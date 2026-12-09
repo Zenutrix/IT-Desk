@@ -14,7 +14,7 @@ public sealed record SftpRow(RemoteFile File)
 {
     public string Name => File.Name;
     public Geometry Icon => File.IsDirectory ? Icons.Folder : Icons.File;
-    public IBrush IconBrush => File.IsDirectory ? Icons.FolderBrush : Brushes.Gray;
+    public IBrush? IconBrush => File.IsDirectory ? Icons.FolderBrush : null;
     public string SizeText => File.IsDirectory ? "" : SftpTabViewModel.FormatSize(File.Size);
     public string ModifiedText => File.Modified.ToLocalTime().ToString("dd.MM.yyyy HH:mm");
     public string Permissions => File.Permissions;
@@ -70,7 +70,6 @@ public sealed partial class SftpTabViewModel : TabViewModel
     public Func<Task<string?>>? OtpCode { get; init; }
 
     public override Geometry Icon => Icons.Folder;
-    public override IBrush IconBrush => Icons.SshBrush;
     public override bool HasState => true;
     public override IBrush? StateBrush => State switch
     {

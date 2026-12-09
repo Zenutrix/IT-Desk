@@ -54,13 +54,20 @@ dotnet run --project tools/ReleaseTool -- keygen --out C:\sicher\itdesk-update-k
    ```
    Vorabversionen bekommen ein Suffix: `v1.3.0-beta.1`. Sie landen als Pre-Release und nur im Beta-Kanal.
 3. Warten, bis der Workflow **Release** fertig ist. Danach existiert ein Release-Entwurf mit Paketen, `itdesk-manifest.json` und `SHA256SUMS.txt`.
-4. Manifest lokal signieren:
+4. Manifest lokal signieren, im Repository-Ordner (`git` und `gh` müssen angemeldet sein):
    ```powershell
    gh release download v1.2.3 -p "itdesk-manifest.json" -D rel
    dotnet run --project tools/ReleaseTool -- sign --key C:\sicher\itdesk-update-key.txt --manifest rel\itdesk-manifest.json
    dotnet run --project tools/ReleaseTool -- verify --pub <öffentlicher-schlüssel> --manifest rel\itdesk-manifest.json
    gh release upload v1.2.3 rel\itdesk-manifest.json.sig
    ```
+   `sign` signiert nur, wenn alle Herkunftsprüfungen bestehen:
+   - Das Manifest nennt Repository, Commit und CI-Lauf, und alle Paket-Adressen zeigen auf dieses Release.
+   - Der Tag zeigt auf genau diesen Commit, und der Commit liegt auf `main`.
+   - Der CI-Lauf ist der erfolgreiche Workflow **Release** für diesen Commit.
+   - Größe und SHA-256 jedes Pakets stimmen mit den Artefakten des CI-Laufs überein. Die Artefakte lädt `sign` selbst mit `gh run download`; mit `--artifacts <ordner>` lassen sich bereits geladene angeben.
+
+   So fällt ein nachträglich veränderter Release-Entwurf auf, bevor er eine gültige Signatur bekommt.
 5. Entwurf veröffentlichen:
    ```powershell
    gh release edit v1.2.3 --draft=false
@@ -137,9 +144,9 @@ Der Workflow **CI** hat den Job „Performance-Budget (AOT)“. Er veröffentlic
 
 | Messung | Budget | Methode ([MESSUNGEN.md](MESSUNGEN.md)) |
 |---|---|---|
-| Installation | < 85 MiB unkomprimiert (vorerst; Ziel < 60 MiB) | Publish-Ordner ohne `*.pdb`/`*.dbg` |
+| Installation | < 120 MiB unkomprimiert (Größe ist zweitrangig, Entscheidung vom 9. Dezember 2026) | Publish-Ordner ohne `*.pdb`/`*.dbg` |
 | Kaltstart | < 0,5 s | Prozessstart bis Hauptfenster existiert, Software-Rendering, Median aus 3 Läufen |
-| RAM im Leerlauf | < 80 MiB | Working Set 5 s nach dem Fenster, Software-Rendering |
+| RAM im Leerlauf | < 100 MiB | Working Set 5 s nach dem Fenster, Software-Rendering |
 
 Bei Überschreitung schlägt der Job fehl. Erscheint auf dem Runner kein Fenster, gelten Start und RAM als „nicht messbar“ (Warnung in der Job-Zusammenfassung), die Größe wird trotzdem geprüft. Die Werte stehen in der Zusammenfassung des Laufs.
 

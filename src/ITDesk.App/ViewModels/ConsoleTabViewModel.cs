@@ -67,7 +67,6 @@ public sealed partial class ConsoleTabViewModel : TabViewModel, ITerminalConnect
     }
 
     public override Geometry Icon => Icons.ForType(_type);
-    public override IBrush IconBrush => Icons.BrushForType(_type);
     public override bool HasState => true;
 
     public override IBrush StateBrush => State switch

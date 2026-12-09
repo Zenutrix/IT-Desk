@@ -104,7 +104,7 @@ public sealed class SqlBackend : ServerBackend
     {
         "folders" => "SELECT id, parent_id, CAST(NULL AS nvarchar(32)), version, updated_at, deleted, data, CAST(NULL AS varbinary(max)), CAST(NULL AS varbinary(max)) FROM itdesk.folders",
         "entries" => "SELECT id, folder_id, CAST(NULL AS nvarchar(32)), version, updated_at, deleted, data, secret, otp FROM itdesk.entries",
-        _ => "SELECT id, CAST(NULL AS uniqueidentifier), kind, version, updated_at, deleted, data, secret, CAST(NULL AS varbinary(max)) FROM itdesk.objects",
+        _ => "SELECT id, folder_id, kind, version, updated_at, deleted, data, secret, CAST(NULL AS varbinary(max)) FROM itdesk.objects",
     };
 
     public override string InsertRowSql(string table) => table switch
@@ -118,7 +118,7 @@ public sealed class SqlBackend : ServerBackend
             WHERE NOT EXISTS (SELECT 1 FROM itdesk.entries WITH (UPDLOCK, HOLDLOCK) WHERE id = @id)
             """,
         _ => """
-            INSERT INTO itdesk.objects(id, kind, version, updated_at, deleted, data, secret) SELECT @id, @kind, @ver, @ts, @del, @data, @secret
+            INSERT INTO itdesk.objects(id, folder_id, kind, version, updated_at, deleted, data, secret) SELECT @id, @parent, @kind, @ver, @ts, @del, @data, @secret
             WHERE NOT EXISTS (SELECT 1 FROM itdesk.objects WITH (UPDLOCK, HOLDLOCK) WHERE id = @id)
             """,
     };

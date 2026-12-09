@@ -84,9 +84,9 @@
                 <Border IsVisible="{Binding HasProbe}" Margin="0,10,0,0" Padding="12,9" CornerRadius="6" Background="{DynamicResource CardBrush}">
                     <Grid ColumnDefinitions="Auto,*">
                         <c:IconPath Data="{x:Static c:Icons.Info}" Width="16" Height="16" Margin="0,1,10,0" VerticalAlignment="Top"
-                                    Stroke="{DynamicResource AccentTextBrush}" IsVisible="{Binding ProbeOk}" />
+                                    Brush="{DynamicResource AccentTextBrush}" IsVisible="{Binding ProbeOk}" />
                         <c:IconPath Data="{x:Static c:Icons.Info}" Width="16" Height="16" Margin="0,1,10,0" VerticalAlignment="Top"
-                                    Stroke="{DynamicResource DangerBrush}" IsVisible="{Binding !ProbeOk}" />
+                                    Brush="{DynamicResource DangerBrush}" IsVisible="{Binding !ProbeOk}" />
                         <SelectableTextBlock Grid.Column="1" Text="{Binding ProbeText}" TextWrapping="Wrap" FontSize="12" />
                     </Grid>
                 </Border>

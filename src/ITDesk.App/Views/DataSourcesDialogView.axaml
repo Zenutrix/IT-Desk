@@ -15,7 +15,7 @@
         <!-- Kopf -->
         <StackPanel Margin="24,20,24,12">
             <StackPanel Orientation="Horizontal" Spacing="10">
-                <c:IconPath Data="{x:Static c:Icons.Layers}" Stroke="{DynamicResource AccentTextBrush}" Width="22" Height="22" />
+                <c:IconPath Data="{x:Static c:Icons.Layers}" Brush="{DynamicResource AccentTextBrush}" Width="22" Height="22" />
                 <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
             </StackPanel>
             <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="32,4,0,0"
@@ -62,7 +62,7 @@
                                 <Border Background="{DynamicResource CardBrush}" CornerRadius="8" Padding="12,10" Margin="0,4">
                                     <Grid ColumnDefinitions="Auto,*,Auto">
                                         <Panel Width="24" Height="24" Margin="0,0,12,0" VerticalAlignment="Center">
-                                            <c:IconPath Data="{Binding Icon}" Stroke="{DynamicResource AccentTextBrush}" Width="22" Height="22" IsVisible="{Binding HasNoLogo}" />
+                                            <c:IconPath Data="{Binding Icon}" Brush="{DynamicResource AccentTextBrush}" Width="22" Height="22" IsVisible="{Binding HasNoLogo}" />
                                             <Image Source="{Binding Logo}" Width="24" Height="24" IsVisible="{Binding HasLogo}" />
                                         </Panel>
                                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">

@@ -23,6 +23,12 @@ public static class EntryOptions
     public const string WebExternal = "web.external";
     /// <summary>WinBox als eigenes Fenster statt im Tab (Windows).</summary>
     public const string WinBoxExternal = "winbox.external";
+    /// <summary>Terminal-Sitzung (SSH, Container, Cloud-Shell, Datenbank-Client) im eigenen Fenster statt im Tab.</summary>
+    public const string LaunchExternal = "launch.external";
+
+    /// <summary>Typen, für die <see cref="LaunchExternal"/> gilt (RDP, Web und WinBox haben eigene Schalter).</summary>
+    public static bool SupportsLaunchExternal(ConnectionType type) =>
+        type is ConnectionType.Ssh or ConnectionType.Container or ConnectionType.CloudShell or ConnectionType.Database;
     /// <summary>VPN vor der Sitzung: rasdial | wireguard | openvpn.</summary>
     public const string VpnKind = "vpn.kind";
     /// <summary>Name des VPN-Profils (rasdial/OpenVPN) bzw. Pfad der WireGuard-Konfiguration.</summary>

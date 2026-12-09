@@ -4,6 +4,7 @@ using ITDesk.App.Controls;
 using ITDesk.Core;
 using ITDesk.Protocols.Console;
 using ITDesk.Protocols.Remote;
+using ITDesk.Protocols.Remote.Plugins;
 
 namespace ITDesk.App.ViewModels;
 
@@ -23,9 +24,9 @@ public sealed partial class EntryDialogViewModel
 
     // ---- Sichtbarkeit je Typ ----
 
-    public bool ShowHost => ConnectionTypeInfo.UsesHost(Type);
+    public bool ShowHost => PluginHas(PluginFieldKind.Host) ?? ConnectionTypeInfo.UsesHost(Type);
     public bool ShowUrl => ConnectionTypeInfo.UsesUrl(Type);
-    public bool ShowDomain => ConnectionTypeInfo.HasDomain(Type);
+    public bool ShowDomain => PluginHas(PluginFieldKind.Domain) ?? ConnectionTypeInfo.HasDomain(Type);
     public string UrlLabel => Type == ConnectionType.Web ? "URL *" : "URL";
     public bool ShowOptions => SelectedSection?.Key == "options";
     public bool HasOptionsSection => Type is not (ConnectionType.Document or ConnectionType.Credential or ConnectionType.Certificate);
@@ -45,6 +46,7 @@ public sealed partial class EntryDialogViewModel
     public bool ShowWebExternal => Type is ConnectionType.Web or ConnectionType.VmConsole or ConnectionType.Ipmi;
     /// <summary>WinBox im Tab gibt es nur unter Windows; dort lässt es sich auf „eigenes Fenster“ umstellen.</summary>
     public bool ShowWinBoxExternal => Type == ConnectionType.WinBox && OperatingSystem.IsWindows();
+    public bool ShowLaunchExternal => EntryOptions.SupportsLaunchExternal(Type);
     public bool ShowVpn => HasOptionsSection;
 
     /// <summary>Das Host-Feld ist eine Netzwerkadresse (sonst Schnittstelle, Container oder Cloud-Ressource – eigene Prüfung).</summary>
@@ -61,6 +63,7 @@ public sealed partial class EntryDialogViewModel
         ConnectionType.CloudShell => "Ziel-VM / Instanz *",
         ConnectionType.Citrix => "StoreFront / Server *",
         ConnectionType.WinBox => "Adresse oder MAC *",
+        ConnectionType.Plugin => PluginField(PluginFieldKind.Host) is { } f ? f.Label + (f.Required ? " *" : "") : null,
         _ => null,
     };
 
@@ -72,6 +75,7 @@ public sealed partial class EntryDialogViewModel
         ConnectionType.Container => "z. B. web-1 bzw. api-7d9f8-abcde",
         ConnectionType.Splashtop => "Name des Computers in Splashtop",
         ConnectionType.WinBox => "z. B. 192.168.88.1 oder D4:CA:6D:01:02:03",
+        ConnectionType.Plugin => PluginField(PluginFieldKind.Host)?.Hint,
         _ => null,
     };
 
@@ -82,6 +86,7 @@ public sealed partial class EntryDialogViewModel
         ConnectionType.Certificate => IsNew ? "Neues Zertifikat" : "Zertifikat bearbeiten",
         ConnectionType.Database => IsNew ? "Neue Datenbank-Verbindung" : "Datenbank-Verbindung bearbeiten",
         ConnectionType.Smb => IsNew ? "Neue Freigabe" : "Freigabe bearbeiten",
+        ConnectionType.Plugin => IsNew ? $"Neue Sitzung: {PluginName}" : $"Sitzung bearbeiten: {PluginName}",
         _ => null,
     };
 
@@ -89,6 +94,7 @@ public sealed partial class EntryDialogViewModel
 
     [ObservableProperty] public partial bool WebExternal { get; set; }
     [ObservableProperty] public partial bool WinBoxExternal { get; set; }
+    [ObservableProperty] public partial bool LaunchExternal { get; set; }
     [ObservableProperty] public partial ValueOption VpnKind { get; set; } = VpnKinds[0];
     [ObservableProperty] public partial string VpnProfile { get; set; } = "";
     [ObservableProperty] public partial string WolMac { get; set; } = "";
@@ -195,6 +201,7 @@ public sealed partial class EntryDialogViewModel
     {
         WebExternal = e.GetBool(EntryOptions.WebExternal);
         WinBoxExternal = e.GetBool(EntryOptions.WinBoxExternal);
+        LaunchExternal = e.GetBool(EntryOptions.LaunchExternal);
         VpnKind = Pick(VpnKinds, e.Get(EntryOptions.VpnKind));
         VpnProfile = e.Get(EntryOptions.VpnProfile) ?? "";
         WolMac = e.Get(EntryOptions.WolMac) ?? "";
@@ -250,7 +257,7 @@ public sealed partial class EntryDialogViewModel
     {
         foreach (var name in (string[])[nameof(ShowHost), nameof(ShowUrl), nameof(ShowDomain), nameof(UrlLabel), nameof(HasOptionsSection), nameof(IsTelnet), nameof(IsSerial),
                      nameof(IsPowerShell), nameof(IsFtp), nameof(IsVmConsole), nameof(IsDatabase), nameof(IsSmb), nameof(IsCitrix), nameof(IsX2Go),
-                     nameof(IsContainer), nameof(IsCloudShell), nameof(ShowWebExternal), nameof(ShowWinBoxExternal), nameof(ShowVpn), nameof(IsCertificate)])
+                     nameof(IsContainer), nameof(IsCloudShell), nameof(ShowWebExternal), nameof(ShowWinBoxExternal), nameof(ShowLaunchExternal), nameof(ShowVpn), nameof(IsCertificate)])
             OnPropertyChanged(name);
         if (Type == ConnectionType.Serial && SerialPorts.Count == 0) RefreshSerialPorts();
         _plaintextConfirmed = false;
@@ -259,6 +266,11 @@ public sealed partial class EntryDialogViewModel
     /// <summary>Prüft die Felder der weiteren Typen; null = in Ordnung. Setzt bei Bedarf den Abschnitt.</summary>
     private string? ValidateEntryTypeOptions(bool hasPassword)
     {
+        if (ValidatePlugin(hasPassword) is { } pluginError)
+        {
+            GoTo("general");
+            return pluginError;
+        }
         string? Fail(string section, string message)
         {
             GoTo(section);
@@ -315,10 +327,12 @@ public sealed partial class EntryDialogViewModel
         var t = Type;
         void Put(string key, string? value, bool when) => e.Set(key, when ? NullIfEmptyText(value) : null);
         void Flag(string key, bool value, bool when) => e.SetBool(key, when && value);
+        ApplyPlugin();
 
         Flag(EntryOptions.WebExternal, WebExternal, ShowWebExternal);
         // Nur unter Windows wählbar; anderswo den gespeicherten Wert behalten.
         if (ShowWinBoxExternal) Flag(EntryOptions.WinBoxExternal, WinBoxExternal, true);
+        Flag(EntryOptions.LaunchExternal, LaunchExternal, ShowLaunchExternal);
         Put(EntryOptions.VpnKind, VpnKind.Value, ShowVpn);
         Put(EntryOptions.VpnProfile, VpnProfile, ShowVpn && VpnKind.Value.Length > 0);
         var mac = WakeOnLan.ParseMac(WolMac);

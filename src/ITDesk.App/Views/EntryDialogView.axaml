@@ -20,7 +20,7 @@
             <Grid ColumnDefinitions="Auto,*,Auto">
                 <Border Width="52" Height="52" CornerRadius="13" Background="{Binding PreviewTint}">
                     <Panel>
-                        <c:IconPath IsVisible="{Binding ShowPreviewGlyph}" Data="{Binding PreviewIcon}" Stroke="{Binding PreviewBrush}" Width="28" Height="28" StrokeThickness="1.6" />
+                        <c:IconPath IsVisible="{Binding ShowPreviewGlyph}" Data="{Binding PreviewIcon}" Brush="{Binding PreviewBrush}" Width="28" Height="28" />
                         <Image IsVisible="{Binding HasPreviewImage}" Source="{Binding PreviewImage}" Width="30" Height="30" RenderOptions.BitmapInterpolationMode="HighQuality" />
                     </Panel>
                 </Border>
@@ -28,7 +28,7 @@
                 <StackPanel Grid.Column="1" Margin="10,0,16,0" VerticalAlignment="Center">
                     <TextBox x:Name="First" Classes="title" Text="{Binding Name}" PlaceholderText="Name der Sitzung" />
                     <StackPanel Orientation="Horizontal" Spacing="6" Margin="7,0,0,0">
-                        <c:IconPath Data="{x:Static c:Icons.Folder}" Stroke="{DynamicResource MutedTextBrush}" Width="12" Height="12" />
+                        <c:IconPath Data="{x:Static c:Icons.Folder}" Brush="{DynamicResource MutedTextBrush}" Width="12" Height="12" />
                         <TextBlock Classes="muted" Text="{Binding FolderPath}" FontSize="12" TextTrimming="CharacterEllipsis" MaxWidth="360" />
                     </StackPanel>
                 </StackPanel>
@@ -36,9 +36,8 @@
                 <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                     <ToggleButton IsChecked="{Binding IsFavorite}" Padding="8" CornerRadius="8" Background="Transparent" BorderThickness="0"
                                   ToolTip.Tip="Favorit">
-                        <c:IconPath Data="{x:Static c:Icons.Star}" Width="18" Height="18"
-                                    Stroke="{Binding IsFavorite, Converter={x:Static c:Converters.FavoriteStroke}}"
-                                    Fill="{Binding IsFavorite, Converter={x:Static c:Converters.FavoriteFill}}" />
+                        <c:IconPath Data="{Binding IsFavorite, Converter={x:Static c:Converters.FavoriteIcon}}" Width="18" Height="18"
+                                    Brush="{Binding IsFavorite, Converter={x:Static c:Converters.FavoriteStroke}}" />
                     </ToggleButton>
                 </StackPanel>
             </Grid>
@@ -56,12 +55,12 @@
                         <Border Background="{DynamicResource PanelBrush}" CornerRadius="7" Padding="8,6">
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <Panel Width="18" Height="18">
-                                    <c:IconPath IsVisible="{Binding ShowPreviewGlyph}" Data="{Binding PreviewIcon}" Stroke="{Binding PreviewBrush}" Width="17" Height="17" StrokeThickness="1.6" />
+                                    <c:IconPath IsVisible="{Binding ShowPreviewGlyph}" Data="{Binding PreviewIcon}" Brush="{Binding PreviewBrush}" Width="17" Height="17" />
                                     <Image IsVisible="{Binding HasPreviewImage}" Source="{Binding PreviewImage}" Width="16" Height="16" RenderOptions.BitmapInterpolationMode="HighQuality" />
                                 </Panel>
                                 <TextBlock Text="{Binding Name}" VerticalAlignment="Center" MaxWidth="120" TextTrimming="CharacterEllipsis" FontSize="13" />
-                                <c:IconPath IsVisible="{Binding IsFavorite}" Data="{x:Static c:Icons.Star}" Stroke="{x:Static c:Icons.FavoriteBrush}"
-                                            Fill="{x:Static c:Icons.FavoriteBrush}" Width="10" Height="10" VerticalAlignment="Center" />
+                                <c:IconPath IsVisible="{Binding IsFavorite}" Data="{x:Static c:Icons.StarFilled}" Brush="{x:Static c:Icons.FavoriteBrush}"
+                                            Width="10" Height="10" VerticalAlignment="Center" />
                             </StackPanel>
                         </Border>
                         <TextBlock Text="{Binding TargetPreview}" FontFamily="Cascadia Mono, Consolas, Menlo, monospace" FontSize="11"
@@ -72,7 +71,7 @@
                         <ListBox.ItemTemplate>
                             <DataTemplate x:DataType="vm:EditorSection">
                                 <StackPanel Orientation="Horizontal" Spacing="10">
-                                    <c:IconPath Data="{Binding Icon}" Width="16" Height="16" Stroke="{DynamicResource AccentTextBrush}" />
+                                    <c:IconPath Data="{Binding Icon}" Width="16" Height="16" Brush="{DynamicResource AccentTextBrush}" />
                                     <TextBlock Classes="railText" Text="{Binding Name}" VerticalAlignment="Center" />
                                 </StackPanel>
                             </DataTemplate>
@@ -102,6 +101,20 @@
                         </Grid>
                         <CheckBox Content="Extern starten (mstsc / FreeRDP) statt im Tab" IsChecked="{Binding RdpExternal}" IsVisible="{Binding IsRdp}" Margin="140,-6,0,0" />
 
+                        <TextBlock Classes="muted" FontSize="12" Text="{Binding PluginInfo}" IsVisible="{Binding IsPlugin}" Margin="140,-6,0,0" TextWrapping="Wrap" />
+                        <ItemsControl ItemsSource="{Binding PluginInputs}" IsVisible="{Binding HasPluginInputs}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate><StackPanel Spacing="14" /></ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:PluginFieldInput">
+                                    <Grid ColumnDefinitions="140,*">
+                                        <TextBlock Classes="rowLabel" Text="{Binding Label}" />
+                                        <TextBox Grid.Column="1" Text="{Binding Value}" PlaceholderText="{Binding Placeholder}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                         <Grid ColumnDefinitions="140,*" IsVisible="{Binding ShowUrl}">
                             <TextBlock Classes="rowLabel" Text="{Binding UrlLabel}" />
                             <TextBox Grid.Column="1" Text="{Binding Url}" PlaceholderText="https://…" />
@@ -158,7 +171,7 @@
                             <TextBlock Classes="rowLabel" Text="Domäne" />
                             <TextBox Grid.Column="1" Text="{Binding Domain}" />
                         </Grid>
-                        <Grid ColumnDefinitions="140,*,Auto">
+                        <Grid ColumnDefinitions="140,*,Auto" IsVisible="{Binding ShowPasswordRow}">
                             <TextBlock Classes="rowLabel" Text="Passwort" />
                             <TextBox Grid.Column="1" Text="{Binding NewPassword}" PasswordChar="●" RevealPassword="{Binding ShowPassword}"
                                      PlaceholderText="{Binding PasswordPlaceholder}" IsEnabled="{Binding !RemovePassword}" />
@@ -308,15 +321,16 @@
                         </StackPanel>
                         <StackPanel Spacing="6">
                             <TextBlock Classes="rowLabel" Text="{Binding SelectedIcon.Label, StringFormat='Symbol: {0}', FallbackValue=Symbol}" />
-                            <ListBox Classes="picker" ItemsSource="{Binding IconChoices}" SelectedItem="{Binding SelectedIcon}">
+                            <!-- Viele Symbole: feste Höhe mit Bildlauf, damit der Dialog nicht wächst -->
+                            <ListBox Classes="picker" ItemsSource="{Binding IconChoices}" SelectedItem="{Binding SelectedIcon}" MaxHeight="244">
                                 <ListBox.ItemsPanel>
                                     <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
                                 </ListBox.ItemsPanel>
                                 <ListBox.ItemTemplate>
                                     <DataTemplate x:DataType="c:IconChoice">
                                         <Panel Width="36" Height="36" ToolTip.Tip="{Binding Label}">
-                                            <c:IconPath Data="{Binding Geometry}" Width="20" Height="20" StrokeThickness="1.6"
-                                                        Stroke="{Binding $parent[UserControl].((vm:EntryDialogViewModel)DataContext).PreviewBrush}" />
+                                            <c:IconPath Data="{Binding Geometry}" Width="20" Height="20"
+                                                        Brush="{Binding $parent[UserControl].((vm:EntryDialogViewModel)DataContext).PreviewBrush}" />
                                             <Ellipse IsVisible="{Binding IsDefault}" Width="6" Height="6" Fill="{DynamicResource AccentTextBrush}"
                                                      HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,3,3,0" />
                                         </Panel>
@@ -370,7 +384,7 @@
                     <Button Content="Abbrechen" Command="{Binding CancelCommand}" CornerRadius="6" Padding="14,7" />
                     <Button Command="{Binding SaveAndConnectCommand}" CornerRadius="6" Padding="12,7">
                         <StackPanel Orientation="Horizontal" Spacing="7">
-                            <c:IconPath Data="{x:Static c:Icons.Play}" Width="14" Height="14" Stroke="{DynamicResource AccentTextBrush}" />
+                            <c:IconPath Data="{x:Static c:Icons.Play}" Width="14" Height="14" Brush="{DynamicResource AccentTextBrush}" />
                             <TextBlock Text="Speichern &amp; verbinden" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>

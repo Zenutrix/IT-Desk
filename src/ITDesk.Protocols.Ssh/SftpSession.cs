@@ -24,9 +24,13 @@ public static class RemotePath
         return i <= 0 ? "/" : p[..i];
     }
 
-    /// <summary>Gültiger Datei-/Ordnername für den Server (kein Pfadtrenner, nicht „.“/„..“).</summary>
+    /// <summary>
+    /// Gültiger Datei-/Ordnername (kein Pfadtrenner, keine Steuerzeichen, nicht „.“/„..“).
+    /// Gilt auch für Namen aus Server-Listings: Ein Zeilenumbruch im Namen könnte sonst
+    /// eine gefälschte Listing-Zeile mit einem Pfad außerhalb des Ordners einschleusen.
+    /// </summary>
     public static bool IsValidName(string? name) =>
-        !string.IsNullOrWhiteSpace(name) && name is not "." and not ".." && !name.Contains('/') && !name.Contains('\0');
+        !string.IsNullOrWhiteSpace(name) && name is not "." and not ".." && !name.Contains('/') && !name.Any(char.IsControl);
 
     /// <summary>Entfernter Dateiname → sicherer lokaler Dateiname (keine Pfadbestandteile, keine ungültigen Zeichen).</summary>
     public static string SafeLocalName(string remoteName)

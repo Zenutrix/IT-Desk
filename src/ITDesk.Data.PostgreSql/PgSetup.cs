@@ -1,5 +1,6 @@
 using System.Text;
 using ITDesk.Core.Updates;
+using ITDesk.Crypto;
 using ITDesk.Data.Server;
 using Npgsql;
 
@@ -145,7 +146,8 @@ public static class PgSetup
                     if (await check.ExecuteScalarAsync(ct) is not null)
                         throw new DataSourceSetupException($"Auf dem Server gibt es bereits ein Konto „{adminLogin}“. Bitte einen anderen Namen wählen.");
                 }
-                await PgSchema.ExecAsync(conn, tx, AdminLoginSql(adminLogin, adminPassword!, roles), ct);
+                var dbPassword = await Task.Run(() => DbCredential.Derive(adminPassword!, adminLogin), ct);
+                await PgSchema.ExecAsync(conn, tx, AdminLoginSql(adminLogin, dbPassword, roles), ct);
                 await tx.CommitAsync(ct);
             }
             progress?.Report("Einrichtung abgeschlossen.");
@@ -156,8 +158,9 @@ public static class PgSetup
         }
     }
 
-    private static string AdminLoginSql(string login, string password, PgSchema.RoleNames roles) =>
-        $"CREATE ROLE {PgSchema.Ident(login)} LOGIN PASSWORD {PgSchema.Literal(Scram.CreateVerifier(password))};\n" +
+    // dbPassword ist das abgeleitete Login-Passwort (DbCredential), nie das eingegebene.
+    private static string AdminLoginSql(string login, string dbPassword, PgSchema.RoleNames roles) =>
+        $"CREATE ROLE {PgSchema.Ident(login)} LOGIN PASSWORD {PgSchema.Literal(Scram.CreateVerifier(dbPassword))};\n" +
         $"GRANT {PgSchema.Ident(roles.Admin)} TO {PgSchema.Ident(login)};\n";
 
     /// <summary>
@@ -178,7 +181,7 @@ public static class PgSetup
         sb.Append("BEGIN;\n\n");
         sb.Append(PgSchema.RenderAll(database));
         sb.Append("-- Erster Administrator (Schlüssel und Team-Schlüssel entstehen bei der ersten Anmeldung in IT-Desk)\n");
-        sb.Append(AdminLoginSql(adminLogin, adminPassword, PgSchema.RolesFor(database)));
+        sb.Append(AdminLoginSql(adminLogin, DbCredential.Derive(adminPassword, adminLogin), PgSchema.RolesFor(database)));
         sb.Append("\nCOMMIT;\n");
         return sb.ToString();
     }

@@ -13,11 +13,12 @@ public sealed record NewItemKind(
     string Description,
     string Category,
     Geometry Icon,
-    IBrush Brush,
+    IBrush? Brush,
     IBrush Tint,
     ConnectionType? Type = null,
     bool IsFolder = false,
-    bool IsAvailable = true)
+    bool IsAvailable = true,
+    string? PluginId = null)
 {
     public bool IsComingSoon => !IsAvailable;
     /// <summary>Herstellerlogo statt Symbol (TeamViewer, AnyDesk …).</summary>
@@ -38,13 +39,19 @@ public sealed partial class NewItemDialogViewModel : DialogViewModel
 
     private static readonly IReadOnlyList<NewItemKind> AllKinds = BuildKinds();
 
-    public NewItemDialogViewModel(string? targetFolder)
+    private readonly IReadOnlyList<NewItemKind> _kinds;
+
+    /// <param name="plugins">Aktivierte Plugins – erscheinen als eigene Sitzungstypen.</param>
+    public NewItemDialogViewModel(string? targetFolder, IEnumerable<ITDesk.Protocols.Remote.Plugins.PluginManifest>? plugins = null)
     {
+        var tint = IconCatalog.EntryDefault.Tint;
+        _kinds = [.. AllKinds, .. (plugins ?? []).OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).Select(p =>
+            new NewItemKind(p.Name, $"{p.Description} (Plugin von {p.Author})".Trim(), p.Category, Icons.PuzzlePiece, null, tint, ConnectionType.Plugin, PluginId: p.Id))];
         TargetFolder = string.IsNullOrEmpty(targetFolder) ? "Oberste Ebene" : targetFolder.Replace("\\", "  ›  ");
         Categories =
         [
-            new(All, Icons.Layers, AllKinds.Count),
-            .. AllKinds.GroupBy(k => k.Category).Select(g => new NewItemCategory(g.Key, CategoryIcon(g.Key), g.Count())),
+            new(All, Icons.Layers, _kinds.Count),
+            .. _kinds.GroupBy(k => k.Category).Select(g => new NewItemCategory(g.Key, CategoryIcon(g.Key), g.Count())),
         ];
         SelectedCategory = Categories[0];
         Refresh();
@@ -79,7 +86,7 @@ public sealed partial class NewItemDialogViewModel : DialogViewModel
         var cat = SelectedCategory?.Name ?? All;
         var keep = SelectedItem;
         Items.Clear();
-        foreach (var k in AllKinds)
+        foreach (var k in _kinds)
         {
             if (cat != All && k.Category != cat) continue;
             if (q.Length > 0 && !k.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
@@ -108,6 +115,7 @@ public sealed partial class NewItemDialogViewModel : DialogViewModel
         "Cloud & Container" => Icons.CloudShell,
         "Wissen" => Icons.Document,
         "Organisation" => Icons.Folder,
+        "Plugins" => Icons.PuzzlePiece,
         _ => Icons.Info,
     };
 
@@ -115,7 +123,7 @@ public sealed partial class NewItemDialogViewModel : DialogViewModel
     {
         static NewItemKind Session(ConnectionType t, string desc, string cat)
         {
-            var c = IconCatalog.DefaultFor(t);
+            var c = IconCatalog.EntryDefault;
             return new(ConnectionTypeInfo.DisplayName(t) switch
             {
                 "RDP" => "Remotedesktop (RDP)",
@@ -127,7 +135,7 @@ public sealed partial class NewItemDialogViewModel : DialogViewModel
                 "FTP" => "FTP / FTPS",
                 "Freigabe (SMB)" => "Windows-Freigabe (SMB)",
                 var n => n,
-            }, desc, cat, Icons.ForType(t), c.Brush, c.Tint, Type: t);
+            }, desc, cat, Icons.ForType(t), null, c.Tint, Type: t);
         }
 
         var folder = IconCatalog.FolderDefault;

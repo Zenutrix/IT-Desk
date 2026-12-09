@@ -51,7 +51,7 @@ public sealed class PgTestServer : ITestServer
 
     public async Task<long> CountFoldersAsync(string login, string password, int clientSchema)
     {
-        await using var ds = PgBackend.CreateDataSource(this.As(login), password, "Test-Client", clientSchema);
+        await using var ds = PgBackend.CreateDataSource(this.As(login), ITDesk.Crypto.DbCredential.Derive(password, login), "Test-Client", clientSchema);
         await using var conn = await ds.OpenConnectionAsync();
         return await PgSchema.ScalarAsync<long>(conn, null, "SELECT count(*) FROM itdesk.folders", default);
     }
@@ -101,6 +101,17 @@ public class PgDataSourceTests
     [PgFact] public Task Folder_Acl_Restricts_Inherits_And_Is_Enforced_By_Server() => ServerScenarios.Folder_Acl_Restricts_Inherits_And_Is_Enforced_By_Server(Create);
     [PgFact] public Task Audit_Log_Filter_And_Paging() => ServerScenarios.Audit_Log_Filter_And_Paging(Create);
     [PgFact] public Task Audit_Chain_Detects_Tampering() => ServerScenarios.Audit_Chain_Detects_Tampering(Create);
+    [PgFact] public Task Legacy_Login_Only_With_Consent_And_Never_After_Migration() => ServerScenarios.Legacy_Login_Only_With_Consent_And_Never_After_Migration(Create);
+    [PgFact] public Task Removed_User_Delivered_By_Server_Blocks_Rotation() => ServerScenarios.Removed_User_Delivered_By_Server_Blocks_Rotation(Create);
+    [PgFact] public Task Key_Chain_And_Key_Proofs_Stop_Substituted_Keys() => ServerScenarios.Key_Chain_And_Key_Proofs_Stop_Substituted_Keys(Create);
+    [PgFact] public Task Setup_Creates_Admin_Log_And_Signed_Chain() => ServerScenarios.Setup_Creates_Admin_Log_And_Signed_Chain(Create);
+    [PgFact] public Task Tampered_Admin_Log_Is_Rejected() => ServerScenarios.Tampered_Admin_Log_Is_Rejected(Create);
+    [PgFact] public Task Schema4_Database_Gets_Admin_Log_On_First_Admin_Login() => ServerScenarios.Schema4_Database_Gets_Admin_Log_On_First_Admin_Login(Create);
+    [PgFact] public Task Removed_User_Cannot_Smuggle_Key_With_Old_Proof() => ServerScenarios.Removed_User_Cannot_Smuggle_Key_With_Old_Proof(Create);
+    [PgFact] public Task Promotion_Needs_Fingerprint_And_Causes_No_False_Alarm() => ServerScenarios.Promotion_Needs_Fingerprint_And_Causes_No_False_Alarm(Create);
+    [PgFact] public Task Unconfirmed_Admin_Cannot_Sign() => ServerScenarios.Unconfirmed_Admin_Cannot_Sign(Create);
+    [PgFact] public Task Admin_Password_Reset_Drops_Confirmation() => ServerScenarios.Admin_Password_Reset_Drops_Confirmation(Create);
+    [PgFact] public Task Ssh_Key_Bound_To_Folder_Follows_Folder_Acl() => ServerScenarios.Ssh_Key_Bound_To_Folder_Follows_Folder_Acl(Create);
 
     [Fact]
     public void Script_Contains_Only_Password_Hash()

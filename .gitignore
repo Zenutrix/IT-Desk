@@ -484,3 +484,6 @@ $RECYCLE.BIN/
 # IT-Desk
 /artifacts/
 /IT-Desk-Logo-Paket.zip
+
+# RDM-Testexporte (nur erfundene Daten, trotzdem nicht einchecken)
+tools/rdm-samples/

@@ -34,6 +34,7 @@ public partial class App : Application
             // Erst das Startfenster; das Hauptfenster erscheint, wenn alles geladen ist oder ein Dialog nötig wird.
             var splashVm = new SplashViewModel();
             var splash = new SplashWindow { DataContext = splashVm };
+            splash.Closed += (_, _) => splashVm.Stop();
             desktop.MainWindow = splash;
             var shown = false;
             void ShowMain()
@@ -52,12 +53,17 @@ public partial class App : Application
             splash.Opened += async (_, _) =>
             {
                 splash.Activate();
-                var minimum = Task.Delay(TimeSpan.FromMilliseconds(2500)); // Logo bewusst eine Weile zeigen, nicht nur aufblitzen
+                var minimum = Task.Delay(SplashViewModel.MinimumDuration); // Logo bewusst eine Weile zeigen, nicht nur aufblitzen
+                splashVm.MinimumShown = minimum;
                 try { await vm.InitializeAsync(args, splashVm); }
                 finally
                 {
                     vm.InteractionRequired -= ShowMain;
-                    if (!shown) await minimum;
+                    if (!shown)
+                    {
+                        await minimum;
+                        await splashVm.WaitUntilFullAsync(); // Balken sichtbar volllaufen lassen
+                    }
                     ShowMain();
                 }
 #if DEBUG

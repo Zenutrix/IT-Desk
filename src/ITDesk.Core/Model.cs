@@ -40,6 +40,8 @@ public enum ConnectionType
     WinBox = 25,
     /// <summary>X.509-Zertifikat (PEM in den Notizen) mit Ablaufdatum und Fingerabdruck – ohne Verbindung.</summary>
     Certificate = 26,
+    /// <summary>Sitzungstyp aus einem Plugin-Manifest (Option „plugin.id“); startet ein externes Programm ohne Shell.</summary>
+    Plugin = 27,
 }
 
 public static class ConnectionTypeInfo
@@ -84,6 +86,7 @@ public static class ConnectionTypeInfo
         ConnectionType.CloudShell => "Cloud-Shell",
         ConnectionType.WinBox => "WinBox",
         ConnectionType.Certificate => "Zertifikat",
+        ConnectionType.Plugin => "Plugin",
         _ => "Unbekannt",
     };
 

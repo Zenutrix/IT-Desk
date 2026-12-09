@@ -7,8 +7,8 @@
              Width="420">
     <StackPanel>
         <StackPanel Orientation="Horizontal" Spacing="10">
-            <c:IconPath Data="{Binding Icon}" Stroke="{DynamicResource DangerBrush}" Width="22" Height="22" IsVisible="{Binding IsDanger}" />
-            <c:IconPath Data="{Binding Icon}" Stroke="{DynamicResource AccentTextBrush}" Width="22" Height="22" IsVisible="{Binding !IsDanger}" />
+            <c:IconPath Data="{Binding Icon}" Brush="{DynamicResource DangerBrush}" Width="22" Height="22" IsVisible="{Binding IsDanger}" />
+            <c:IconPath Data="{Binding Icon}" Brush="{DynamicResource AccentTextBrush}" Width="22" Height="22" IsVisible="{Binding !IsDanger}" />
             <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
         </StackPanel>
         <TextBlock Text="{Binding Message}" TextWrapping="Wrap" Margin="0,14,0,0" />

@@ -7,7 +7,7 @@
              Width="440">
     <StackPanel>
         <StackPanel Orientation="Horizontal" Spacing="10">
-            <c:IconPath Data="{x:Static c:Icons.Move}" Stroke="{DynamicResource AccentTextBrush}" Width="22" Height="22" />
+            <c:IconPath Data="{x:Static c:Icons.Move}" Brush="{DynamicResource AccentTextBrush}" Width="22" Height="22" />
             <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
         </StackPanel>
         <TextBlock Classes="muted" Margin="0,10,0,0" TextWrapping="Wrap">
@@ -18,7 +18,7 @@
             <ListBox.ItemTemplate>
                 <DataTemplate DataType="vm:FolderOption">
                     <StackPanel Orientation="Horizontal" Spacing="8">
-                        <c:IconPath Data="{x:Static c:Icons.Folder}" Stroke="{x:Static c:Icons.FolderBrush}" Width="15" Height="15" />
+                        <c:IconPath Data="{x:Static c:Icons.Folder}" Brush="{x:Static c:Icons.FolderBrush}" Width="15" Height="15" />
                         <TextBlock Text="{Binding Display}" VerticalAlignment="Center" />
                     </StackPanel>
                 </DataTemplate>

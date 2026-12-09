@@ -46,11 +46,11 @@ public partial class MainViewModel
         _stats = DashboardStats.Compute(_entries.Values, _folders.Values, folderId);
         var max = _stats.ByType.Count == 0 ? 1 : _stats.ByType[0].Count;
         DashboardTypes = _stats.ByType.Take(8)
-            .Select(t => new DashboardTypeRow(Controls.Icons.ForType(t.Type), Controls.Icons.BrushForType(t.Type),
+            .Select(t => new DashboardTypeRow(Controls.Icons.ForType(t.Type),
                 ConnectionTypeInfo.DisplayName(t.Type), t.Count, Math.Max(4, 160.0 * t.Count / max), Controls.VendorLogo.ForType(t.Type)))
             .ToList();
         DashboardRecent = _stats.Recent
-            .Select(e => new DashboardRecentRow(e.Id, e.Name, Controls.Icons.ForType(e.Type), Controls.Icons.BrushForType(e.Type),
+            .Select(e => new DashboardRecentRow(e.Id, e.Name, Controls.Icons.ForType(e.Type),
                 FolderPathOf(e.FolderId), RelativeTime(e.UpdatedAt),
                 string.IsNullOrEmpty(e.Icon) ? Controls.VendorLogo.ForEntry(e) : null))
             .ToList();
@@ -90,12 +90,12 @@ public partial class MainViewModel
     }
 }
 
-public sealed record DashboardTypeRow(Geometry Icon, IBrush Brush, string Name, int Count, double BarWidth, IImage? Logo = null)
+public sealed record DashboardTypeRow(Geometry Icon, string Name, int Count, double BarWidth, IImage? Logo = null)
 {
     public bool HasLogo => Logo is not null;
 }
 
-public sealed record DashboardRecentRow(Guid Id, string Name, Geometry Icon, IBrush Brush, string Path, string When, IImage? Logo = null)
+public sealed record DashboardRecentRow(Guid Id, string Name, Geometry Icon, string Path, string When, IImage? Logo = null)
 {
     public bool HasLogo => Logo is not null;
 }

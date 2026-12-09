@@ -15,10 +15,8 @@ public abstract partial class NodeViewModel : ViewModelBase
     public abstract Guid Id { get; }
     public abstract string Name { get; }
     public abstract Geometry Icon { get; }
-    public abstract IBrush IconBrush { get; }
-
-    /// <summary>Füllung des Symbols (nur Standard-Ordner) bzw. Hintergrund der Symbolkachel (Sitzungen).</summary>
-    public abstract IBrush? IconFill { get; }
+    /// <summary>Symbolfarbe; null = Textfarbe des Themas.</summary>
+    public abstract IBrush? IconBrush { get; }
     public abstract bool IsFolder { get; }
     public bool IsEntry => !IsFolder;
 
@@ -61,8 +59,7 @@ public sealed class FolderNodeViewModel(Folder folder, FolderNodeViewModel? pare
     private readonly Geometry? _custom = IconCatalog.FindIcon(folder.Icon);
 
     public override Geometry Icon => _custom ?? (IsExpanded && Children.Count > 0 ? Icons.FolderOpen : Icons.FolderClosed);
-    public override IBrush IconBrush => IconCatalog.ColorFor(Folder).Brush;
-    public override IBrush? IconFill => _custom is null ? IconCatalog.ColorFor(Folder).Tint : null;
+    public override IBrush? IconBrush => IconCatalog.ColorFor(Folder).Brush;
     public override bool IsFolder => true;
 
     /// <summary>Anzahl Sitzungen (inkl. Unterordner) als kleine Zahl neben dem Namen.</summary>
@@ -82,15 +79,15 @@ public sealed class EntryNodeViewModel(Entry entry, FolderNodeViewModel? parent)
     public override Guid Id => Entry.Id;
     public override string Name => Entry.Name;
     public override Geometry Icon => IconCatalog.FindIcon(Entry.Icon) ?? Icons.ForType(Entry.Type);
-    public override IBrush IconBrush => IconCatalog.ColorFor(Entry).Brush;
-    public override IBrush? IconFill => IconCatalog.ColorFor(Entry).Tint;
+    public override IBrush? IconBrush => IconCatalog.BrushFor(Entry);
+    /// <summary>Hintergrund der Symbolkachel in der Übersicht.</summary>
+    public IBrush IconTint => IconCatalog.ColorFor(Entry).Tint;
     public override bool IsFolder => false;
     // Vorrang: eigenes Bild, dann ein selbst gewähltes Symbol, dann das Herstellerlogo des Typs.
     public override IImage? IconImage =>
         FaviconImage.Get(Entry.IconImage) ?? (string.IsNullOrEmpty(Entry.Icon) ? VendorLogo.ForEntry(Entry) : null);
 
     public string TypeName => ConnectionTypeInfo.DisplayName(Entry.Type);
-    public IBrush TypeBrush => Icons.BrushForType(Entry.Type);
     public bool IsWeb => Entry.Type == ConnectionType.Web;
     public bool HasHost => !IsWeb && !string.IsNullOrEmpty(Entry.Host);
     public bool HasPort => !IsWeb && Entry.Port is not null;

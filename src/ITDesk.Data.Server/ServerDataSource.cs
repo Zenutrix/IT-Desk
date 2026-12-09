@@ -51,9 +51,12 @@ public sealed class ServerDataSource : IDataSource
     private bool _forceFull;                 // Sichtbarkeit hat sich geändert (z. B. Rolle) → nächster Abruf vollständig
     private string? _lastNotice;
     private bool _disposed;
+    private AdminHistory? _admins;           // zuletzt geprüftes Administrator-Log (null: offline oder noch keines)
+    private AdminHistory? _pendingAdmins;    // in der laufenden Transaktion geändert; gilt erst nach dem Commit
 
-    private ServerDataSource(ServerBackend db, LocalCache cache, UserPrivateKey userKey, Vault vault, CachedKeys keys, DataSourceState state)
+    private ServerDataSource(ServerBackend db, LocalCache cache, UserPrivateKey userKey, Vault vault, CachedKeys keys, AdminHistory? admins, DataSourceState state)
     {
+        _admins = admins;
         Profile = db.Profile;
         _db = db;
         _cache = cache;
@@ -83,6 +86,15 @@ public sealed class ServerDataSource : IDataSource
     public ServerRole Role { get; private set; }
     public bool CanEdit => Role != ServerRole.ReadOnly;
     public bool IsAdmin => Role == ServerRole.Admin;
+
+    /// <summary>
+    /// Administrator, der im geprüften Administrator-Log steht: nur er darf Benutzerschlüssel bestätigen, Benutzer anlegen,
+    /// zurücksetzen, befördern oder entfernen und den Team-Schlüssel wechseln.
+    /// </summary>
+    public bool IsConfirmedAdmin => IsAdmin && _admins?.Current.IsAdmin(Login) == true;
+
+    /// <summary>Fingerabdruck des eigenen Signaturschlüssels (zum Vorlesen beim Befördern zum Administrator).</summary>
+    public string? OwnFingerprint => _material.SigningPublicKey is { } key ? SigningFingerprint.Of(key) : null;
 
     /// <summary>Erstanmeldung mit vom Admin vergebenem Passwort: der Benutzer soll ein eigenes setzen.</summary>
     public bool MustChangePassword { get; private set; }
@@ -122,14 +134,26 @@ public sealed class ServerDataSource : IDataSource
     /// die lokale Kopie geöffnet (Zustand <see cref="DataSourceState.Offline"/>). Wirft <see cref="ServerNotSetUpException"/>,
     /// wenn IT-Desk dort noch nicht eingerichtet ist, und <see cref="WrongPasswordException"/> bei falschem Passwort.
     /// </summary>
-    public static async Task<ServerDataSource> OpenAsync(ServerProfile profile, string password, CancellationToken ct = default)
+    /// <param name="allowLegacyLogin">
+    /// Nur nach ausdrücklicher Bestätigung des Benutzers: Lehnt der Server das abgeleitete Login ab, einmal mit dem Passwort selbst
+    /// anmelden (Konto aus einer älteren Version) und das Login umstellen. Ohne Bestätigung wirft die Anmeldung
+    /// <see cref="LegacyLoginException"/>. Hat sich das Konto auf diesem Rechner schon abgeleitet angemeldet, gibt es den Weg nie.
+    /// </param>
+    /// <param name="confirmedUsers">
+    /// Nur nach ausdrücklicher Bestätigung durch den Administrator: Benutzer aus <see cref="StartTrustRequiredException.Logins"/>,
+    /// deren Schlüssel beim Übergang einer älteren Datenbank bestätigt werden dürfen.
+    /// </param>
+    public static async Task<ServerDataSource> OpenAsync(ServerProfile profile, string password, CancellationToken ct = default, bool allowLegacyLogin = false,
+        IReadOnlyCollection<string>? confirmedUsers = null)
     {
         if (!ServerProfile.IsValidLogin(profile.Username))
             throw new ArgumentException("Ungültiger Benutzername (nur Kleinbuchstaben, Ziffern, Punkt, Bindestrich, Unterstrich).");
 
         var appName = $"IT-Desk {ClientVersion ?? "dev"} {Guid.NewGuid():N}";
         if (appName.Length > 60) appName = appName[..60];
-        var db = ServerProviders.For(profile.Kind).CreateBackend(profile, password, appName);
+        // Die Datenbank sieht nur das abgeleitete Login-Passwort, nie das Passwort, das den privaten Schlüssel schützt.
+        var dbPassword = await Task.Run(() => DbCredential.Derive(password, profile.Username), ct);
+        var db = ServerProviders.For(profile.Kind).CreateBackend(profile, dbPassword, appName);
         LocalCache? cache = null;
         UserPrivateKey? userKey = null;
         Vault? vault = null;
@@ -138,18 +162,50 @@ public sealed class ServerDataSource : IDataSource
         {
             cache = LocalCache.Open(profile);
             CachedKeys keys;
+            AdminHistory? admins = null;
             var state = DataSourceState.Online;
+            string? migrationFailed = null;
             try
             {
-                (userKey, vault, keys) = await ConnectAsync(db, password, cache, ct);
+                try
+                {
+                    (userKey, vault, keys, admins) = await ConnectAsync(db, password, cache, confirmedUsers, ct);
+                    cache.LoginMigrated = true;
+                }
+                catch (Exception ex) when (db.IsLoginRejected(ex))
+                {
+                    // Nie still auf das Passwort selbst zurückfallen: Ein Datenbankbetreiber müsste die Anmeldung sonst nur
+                    // ablehnen, um das Passwort zu bekommen, das den privaten Schlüssel schützt.
+                    if (cache.LoginMigrated) throw new WrongPasswordException("Das Passwort ist falsch.");
+                    if (!allowLegacyLogin) throw new LegacyLoginException();
+
+                    // Ausdrücklich bestätigt: Konto aus älteren Versionen, das Login nutzt noch das Passwort selbst.
+                    // Einmal damit anmelden und das Login auf das abgeleitete Passwort umstellen.
+                    await db.ChangePasswordAsync(password);
+                    (userKey, vault, keys, admins) = await ConnectAsync(db, password, cache, confirmedUsers, ct);
+                    try
+                    {
+                        await MigrateLoginAsync(db, password, dbPassword, ct);
+                        cache.LoginMigrated = true;
+                    }
+                    catch (Exception mex) when (mex is not OperationCanceledException)
+                    {
+                        // Die Sitzung bleibt nutzbar, meldet sich aber weiter mit dem Passwort selbst an. Nicht verschweigen:
+                        // Der Benutzer soll wissen, dass die Umstellung beim nächsten Anmelden erneut nötig ist.
+                        migrationFailed = db.Translate(mex).Message;
+                    }
+                }
             }
             catch (Exception ex) when (db.IsConnectionProblem(ex) && cache.ReadKeys() is not null)
             {
-                (userKey, vault, keys) = await UnlockOfflineAsync(cache, profile, password, ct);
+                (userKey, vault, keys, admins) = await UnlockOfflineAsync(cache, profile, password, ct);
                 state = DataSourceState.Offline;
             }
 
-            source = new ServerDataSource(db, cache, userKey, vault, keys, state);
+            source = new ServerDataSource(db, cache, userKey, vault, keys, admins, state);
+            if (migrationFailed is not null)
+                source.RaiseNotice("Dein Konto konnte nicht auf das neue Anmeldeverfahren umgestellt werden: " + migrationFailed +
+                    " Bis zur Umstellung meldet sich IT-Desk weiter mit deinem Passwort am Datenbankserver an. Beim nächsten Verbinden wird erneut gefragt.");
             if (state == DataSourceState.Online)
             {
                 try { await source.SyncLockedAsync(raise: false, ct); }
@@ -173,7 +229,20 @@ public sealed class ServerDataSource : IDataSource
         }
     }
 
-    private static async Task<(UserPrivateKey, Vault, CachedKeys)> ConnectAsync(ServerBackend db, string password, LocalCache cache, CancellationToken ct)
+    /// <summary>Stellt das eigene Login vom Klartext-Passwort auf das abgeleitete Login-Passwort um.</summary>
+    private static async Task MigrateLoginAsync(ServerBackend db, string password, string dbPassword, CancellationToken ct)
+    {
+        await using (var conn = await db.OpenAsync(ct))
+        await using (var tx = await conn.BeginTransactionAsync(ct))
+        {
+            await db.SetOwnPasswordAsync(conn, tx, db.Profile.Username, password, dbPassword, ct);
+            await tx.CommitAsync(ct);
+        }
+        await db.ChangePasswordAsync(dbPassword);
+    }
+
+    private static async Task<(UserPrivateKey, Vault, CachedKeys, AdminHistory?)> ConnectAsync(ServerBackend db, string password, LocalCache cache,
+        IReadOnlyCollection<string>? confirmedUsers, CancellationToken ct)
     {
         var profile = db.Profile;
         await using var conn = await db.OpenAsync(ct);
@@ -195,8 +264,15 @@ public sealed class ServerDataSource : IDataSource
         }
         row ??= await BootstrapAsync(db, conn, profile.Username, password, ct);
 
-        var (generation, check) = await ReadVaultAsync(conn, null, ct)
-            ?? throw new DataSourceException("Der Team-Schlüssel fehlt in der Datenbank.");
+        // Eigener Signaturschlüssel: entsteht nur hier, auf dem Rechner des Benutzers, mit seinem Passwort.
+        if (row.Material.SigningPublicKey is null)
+            row = await AddOwnSigningKeyAsync(db, conn, row, password, ct);
+
+        // Eigene Zeile, Team-Schlüssel, Log und Kette in einem Schnappschuss (geteilte Sperre): Ein gleichzeitiger
+        // Schlüsselwechsel ist entweder ganz oder gar nicht zu sehen.
+        var (snapRow, snapVault, log, chain) = await ReadTrustAsync(db, conn, ct);
+        row = snapRow ?? throw new AccessRevokedException();
+        var (generation, check) = snapVault ?? throw new DataSourceException("Der Team-Schlüssel fehlt in der Datenbank.");
         if (row.KeyGeneration != generation)
             throw new DataSourceException("Dein Zugang verweist auf einen veralteten Team-Schlüssel. Bitte einen Administrator, dein Passwort zurückzusetzen.");
 
@@ -207,10 +283,24 @@ public sealed class ServerDataSource : IDataSource
             try
             {
                 VerifyCheck(vault, check, generation);
+                var pinnedAdmins = cache.AdminHead;
+                var admins = CheckAdmins(log, pinnedAdmins);
+                if (cache.ChainHead is null && row.Role == ServerRole.Admin)
+                {
+                    // Datenbank aus der Zeit vor dem Administrator-Log (oder auf ausdrücklichen Wunsch neu übernommen):
+                    // Der erste Administrator legt Log, Glied und Bestätigungen an bzw. ergänzt das fehlende Glied.
+                    if (admins is null && chain.Count == 0 && pinnedAdmins is null)
+                        (admins, chain) = await StartTrustAsync(db, conn, userKey, row.Material.PublicKey, profile.Username, vault, generation, confirmedUsers, ct);
+                    else if (admins is not null && chain.Count == 0 && admins.Current.IsAdmin(profile.Username))
+                        chain = await StartChainAsync(db, conn, admins, userKey, profile.Username, vault, generation, ct);
+                }
+                var head = CheckChain(chain, admins, cache.ChainHead, pinnedAdmins?.Seq ?? 0, generation, vault);
                 var keys = new CachedKeys(row.DisplayName, row.Role, row.Material, row.VaultKey, generation, check, row.MustChangePassword);
                 await Task.Run(() => ReconcileCache(cache, keys, password, vault, profile.Username), ct);
                 cache.WriteKeys(keys);
-                return (userKey, vault, keys);
+                if (admins is not null) cache.AdminHead = admins.Head;
+                if (head is not null) cache.ChainHead = head;
+                return (userKey, vault, keys, admins);
             }
             catch
             {
@@ -258,7 +348,7 @@ public sealed class ServerDataSource : IDataSource
         cache.Reset(pending: true);
     }
 
-    private static async Task<(UserPrivateKey, Vault, CachedKeys)> UnlockOfflineAsync(LocalCache cache, ServerProfile profile, string password, CancellationToken ct)
+    private static async Task<(UserPrivateKey, Vault, CachedKeys, AdminHistory?)> UnlockOfflineAsync(LocalCache cache, ServerProfile profile, string password, CancellationToken ct)
     {
         var keys = cache.ReadKeys()!;
         UserPrivateKey userKey;
@@ -273,7 +363,7 @@ public sealed class ServerDataSource : IDataSource
             try
             {
                 VerifyCheck(vault, keys.Check, keys.KeyGeneration);
-                return (userKey, vault, keys);
+                return (userKey, vault, keys, null); // Administrator-Log wird beim nächsten Abgleich geprüft
             }
             catch
             {
@@ -293,7 +383,8 @@ public sealed class ServerDataSource : IDataSource
     private static async Task<OwnRow?> ReadOwnRowAsync(ServerBackend db, DbConnection conn, DbTransaction? tx, CancellationToken ct)
     {
         await using var cmd = ServerBackend.Command(conn, tx, $"""
-            SELECT display_name, role, public_key, private_key, kdf_salt, kdf_mem, kdf_passes, vault_key, key_generation, must_change_password
+            SELECT display_name, role, public_key, private_key, kdf_salt, kdf_mem, kdf_passes, vault_key, key_generation, must_change_password,
+              signing_key, signing_private
             FROM itdesk.users WHERE login = {db.CurrentUser}
             """);
         await using var r = await cmd.ExecuteReaderAsync(ct);
@@ -308,6 +399,8 @@ public sealed class ServerDataSource : IDataSource
                 Salt = r.GetFieldValue<byte[]>(4),
                 MemoryKiB = r.GetInt32(5),
                 Passes = r.GetInt32(6),
+                SigningPublicKey = r.IsDBNull(10) ? null : r.GetFieldValue<byte[]>(10),
+                WrappedSigningKey = r.IsDBNull(11) ? null : r.GetFieldValue<byte[]>(11),
             },
             r.GetFieldValue<byte[]>(7),
             r.GetInt32(8),
@@ -327,13 +420,224 @@ public sealed class ServerDataSource : IDataSource
             throw new InvalidDataSourceException("Der Team-Schlüssel passt nicht zur Datenbank.");
     }
 
-    /// <summary>Erste Anmeldung des Administrators nach der Einrichtung: Schlüsselpaar und Team-Schlüssel erzeugen.</summary>
+    // ───────────────────────────── Administratoren und Schlüsselkette ─────────────────────────────
+
+    /// <summary>
+    /// Erzeugt den persönlichen Signaturschlüssel (nur hier, mit dem eigenen Passwort) und legt ihn in der eigenen Zeile ab.
+    /// Hat ein anderer Rechner desselben Kontos gerade einen gesetzt, gilt dessen.
+    /// </summary>
+    private static async Task<OwnRow> AddOwnSigningKeyAsync(ServerBackend db, DbConnection conn, OwnRow row, string password, CancellationToken ct)
+    {
+        var material = await Task.Run(() => TeamCrypto.AddSigningKey(row.Material, password), ct);
+        await using (var cmd = ServerBackend.Command(conn, null, $"""
+            UPDATE itdesk.users SET signing_key = @k, signing_private = @p
+            WHERE login = {db.CurrentUser} AND signing_key IS NULL AND public_key = @pub
+            """))
+        {
+            ServerBackend.Add(cmd, "k", material.SigningPublicKey, DbType.Binary);
+            ServerBackend.Add(cmd, "p", material.WrappedSigningKey, DbType.Binary);
+            ServerBackend.Add(cmd, "pub", material.PublicKey, DbType.Binary);
+            if (await cmd.ExecuteNonQueryAsync(ct) == 1) return row with { Material = material };
+        }
+        return await ReadOwnRowAsync(db, conn, null, ct) ?? throw new AccessRevokedException();
+    }
+
+    /// <summary>Eigene Zeile, Team-Schlüssel, Administrator-Log und Schlüsselkette gemeinsam lesen (geteilte Sperre: kein halber Stand eines Wechsels).</summary>
+    private static async Task<(OwnRow? Row, (int Generation, byte[] Check)? Vault, List<AdminLogEntry> Log, List<KeyChainLink> Chain)> ReadTrustAsync(
+        ServerBackend db, DbConnection conn, CancellationToken ct)
+    {
+        await using var tx = await conn.BeginTransactionAsync(ct);
+        await db.LockVaultAsync(conn, tx, exclusive: false, ct);
+        var row = await ReadOwnRowAsync(db, conn, tx, ct);
+        var vault = await ReadVaultAsync(conn, tx, ct);
+        var log = await ReadAdminLogAsync(conn, tx, ct);
+        var chain = await ReadChainAsync(conn, tx, ct);
+        await tx.CommitAsync(ct);
+        return (row, vault, log, chain);
+    }
+
+    private static async Task<List<AdminLogEntry>> ReadAdminLogAsync(DbConnection conn, DbTransaction? tx, CancellationToken ct)
+    {
+        var list = new List<AdminLogEntry>();
+        await using var cmd = ServerBackend.Command(conn, tx, "SELECT seq, action, login, signing_key, prev_hash, signer, signature FROM itdesk.admin_log ORDER BY seq");
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct))
+        {
+            var action = r.GetString(1) switch
+            {
+                "add" => AdminAction.Add,
+                "remove" => AdminAction.Remove,
+                _ => throw TeamKeyChangedException.AdminsChanged(),
+            };
+            list.Add(new AdminLogEntry(r.GetInt32(0), action, r.GetString(2), r.IsDBNull(3) ? null : r.GetFieldValue<byte[]>(3),
+                r.GetFieldValue<byte[]>(4), r.GetString(5), r.GetFieldValue<byte[]>(6)));
+        }
+        return list;
+    }
+
+    private static async Task InsertAdminLogAsync(DbConnection conn, DbTransaction tx, AdminLogEntry e, CancellationToken ct)
+    {
+        await using var cmd = ServerBackend.Command(conn, tx,
+            "INSERT INTO itdesk.admin_log(seq, action, login, signing_key, prev_hash, signer, signature) VALUES (@s, @a, @l, @k, @p, @n, @sig)");
+        ServerBackend.Add(cmd, "s", e.Seq, DbType.Int32);
+        ServerBackend.Add(cmd, "a", e.Action == AdminAction.Add ? "add" : "remove", DbType.String);
+        ServerBackend.Add(cmd, "l", e.Login, DbType.String);
+        ServerBackend.Add(cmd, "k", e.SigningKey, DbType.Binary);
+        ServerBackend.Add(cmd, "p", e.PrevHash, DbType.Binary);
+        ServerBackend.Add(cmd, "n", e.Signer, DbType.String);
+        ServerBackend.Add(cmd, "sig", e.Signature, DbType.Binary);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    private static async Task<List<KeyChainLink>> ReadChainAsync(DbConnection conn, DbTransaction? tx, CancellationToken ct)
+    {
+        var list = new List<KeyChainLink>();
+        await using var cmd = ServerBackend.Command(conn, tx, "SELECT generation, commitment, admin_seq, signer, signature FROM itdesk.key_chain ORDER BY generation");
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct))
+            list.Add(new KeyChainLink(r.GetInt32(0), r.GetFieldValue<byte[]>(1), r.GetInt32(2), r.GetString(3), r.GetFieldValue<byte[]>(4)));
+        return list;
+    }
+
+    private static async Task InsertChainAsync(DbConnection conn, DbTransaction tx, KeyChainLink link, CancellationToken ct)
+    {
+        await using var cmd = ServerBackend.Command(conn, tx,
+            "INSERT INTO itdesk.key_chain(generation, commitment, admin_seq, signer, signature) VALUES (@g, @c, @s, @n, @sig)");
+        ServerBackend.Add(cmd, "g", link.Generation, DbType.Int32);
+        ServerBackend.Add(cmd, "c", link.Commitment, DbType.Binary);
+        ServerBackend.Add(cmd, "s", link.AdminSeq, DbType.Int32);
+        ServerBackend.Add(cmd, "n", link.Signer, DbType.String);
+        ServerBackend.Add(cmd, "sig", link.Signature, DbType.Binary);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    /// <summary>
+    /// Prüft das Administrator-Log gegen den gemerkten Stand. Leeres Log: <c>null</c> (ältere Datenbank), es sei denn, dieser
+    /// Rechner kannte schon eines – dann wurde es entfernt.
+    /// </summary>
+    private static AdminHistory? CheckAdmins(List<AdminLogEntry> log, (int Seq, byte[] Hash)? pinned)
+    {
+        if (log.Count == 0) return pinned is null ? null : throw TeamKeyChangedException.AdminsChanged();
+        return AdminLog.Verify(log, pinned) ?? throw TeamKeyChangedException.AdminsChanged();
+    }
+
+    /// <summary>
+    /// Datenbank aus der Zeit vor dem Administrator-Log: Der erste Administrator, der sich anmeldet, nimmt sich ins Log auf,
+    /// unterschreibt das Glied des aktuellen Team-Schlüssels und bestätigt die vorhandenen öffentlichen Schlüssel (Stand bei
+    /// Einführung – Vertrauen beim ersten Mal). Weitere Administratoren werden per Fingerabdruck bestätigt.
+    /// </summary>
+    private static async Task<(AdminHistory, List<KeyChainLink>)> StartTrustAsync(ServerBackend db, DbConnection conn, UserPrivateKey key,
+        byte[] ownPublicKey, string login, Vault vault, int generation, IReadOnlyCollection<string>? confirmedUsers, CancellationToken ct)
+    {
+        await using var tx = await conn.BeginTransactionAsync(ct);
+        await db.LockVaultAsync(conn, tx, exclusive: true, ct);
+        var log = await ReadAdminLogAsync(conn, tx, ct);
+        var chain = await ReadChainAsync(conn, tx, ct);
+        if (log.Count > 0 || chain.Count > 0 || (await ReadVaultAsync(conn, tx, ct))?.Generation != generation)
+        {
+            // inzwischen von jemand anderem angelegt bzw. Schlüssel gewechselt: wie gelesen prüfen
+            await tx.CommitAsync(ct);
+            return (CheckAdmins(log, null) ?? throw TeamKeyChangedException.AdminsChanged(), chain);
+        }
+
+        // Nur Benutzer bestätigen, deren Namen der Administrator in genau dieser Zusammensetzung gesehen und bestätigt hat
+        // (Vertrauen beim ersten Mal auf Namensebene: die Schlüssel selbst kann er nicht beurteilen). Logins streng prüfen
+        // (Schreibweise, keine Varianten), damit keine Zeile an der angezeigten Liste vorbeikommt.
+        var users = await ReadPublicKeysAsync(conn, tx, ct);
+        if (users.Any(u => !ServerProfile.IsValidLogin(u.Login)))
+            throw new TeamKeyChangedException("In der Datenbank steht ein ungültiger Benutzername. Jemand hat sie verändert – melde dich nicht an und kläre das mit dem Betreiber.");
+        // Eigene Zeile: nur den Schlüssel bestätigen, der gerade den Team-Schlüssel geöffnet hat, nicht was der Server jetzt liefert.
+        var own = users.FirstOrDefault(u => u.Login == login);
+        if (own.PublicKey is null || !System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(own.PublicKey, ownPublicKey))
+            throw new TeamKeyChangedException();
+        var others = users.Where(u => u.Login != login).Select(u => u.Login).ToList();
+        if (others.Count > 0 && (confirmedUsers is null || !others.ToHashSet(StringComparer.Ordinal).SetEquals(confirmedUsers)))
+            throw new StartTrustRequiredException(others);
+
+        var first = AdminLog.CreateFirst(login, key);
+        await InsertAdminLogAsync(conn, tx, first, ct);
+        var admins = AdminLog.Verify([first], null)!;
+        var link = KeyChain.Create(generation, vault, admins.Current, login, key);
+        await InsertChainAsync(conn, tx, link, ct);
+        foreach (var (user, pub) in users)
+            await SetKeyProofAsync(conn, tx, user, UserKeyProof.Sign(key, user, user == login ? ownPublicKey : pub), login, ct);
+        await tx.CommitAsync(ct);
+        return (admins, [link]);
+    }
+
+    /// <summary>Log vorhanden, Kette fehlt (auf ausdrücklichen Wunsch neu übernommen): Glied des aktuellen Schlüssels anlegen.</summary>
+    private static async Task<List<KeyChainLink>> StartChainAsync(ServerBackend db, DbConnection conn, AdminHistory admins, UserPrivateKey key,
+        string login, Vault vault, int generation, CancellationToken ct)
+    {
+        await using var tx = await conn.BeginTransactionAsync(ct);
+        await db.LockVaultAsync(conn, tx, exclusive: true, ct);
+        var chain = await ReadChainAsync(conn, tx, ct);
+        var current = CheckAdmins(await ReadAdminLogAsync(conn, tx, ct), admins.Head) ?? throw TeamKeyChangedException.AdminsChanged();
+        if (chain.Count == 0 && (await ReadVaultAsync(conn, tx, ct))?.Generation == generation)
+        {
+            // Nur das Glied: Bestätigungen hängen nicht an der Kette und werden hier bewusst nicht erneuert.
+            var link = KeyChain.Create(generation, vault, current.Current, login, key);
+            await InsertChainAsync(conn, tx, link, ct);
+            chain = [link];
+        }
+        await tx.CommitAsync(ct);
+        return chain;
+    }
+
+    private static async Task<List<(string Login, byte[] PublicKey)>> ReadPublicKeysAsync(DbConnection conn, DbTransaction tx, CancellationToken ct)
+    {
+        var users = new List<(string Login, byte[] PublicKey)>();
+        await using var cmd = ServerBackend.Command(conn, tx, "SELECT login, public_key FROM itdesk.users ORDER BY login");
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct)) users.Add((r.GetString(0), r.GetFieldValue<byte[]>(1)));
+        return users;
+    }
+
+    private static async Task SetKeyProofAsync(DbConnection conn, DbTransaction tx, string login, byte[] proof, string signer, CancellationToken ct)
+    {
+        await using var cmd = ServerBackend.Command(conn, tx, "UPDATE itdesk.users SET key_proof = @p, key_proof_by = @b WHERE login = @l");
+        ServerBackend.Add(cmd, "p", proof, DbType.Binary);
+        ServerBackend.Add(cmd, "b", signer, DbType.String);
+        ServerBackend.Add(cmd, "l", login, DbType.String);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    /// <summary>
+    /// Prüft den Team-Schlüssel gegen die Schlüsselkette. Mit gemerktem Glied (<paramref name="head"/>) muss eine lückenlose,
+    /// von Administratoren unterschriebene Kette bis zum aktuellen Schlüssel führen, deren neue Glieder mindestens auf dem
+    /// zuletzt gemerkten Log-Stand <paramref name="minAdminSeq"/> stehen. Ohne gemerktes Glied wird das aktuelle geprüft.
+    /// Ohne Administrator-Log (ältere Datenbank) gibt es nichts zu prüfen. Liefert das zu merkende Glied.
+    /// </summary>
+    private static (int Generation, byte[] Hash)? CheckChain(List<KeyChainLink> chain, AdminHistory? admins, (int Generation, byte[] Hash)? head,
+        int minAdminSeq, int generation, Vault vault)
+    {
+        if (admins is null)
+        {
+            if (chain.Count > 0 || head is not null) throw new TeamKeyChangedException();
+            return null;
+        }
+        var verified = KeyChain.Verify(chain, admins, head, minAdminSeq, generation, vault) ?? throw new TeamKeyChangedException();
+        return (verified.Generation, KeyChain.Hash(verified));
+    }
+
+    /// <summary>
+    /// Vertrauen in den bisherigen Team-Schlüssel dieser Datenquelle verwerfen, damit die nächste Anmeldung den Schlüssel auf
+    /// dem Server neu übernimmt. Nur auf ausdrückliche Bestätigung des Benutzers (z. B. Datenbank absichtlich neu eingerichtet).
+    /// </summary>
+    public static void ForgetTeamKey(ServerProfile profile)
+    {
+        using var cache = LocalCache.Open(profile);
+        cache.ForgetChain();
+    }
+
+    /// <summary>Erste Anmeldung des Administrators nach der Einrichtung: Schlüsselpaare, Team-Schlüssel, Log und Kette erzeugen.</summary>
     private static async Task<OwnRow> BootstrapAsync(ServerBackend db, DbConnection conn, string login, string password, CancellationToken ct)
     {
         if (!await ServerBackend.ScalarAsync<bool>(conn, null, db.IsAdminSql, ct))
             throw new DataSourceException($"Für das Konto „{login}“ ist in IT-Desk noch kein Zugang eingerichtet. Ein Administrator kann dich unter Extras → Benutzer & Rechte anlegen.");
 
-        var material = await Task.Run(() => TeamCrypto.CreateUserKeys(password), ct);
+        var material = await Task.Run(() => TeamCrypto.AddSigningKey(TeamCrypto.CreateUserKeys(password), password), ct);
+        using var key = await Task.Run(() => TeamCrypto.Unlock(material, password), ct);
         await using var tx = await conn.BeginTransactionAsync(ct);
         await db.LockVaultAsync(conn, tx, exclusive: true, ct);
         if (await ReadOwnRowAsync(db, conn, tx, ct) is { } existing) return existing; // gleichzeitig schon angelegt
@@ -348,18 +652,26 @@ public sealed class ServerDataSource : IDataSource
             ServerBackend.Add(cmd, "c", team.EncryptString(CheckText, CheckPurpose(generation)), DbType.Binary);
             await cmd.ExecuteNonQueryAsync(ct);
         }
-        await InsertUserRowAsync(conn, tx, login, null, ServerRole.Admin, material, TeamCrypto.WrapVaultFor(team, material.PublicKey, login), generation, mustChange: false, ct);
+        var first = AdminLog.CreateFirst(login, key);
+        await InsertAdminLogAsync(conn, tx, first, ct);
+        await InsertChainAsync(conn, tx, KeyChain.Create(generation, team, AdminLog.Verify([first], null)!.Current, login, key), ct);
+        await InsertUserRowAsync(conn, tx, login, null, ServerRole.Admin, material, TeamCrypto.WrapVaultFor(team, material.PublicKey, login),
+            UserKeyProof.Sign(key, login, material.PublicKey), login, generation, mustChange: false, ct);
         await tx.CommitAsync(ct);
         return (await ReadOwnRowAsync(db, conn, null, ct))!;
     }
 
     private static async Task InsertUserRowAsync(DbConnection conn, DbTransaction tx, string login, string? displayName, ServerRole role,
-        UserKeyMaterial material, byte[] wrappedVault, int generation, bool mustChange, CancellationToken ct)
+        UserKeyMaterial material, byte[] wrappedVault, byte[] keyProof, string proofBy, int generation, bool mustChange, CancellationToken ct)
     {
         await using var cmd = ServerBackend.Command(conn, tx, """
-            INSERT INTO itdesk.users(login, display_name, role, public_key, private_key, kdf_salt, kdf_mem, kdf_passes, vault_key, key_generation, must_change_password)
-            VALUES (@l, @n, @r, @pub, @priv, @salt, @mem, @passes, @vk, @g, @must)
+            INSERT INTO itdesk.users(login, display_name, role, public_key, private_key, kdf_salt, kdf_mem, kdf_passes, vault_key,
+              key_proof, key_proof_by, signing_key, signing_private, key_generation, must_change_password)
+            VALUES (@l, @n, @r, @pub, @priv, @salt, @mem, @passes, @vk, @proof, @by, @sk, @sp, @g, @must)
             """);
+        ServerBackend.Add(cmd, "by", proofBy, DbType.String);
+        ServerBackend.Add(cmd, "sk", material.SigningPublicKey, DbType.Binary);
+        ServerBackend.Add(cmd, "sp", material.WrappedSigningKey, DbType.Binary);
         ServerBackend.Add(cmd, "l", login, DbType.String);
         ServerBackend.Add(cmd, "n", Clean(displayName), DbType.String);
         ServerBackend.Add(cmd, "r", role.ToDb(), DbType.String);
@@ -369,6 +681,7 @@ public sealed class ServerDataSource : IDataSource
         ServerBackend.Add(cmd, "mem", material.MemoryKiB, DbType.Int32);
         ServerBackend.Add(cmd, "passes", material.Passes, DbType.Int32);
         ServerBackend.Add(cmd, "vk", wrappedVault, DbType.Binary);
+        ServerBackend.Add(cmd, "proof", keyProof, DbType.Binary);
         ServerBackend.Add(cmd, "g", generation, DbType.Int32);
         ServerBackend.Add(cmd, "must", mustChange, DbType.Boolean);
         await cmd.ExecuteNonQueryAsync(ct);
@@ -392,8 +705,15 @@ public sealed class ServerDataSource : IDataSource
             await using var tx = await conn.BeginTransactionAsync(mode == Mode.Read ? _db.SnapshotIsolation : IsolationLevel.ReadCommitted, ct);
             if (mode != Mode.Read) await _db.LockVaultAsync(conn, tx, mode == Mode.Exclusive, ct);
             await EnsureCurrentKeyAsync(conn, tx, ct);
+            _pendingAdmins = null;
             var result = await body(conn, tx);
             await tx.CommitAsync(ct);
+            if (_pendingAdmins is { } changedAdmins)
+            {
+                _admins = changedAdmins;
+                lock (_cacheLock) _cache.AdminHead = changedAdmins.Head;
+                StateChanged?.Invoke();
+            }
             SetState(DataSourceState.Online);
             return result;
         }
@@ -408,6 +728,7 @@ public sealed class ServerDataSource : IDataSource
         }
         finally
         {
+            _pendingAdmins = null;
             _gate.Release();
         }
     }
@@ -451,6 +772,13 @@ public sealed class ServerDataSource : IDataSource
             displayName = r.IsDBNull(6) ? null : r.GetString(6);
         }
 
+        // Administrator-Log bei jedem Vorgang prüfen: Wer bestätigter Administrator ist, entscheidet nur das Log.
+        var log = await ReadAdminLogAsync(conn, tx, ct);
+        (int Seq, byte[] Hash)? pinnedAdmins;
+        lock (_cacheLock) pinnedAdmins = _cache.AdminHead;
+        var admins = CheckAdmins(log, pinnedAdmins);
+
+        var wasConfirmed = IsConfirmedAdmin;
         var roleChanged = role != Role;
         var changed = roleChanged || mustChange != MustChangePassword || displayName != UserDisplayName;
         Role = role;
@@ -459,22 +787,35 @@ public sealed class ServerDataSource : IDataSource
 
         if (generation != _keyGeneration)
         {
+            if (generation < _keyGeneration) throw new TeamKeyChangedException();
             if (userGeneration != generation)
                 throw new DataSourceException("Der Team-Schlüssel wurde gewechselt, dein Zugang aber nicht erneuert. Bitte einen Administrator, dein Passwort zurückzusetzen.");
+            var chain = await ReadChainAsync(conn, tx, ct);
             var vault = _userKey.OpenVault(wrapped, Login);
-            try { VerifyCheck(vault, check, generation); }
+            (int Generation, byte[] Hash)? head;
+            try
+            {
+                VerifyCheck(vault, check, generation);
+                lock (_cacheLock) head = _cache.ChainHead;
+                head = CheckChain(chain, admins, head, pinnedAdmins?.Seq ?? 0, generation, vault);
+            }
             catch
             {
                 vault.Dispose();
                 throw;
             }
             SwapVault(vault, generation, wrapped, check);
+            if (head is not null)
+                lock (_cacheLock) _cache.ChainHead = head;
         }
         else if (changed)
         {
             lock (_cacheLock) SaveKeysLocked();
         }
-        if (roleChanged)
+        _admins = admins;
+        if (admins is not null && (pinnedAdmins is null || pinnedAdmins.Value.Seq != admins.Current.Seq))
+            lock (_cacheLock) _cache.AdminHead = admins.Head;
+        if (roleChanged || wasConfirmed != IsConfirmedAdmin)
         {
             _forceFull = true; // Administratoren sehen alle Ordner, andere evtl. nicht → Kopie vollständig neu abgleichen
             StateChanged?.Invoke();
@@ -543,6 +884,70 @@ public sealed class ServerDataSource : IDataSource
         if (Role != ServerRole.Admin) throw new DataSourceException("Nur Administratoren dürfen Benutzer verwalten.");
     }
 
+    /// <summary>Für alles, was eine Signatur braucht: Administrator, der im geprüften Administrator-Log steht.</summary>
+    private void RequireSignedAdmin()
+    {
+        RequireAdmin();
+        if (!IsConfirmedAdmin) throw NotConfirmed();
+    }
+
+    private static DataSourceException NotConfirmed() => new(
+        "Du bist als Administrator noch nicht bestätigt. Nenne einem bestätigten Administrator deinen Fingerabdruck " +
+        "(Passwort ändern → Mein Konto), damit er dich unter Benutzer & Rechte bestätigt.");
+
+    /// <summary>
+    /// Administrator-Log innerhalb einer Transaktion mit exklusiver Sperre: neu lesen, gegen den Stand dieser Sitzung prüfen
+    /// und sicherstellen, dass dieses Konto (noch) signieren darf.
+    /// </summary>
+    private async Task<AdminRoster> SignableRosterAsync(DbConnection conn, DbTransaction tx, CancellationToken ct)
+    {
+        var current = CheckAdmins(await ReadAdminLogAsync(conn, tx, ct), _admins?.Head);
+        if (current is null || !current.Current.IsAdmin(Login)) throw NotConfirmed();
+        return current.Current;
+    }
+
+    /// <summary>Hängt einen Eintrag ans Administrator-Log an und liefert den neuen Stand.</summary>
+    private async Task<AdminRoster> AppendAdminAsync(DbConnection conn, DbTransaction tx, AdminRoster roster, AdminAction action, string login,
+        byte[]? signingKey, CancellationToken ct)
+    {
+        AdminLogEntry entry;
+        try { entry = AdminLog.Append(roster, action, login, signingKey, Login, _userKey); }
+        catch (InvalidOperationException ex) { throw new DataSourceException(ex.Message); }
+        await InsertAdminLogAsync(conn, tx, entry, ct);
+        var log = await ReadAdminLogAsync(conn, tx, ct);
+        _pendingAdmins = AdminLog.Verify(log, _admins?.Head) ?? throw TeamKeyChangedException.AdminsChanged();
+        return _pendingAdmins.Current;
+    }
+
+    /// <summary>Bestätigungen, die ein (gerade entfernter) Administrator unterschrieben hatte, mit dem eigenen Schlüssel erneuern.</summary>
+    private async Task ResignProofsAsync(DbConnection conn, DbTransaction tx, AdminRoster oldRoster, string formerAdmin, CancellationToken ct)
+    {
+        var rows = new List<(string Login, byte[] PublicKey)>();
+        await using (var cmd = ServerBackend.Command(conn, tx, "SELECT login, public_key, key_proof FROM itdesk.users WHERE key_proof_by = @b"))
+        {
+            ServerBackend.Add(cmd, "b", formerAdmin, DbType.String);
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct))
+            {
+                var pub = r.GetFieldValue<byte[]>(1);
+                // Nur Bestätigungen, die wirklich von ihm stammen: Fremdes wird nicht nachträglich gültig gemacht.
+                if (UserKeyProof.Check(oldRoster, formerAdmin, r.IsDBNull(2) ? null : r.GetFieldValue<byte[]>(2), r.GetString(0), pub))
+                    rows.Add((r.GetString(0), pub));
+            }
+        }
+        foreach (var (user, pub) in rows)
+            await SetKeyProofAsync(conn, tx, user, UserKeyProof.Sign(_userKey, user, pub), Login, ct);
+    }
+
+    /// <summary>Entfernt einen Administrator aus dem Log (falls er drinsteht) und erneuert seine Bestätigungen.</summary>
+    private async Task<AdminRoster> DropAdminAsync(DbConnection conn, DbTransaction tx, AdminRoster roster, string login, CancellationToken ct)
+    {
+        if (!roster.IsAdmin(login)) return roster;
+        var next = await AppendAdminAsync(conn, tx, roster, AdminAction.Remove, login, null, ct);
+        await ResignProofsAsync(conn, tx, roster, login, ct);
+        return next;
+    }
+
     private static ConflictException Conflict(string name) =>
         new($"„{name}“ wurde inzwischen von jemand anderem geändert oder gelöscht. Die Ansicht wird neu geladen – bitte die Änderung danach erneut vornehmen.");
 
@@ -577,7 +982,12 @@ public sealed class ServerDataSource : IDataSource
 
     public Task<IReadOnlyList<SshKey>> GetSshKeysAsync(CancellationToken ct = default) =>
         ReadAsync<IReadOnlyList<SshKey>>(() => _cache.ReadAll(LocalCache.Objects, RecordCodec.KindSshKey)
-            .Select(r => _codec.DecodeSshKey(r.Id, r.Version, r.UpdatedAt, r.Data, r.Secret is not null)).ToList(), ct);
+            .Select(r =>
+            {
+                var key = _codec.DecodeSshKey(r.Id, r.Version, r.UpdatedAt, r.Data, r.Secret is not null);
+                key.FolderId = r.Parent;
+                return key;
+            }).ToList(), ct);
 
     public Task<SshKeySecret?> GetSshKeySecretAsync(Guid keyId, CancellationToken ct = default) =>
         ReadAsync(() => _cache.Get(LocalCache.Objects, keyId) is { Deleted: false, Kind: RecordCodec.KindSshKey, Secret: { } s }
@@ -763,7 +1173,7 @@ public sealed class ServerDataSource : IDataSource
                 if (secret is not null) key.HasPassphrase = !string.IsNullOrEmpty(secret.Passphrase);
                 _codec.Touch(key);
                 var secretBlob = secret is null ? cached?.Secret : _codec.EncodeSshKeySecret(key.Id, secret);
-                return [(new CacheRow(LocalCache.Objects, key.Id, null, RecordCodec.KindSshKey, key.Version, key.UpdatedAt, false,
+                return [(new CacheRow(LocalCache.Objects, key.Id, key.FolderId, RecordCodec.KindSshKey, key.Version, key.UpdatedAt, false,
                     _codec.EncodeSshKey(key), secretBlob, null), prev)];
             }, ct);
         }
@@ -1037,11 +1447,11 @@ public sealed class ServerDataSource : IDataSource
         {
             LocalCache.Folders => "UPDATE itdesk.folders SET parent_id = @parent, version = @ver, updated_at = @ts, deleted = @del, data = @data WHERE id = @id AND version = @base",
             LocalCache.Entries => "UPDATE itdesk.entries SET folder_id = @parent, version = @ver, updated_at = @ts, deleted = @del, data = @data, secret = @secret, otp = @otp WHERE id = @id AND version = @base",
-            _ => "UPDATE itdesk.objects SET version = @ver, updated_at = @ts, deleted = @del, data = @data, secret = @secret WHERE id = @id AND kind = @kind AND version = @base",
+            _ => "UPDATE itdesk.objects SET folder_id = @parent, version = @ver, updated_at = @ts, deleted = @del, data = @data, secret = @secret WHERE id = @id AND kind = @kind AND version = @base",
         };
         await using var cmd = ServerBackend.Command(conn, tx, sql);
         ServerBackend.Add(cmd, "id", r.Id, DbType.Guid);
-        if (r.Table != LocalCache.Objects) ServerBackend.Add(cmd, "parent", r.Parent, DbType.Guid);
+        ServerBackend.Add(cmd, "parent", r.Parent, DbType.Guid);
         if (r.Table == LocalCache.Objects) ServerBackend.Add(cmd, "kind", r.Kind, DbType.String);
         ServerBackend.Add(cmd, "ver", r.Version, DbType.Int64);
         if (p.BaseVersion != 0) ServerBackend.Add(cmd, "base", p.BaseVersion, DbType.Int64);
@@ -1198,12 +1608,20 @@ public sealed class ServerDataSource : IDataSource
         return RunAsync<IReadOnlyList<ServerUser>>(Mode.Read, async (conn, tx) =>
         {
             var list = new List<ServerUser>();
+            var roster = _admins?.Current;
             await using var cmd = ServerBackend.Command(conn, tx,
-                "SELECT login, display_name, role, must_change_password, created_at, created_by FROM itdesk.users ORDER BY login");
+                "SELECT login, display_name, role, must_change_password, created_at, created_by, signing_key FROM itdesk.users ORDER BY login");
             await using var r = await cmd.ExecuteReaderAsync(ct);
             while (await r.ReadAsync(ct))
-                list.Add(new ServerUser(r.GetString(0), r.IsDBNull(1) ? null : r.GetString(1), ServerRoles.FromDb(r.GetString(2)),
-                    r.GetBoolean(3), r.GetFieldValue<DateTimeOffset>(4), r.GetString(5)));
+            {
+                var login = r.GetString(0);
+                var role = ServerRoles.FromDb(r.GetString(2));
+                var key = r.IsDBNull(6) ? null : r.GetFieldValue<byte[]>(6);
+                // Bestätigt ist nur, wessen Schlüssel im Log zu dem in der Zeile passt.
+                var confirmed = role == ServerRole.Admin && key is not null && roster?.KeyOf(login) is { } logged && logged.AsSpan().SequenceEqual(key);
+                list.Add(new ServerUser(login, r.IsDBNull(1) ? null : r.GetString(1), role, r.GetBoolean(3), r.GetFieldValue<DateTimeOffset>(4), r.GetString(5),
+                    role == ServerRole.Admin && key is not null ? SigningFingerprint.Of(key) : null, confirmed));
+            }
             return list;
         }, ct);
     }
@@ -1214,24 +1632,77 @@ public sealed class ServerDataSource : IDataSource
     /// </summary>
     public async Task CreateUserAsync(string login, string? displayName, ServerRole role, string initialPassword, CancellationToken ct = default)
     {
-        RequireAdmin();
+        RequireSignedAdmin();
         login = login.Trim();
         if (!ServerProfile.IsValidLogin(login))
             throw new ArgumentException("Der Benutzername darf nur Kleinbuchstaben, Ziffern, Punkt, Bindestrich und Unterstrich enthalten und muss mit einem Buchstaben beginnen (2–63 Zeichen).");
         var material = await Task.Run(() => TeamCrypto.CreateUserKeys(initialPassword), ct);
-        await RunAsync(Mode.Write, async (conn, tx) =>
+        var dbPassword = await Task.Run(() => DbCredential.Derive(initialPassword, login), ct);
+        await RunAsync(Mode.Exclusive, async (conn, tx) =>
         {
+            await SignableRosterAsync(conn, tx, ct);
+            // Ohne Signaturschlüssel: den erzeugt der Benutzer bei seiner ersten Anmeldung selbst. Administratoren werden erst
+            // danach per Fingerabdruck bestätigt.
             await InsertUserRowAsync(conn, tx, login, displayName, role, material,
-                TeamCrypto.WrapVaultFor(_vault, material.PublicKey, login), _keyGeneration, mustChange: true, ct);
-            await _db.CreateLoginAsync(conn, tx, login, initialPassword, role, ct);
+                TeamCrypto.WrapVaultFor(_vault, material.PublicKey, login), UserKeyProof.Sign(_userKey, login, material.PublicKey), Login,
+                _keyGeneration, mustChange: true, ct);
+            await _db.CreateLoginAsync(conn, tx, login, dbPassword, role, ct);
         }, ct);
     }
 
     /// <summary>Rolle eines Benutzers ändern (wirkt sofort; es muss mindestens ein Administrator bleiben).</summary>
+    /// <remarks>
+    /// Befördern ändert nur die Rolle in der Datenbank; signieren darf der neue Administrator erst nach
+    /// <see cref="ConfirmAdminAsync"/>. Herabstufen nimmt ihn aus dem Administrator-Log und erneuert seine Bestätigungen.
+    /// </remarks>
     public Task SetUserRoleAsync(string login, ServerRole role, CancellationToken ct = default)
     {
-        RequireAdmin();
-        return RunAsync(Mode.Write, (conn, tx) => _db.SetRoleAsync(conn, tx, login, role, ct), ct);
+        RequireSignedAdmin();
+        if (role != ServerRole.Admin && string.Equals(login, Login, StringComparison.OrdinalIgnoreCase))
+            throw new DataSourceException("Du kannst dich nicht selbst herabstufen. Das muss ein anderer bestätigter Administrator tun.");
+        return RunAsync(Mode.Exclusive, async (conn, tx) =>
+        {
+            var roster = await SignableRosterAsync(conn, tx, ct);
+            if (role != ServerRole.Admin) await DropAdminAsync(conn, tx, roster, login, ct);
+            await _db.SetRoleAsync(conn, tx, login, role, ct);
+        }, ct);
+    }
+
+    /// <summary>
+    /// Bestätigt einen Administrator: Sein Signaturschlüssel kommt ins Administrator-Log, wenn der Fingerabdruck zu dem passt,
+    /// den er selbst genannt hat (so fällt ein vom Datenbankbetreiber untergeschobener Schlüssel auf).
+    /// </summary>
+    public Task ConfirmAdminAsync(string login, string fingerprint, CancellationToken ct = default)
+    {
+        RequireSignedAdmin();
+        return RunAsync(Mode.Exclusive, async (conn, tx) =>
+        {
+            var roster = await SignableRosterAsync(conn, tx, ct);
+            ServerRole role;
+            byte[]? key, pub, proof;
+            string? proofBy;
+            await using (var cmd = ServerBackend.Command(conn, tx, "SELECT role, signing_key, public_key, key_proof, key_proof_by FROM itdesk.users WHERE login = @l"))
+            {
+                ServerBackend.Add(cmd, "l", login, DbType.String);
+                await using var r = await cmd.ExecuteReaderAsync(ct);
+                if (!await r.ReadAsync(ct)) throw new DataSourceException($"Unbekannter Benutzer „{login}“.");
+                role = ServerRoles.FromDb(r.GetString(0));
+                key = r.IsDBNull(1) ? null : r.GetFieldValue<byte[]>(1);
+                pub = r.GetFieldValue<byte[]>(2);
+                proof = r.IsDBNull(3) ? null : r.GetFieldValue<byte[]>(3);
+                proofBy = r.IsDBNull(4) ? null : r.GetString(4);
+            }
+            if (role != ServerRole.Admin) throw new DataSourceException($"„{login}“ hat nicht die Rolle Administrator.");
+            if (roster.IsAdmin(login)) throw new DataSourceException($"„{login}“ ist schon als Administrator bestätigt.");
+            if (key is null)
+                throw new DataSourceException($"„{login}“ hat noch keinen Fingerabdruck. Er entsteht bei der ersten Anmeldung mit dieser IT-Desk-Version.");
+            if (!UserKeyProof.Check(roster, proofBy, proof, login, pub))
+                throw new DataSourceException($"Der Schlüssel von „{login}“ ist nicht bestätigt. Setze das Passwort zurück und bestätige danach erneut.");
+            if (!SigningFingerprint.Matches(fingerprint, key))
+                throw new DataSourceException($"Der Fingerabdruck passt nicht zu dem, der für „{login}“ auf dem Server liegt. " +
+                    "Lass ihn dir noch einmal nennen. Passt er weiterhin nicht, wurde der Schlüssel möglicherweise in der Datenbank verändert.");
+            await AppendAdminAsync(conn, tx, roster, AdminAction.Add, login, key, ct);
+        }, ct);
     }
 
     /// <summary>Anzeigename eines Benutzers ändern (Administratoren).</summary>
@@ -1253,14 +1724,19 @@ public sealed class ServerDataSource : IDataSource
     /// </summary>
     public async Task ResetUserPasswordAsync(string login, string newPassword, CancellationToken ct = default)
     {
-        RequireAdmin();
+        RequireSignedAdmin();
         if (login == Login) throw new ArgumentException("Das eigene Passwort bitte über „Passwort ändern“ ändern.");
         var material = await Task.Run(() => TeamCrypto.CreateUserKeys(newPassword), ct);
-        await RunAsync(Mode.Write, async (conn, tx) =>
+        var dbPassword = await Task.Run(() => DbCredential.Derive(newPassword, login), ct);
+        await RunAsync(Mode.Exclusive, async (conn, tx) =>
         {
+            // Ein zurückgesetzter Administrator verliert seinen Signaturschlüssel und muss neu bestätigt werden.
+            var roster = await SignableRosterAsync(conn, tx, ct);
+            await DropAdminAsync(conn, tx, roster, login, ct);
             await using (var cmd = ServerBackend.Command(conn, tx, $"""
                 UPDATE itdesk.users SET public_key = @pub, private_key = @priv, kdf_salt = @salt, kdf_mem = @mem, kdf_passes = @passes,
-                  vault_key = @vk, key_generation = @g, must_change_password = @must, updated_at = {_db.Now}
+                  vault_key = @vk, key_proof = @proof, key_proof_by = @by, signing_key = NULL, signing_private = NULL,
+                  key_generation = @g, must_change_password = @must, updated_at = {_db.Now}
                 WHERE login = @l
                 """))
             {
@@ -1270,12 +1746,14 @@ public sealed class ServerDataSource : IDataSource
                 ServerBackend.Add(cmd, "mem", material.MemoryKiB, DbType.Int32);
                 ServerBackend.Add(cmd, "passes", material.Passes, DbType.Int32);
                 ServerBackend.Add(cmd, "vk", TeamCrypto.WrapVaultFor(_vault, material.PublicKey, login), DbType.Binary);
+                ServerBackend.Add(cmd, "proof", UserKeyProof.Sign(_userKey, login, material.PublicKey), DbType.Binary);
+                ServerBackend.Add(cmd, "by", Login, DbType.String);
                 ServerBackend.Add(cmd, "g", _keyGeneration, DbType.Int32);
                 ServerBackend.Add(cmd, "must", true, DbType.Boolean);
                 ServerBackend.Add(cmd, "l", login, DbType.String);
                 if (await cmd.ExecuteNonQueryAsync(ct) == 0) throw new DataSourceException($"Unbekannter Benutzer „{login}“.");
             }
-            await _db.SetPasswordAsync(conn, tx, login, newPassword, ct);
+            await _db.SetPasswordAsync(conn, tx, login, dbPassword, ct);
         }, ct);
     }
 
@@ -1285,7 +1763,7 @@ public sealed class ServerDataSource : IDataSource
     /// </summary>
     public Task RemoveUserAsync(string login, CancellationToken ct = default)
     {
-        RequireAdmin();
+        RequireSignedAdmin();
         if (login == Login) throw new ArgumentException("Das eigene Konto kann nicht entfernt werden.");
         return RotateKeyAsync(login, ct);
     }
@@ -1293,7 +1771,7 @@ public sealed class ServerDataSource : IDataSource
     /// <summary>Team-Schlüssel wechseln und alle Datensätze neu verschlüsseln (z. B. nach Verdacht auf Kompromittierung).</summary>
     public Task RotateKeyAsync(CancellationToken ct = default)
     {
-        RequireAdmin();
+        RequireSignedAdmin();
         return RotateKeyAsync(null, ct);
     }
 
@@ -1304,8 +1782,12 @@ public sealed class ServerDataSource : IDataSource
             await RunAsync(Mode.Exclusive, async (conn, tx) =>
             {
                 var generation = _keyGeneration + 1;
+                var roster = await SignableRosterAsync(conn, tx, ct);
                 if (removeLogin is not null)
+                {
+                    roster = await DropAdminAsync(conn, tx, roster, removeLogin, ct);
                     await _db.DropLoginAsync(conn, tx, removeLogin, ct);
+                }
 
                 var old = _vault;
                 await ReencryptAsync(conn, tx, "SELECT id, data FROM itdesk.folders", "UPDATE itdesk.folders SET data = @p1 WHERE id = @p0",
@@ -1328,8 +1810,29 @@ public sealed class ServerDataSource : IDataSource
                             RecordCodec.Reencrypt(old, next, r.GetFieldValue<byte[]>(2), RecordCodec.ObjectPurpose(kind, id)),
                             r.IsDBNull(3) ? null : RecordCodec.Reencrypt(old, next, r.GetFieldValue<byte[]>(3), RecordCodec.ObjectSecretPurpose(kind, id))];
                     }, ct);
-                await ReencryptAsync(conn, tx, "SELECT login, public_key FROM itdesk.users", "UPDATE itdesk.users SET vault_key = @p1, key_generation = @p2 WHERE login = @p0",
-                    r => [r.GetString(0), TeamCrypto.WrapVaultFor(next, r.GetFieldValue<byte[]>(1), r.GetString(0)), generation], ct);
+                // Neuen Schlüssel nur für bestätigte öffentliche Schlüssel verpacken: Ein in der Datenbank eingeschleuster
+                // Schlüssel hat keine gültige Bestätigung eines Administrators und bekäme sonst den neuen Team-Schlüssel.
+                await ReencryptAsync(conn, tx, "SELECT login, public_key, key_proof, key_proof_by FROM itdesk.users",
+                    "UPDATE itdesk.users SET vault_key = @p1, key_generation = @p2 WHERE login = @p0",
+                    r =>
+                    {
+                        var login = r.GetString(0);
+                        // Der entfernte Benutzer ist gerade gelöscht worden. Liefert der Server ihn trotzdem, ist die Datenbank
+                        // manipuliert: Seine (echte) alte Bestätigung darf ihm nicht den neuen Schlüssel verschaffen.
+                        if (removeLogin is not null && string.Equals(login, removeLogin, StringComparison.OrdinalIgnoreCase))
+                            throw new DataSourceException($"Der Server liefert den entfernten Benutzer „{login}“ weiterhin aus – die Datenbank verhält sich " +
+                                "nicht wie erwartet. Der Team-Schlüssel wurde nicht gewechselt.");
+                        var pub = r.GetFieldValue<byte[]>(1);
+                        if (!UserKeyProof.Check(roster, r.IsDBNull(3) ? null : r.GetString(3), r.IsDBNull(2) ? null : r.GetFieldValue<byte[]>(2), login, pub))
+                            throw new DataSourceException($"Der Schlüssel von „{login}“ ist nicht bestätigt – er wurde möglicherweise direkt in der Datenbank verändert. " +
+                                "Setze das Passwort dieses Benutzers zurück (das erzeugt einen neuen, bestätigten Schlüssel) und wechsle den Team-Schlüssel danach erneut.");
+                        return [login, TeamCrypto.WrapVaultFor(next, pub, login), generation];
+                    }, ct);
+
+                // Schlüsselkette fortsetzen: Das Glied unterschreibt dieser Administrator mit dem neuesten Log-Stand.
+                var chain = await ReadChainAsync(conn, tx, ct);
+                if (chain.Find(l => l.Generation == generation - 1) is null) throw new TeamKeyChangedException();
+                await InsertChainAsync(conn, tx, KeyChain.Create(generation, next, roster, Login, _userKey), ct);
 
                 await using var cmd = ServerBackend.Command(conn, tx,
                     $"UPDATE itdesk.vault SET key_generation = @g, check_blob = @c, updated_at = {_db.Now}, updated_by = {_db.CurrentUser} WHERE id = 1");
@@ -1379,6 +1882,8 @@ public sealed class ServerDataSource : IDataSource
         if (newPassword == currentPassword)
             throw new ArgumentException("Das neue Passwort muss sich vom bisherigen unterscheiden.");
         UserKeyMaterial? updated = null;
+        var currentDb = await Task.Run(() => DbCredential.Derive(currentPassword, Login), ct);
+        var newDb = await Task.Run(() => DbCredential.Derive(newPassword, Login), ct);
         await RunAsync(Mode.Write, async (conn, tx) =>
         {
             var row = await ReadOwnRowAsync(_db, conn, tx, ct) ?? throw new AccessRevokedException();
@@ -1387,18 +1892,24 @@ public sealed class ServerDataSource : IDataSource
 
             await using (var cmd = ServerBackend.Command(conn, tx, $"""
                 UPDATE itdesk.users SET private_key = @priv, kdf_salt = @salt, kdf_mem = @mem, kdf_passes = @passes,
-                  must_change_password = @must, updated_at = {_db.Now}
-                WHERE login = {_db.CurrentUser}
+                  signing_private = @sp, must_change_password = @must, updated_at = {_db.Now}
+                WHERE login = {_db.CurrentUser} AND public_key = @pub
+                  AND (signing_key = @sk OR (signing_key IS NULL AND @sk IS NULL))
                 """))
             {
+                // Hat ein anderer Rechner inzwischen den Signaturschlüssel gesetzt, passt der neu verpackte Teil nicht dazu.
+                ServerBackend.Add(cmd, "sp", updated.WrappedSigningKey, DbType.Binary);
+                ServerBackend.Add(cmd, "pub", row.Material.PublicKey, DbType.Binary);
+                ServerBackend.Add(cmd, "sk", row.Material.SigningPublicKey, DbType.Binary);
                 ServerBackend.Add(cmd, "priv", updated.WrappedPrivateKey, DbType.Binary);
                 ServerBackend.Add(cmd, "salt", updated.Salt, DbType.Binary);
                 ServerBackend.Add(cmd, "mem", updated.MemoryKiB, DbType.Int32);
                 ServerBackend.Add(cmd, "passes", updated.Passes, DbType.Int32);
                 ServerBackend.Add(cmd, "must", false, DbType.Boolean);
-                await cmd.ExecuteNonQueryAsync(ct);
+                if (await cmd.ExecuteNonQueryAsync(ct) == 0)
+                    throw new DataSourceException("Dein Konto wurde gerade auf einem anderen Rechner geändert. Melde dich neu an und versuch es noch einmal.");
             }
-            await _db.SetOwnPasswordAsync(conn, tx, Login, currentPassword, newPassword, ct);
+            await _db.SetOwnPasswordAsync(conn, tx, Login, currentDb, newDb, ct);
         }, ct);
 
         // Neues Passwort schützt ab jetzt auch die lokale Kopie; neue Verbindungen mit dem neuen Passwort aufbauen.
@@ -1411,7 +1922,7 @@ public sealed class ServerDataSource : IDataSource
                 MustChangePassword = false;
                 SaveKeysLocked();
             }
-            await _db.ChangePasswordAsync(newPassword);
+            await _db.ChangePasswordAsync(newDb);
         }
         finally
         {

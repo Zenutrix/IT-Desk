@@ -93,6 +93,55 @@ public class ShellListingTests
     }
 
     [Fact]
+    public void Ls_eingeschleuste_Zeile_mit_Pfad_wird_verworfen()
+    {
+        // Ein Dateiname mit Zeilenumbruch erzeugt eine zweite, gefälschte Zeile.
+        const string output = "-rw-r--r-- 1 1000 1000 1 1700000000 x\n" +
+                              "drwxr-xr-x 1 0 0 0 1700000000 ../../home/bob\n" +
+                              "drwxr-xr-x 1 0 0 0 1700000000 ./.\n" +
+                              "-rw-r--r-- 1 0 0 0 1700000000 a\rb\n";
+        var files = ShellFileSession.ParseLs(output, "/srv/share", epochTimes: true);
+        Assert.Equal(["x"], files.Select(f => f.Name));
+    }
+
+    [Fact]
+    public void Mlsd_eingeschleuste_Zeile_mit_Pfad_wird_verworfen()
+    {
+        const string text = "type=file;size=1; x\r\ntype=dir; ../../etc\r\ntype=dir; a/b\r\n";
+        Assert.Equal(["x"], FtpSession.ParseMlsd(text, "/srv").Select(f => f.Name));
+    }
+
+    [Fact]
+    public async Task Ordnergroesse_endet_bei_endloser_Verschachtelung()
+    {
+        // Ein Server, der in jedem Ordner wieder einen Unterordner meldet.
+        var fs = new EndlessFs();
+        await Assert.ThrowsAsync<IOException>(() => fs.RemoteSizeAsync("/start"));
+        Assert.InRange(fs.Calls, 1, 70);
+    }
+
+    private sealed class EndlessFs : IRemoteFileSystem
+    {
+        public int Calls;
+        public string Protocol => "Test";
+        public bool IsConnected => true;
+        public string HomeDirectory => "/";
+        public Task<IReadOnlyList<RemoteFile>> ListAsync(string path, CancellationToken ct = default)
+        {
+            Calls++;
+            IReadOnlyList<RemoteFile> list = [new RemoteFile("tiefer", RemotePath.Combine(path, "tiefer"), true, false, 0, DateTime.MinValue, "")];
+            return Task.FromResult(list);
+        }
+        public Task<string> ResolveAsync(string path, CancellationToken ct = default) => Task.FromResult(path);
+        public Task DownloadAsync(string remotePath, string localPath, IProgress<long>? progress, CancellationToken ct) => Task.CompletedTask;
+        public Task UploadAsync(string localPath, string remotePath, IProgress<long>? progress, CancellationToken ct) => Task.CompletedTask;
+        public Task CreateDirectoryAsync(string path, CancellationToken ct = default) => Task.CompletedTask;
+        public Task RenameAsync(string from, string to, CancellationToken ct = default) => Task.CompletedTask;
+        public Task DeleteAsync(RemoteFile file, CancellationToken ct = default) => Task.CompletedTask;
+        public void Dispose() { }
+    }
+
+    [Fact]
     public void Shell_Quoting()
     {
         Assert.Equal("'a b'", ShellFileSession.Quote("a b"));

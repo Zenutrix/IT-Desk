@@ -65,6 +65,8 @@
         <DataTemplate DataType="vm:ServerUsersDialogViewModel"><v:ServerUsersDialogView /></DataTemplate>
         <DataTemplate DataType="vm:FolderAclDialogViewModel"><v:FolderAclDialogView /></DataTemplate>
         <DataTemplate DataType="vm:AuditLogDialogViewModel"><v:AuditLogDialogView /></DataTemplate>
+        <DataTemplate DataType="vm:RdmImportDialogViewModel"><v:RdmImportDialogView /></DataTemplate>
+        <DataTemplate DataType="vm:PluginsDialogViewModel"><v:PluginsDialogView /></DataTemplate>
         <DataTemplate DataType="vm:WelcomeDialogViewModel"><v:WelcomeDialogView /></DataTemplate>
         <DataTemplate DataType="vm:DataSourcesDialogViewModel"><v:DataSourcesDialogView /></DataTemplate>
     </Window.DataTemplates>
@@ -98,6 +100,9 @@
                                 <Separator />
                                 <MenuItem Header="Einrichtungsassistent …" Command="{Binding RunWelcomeCommand}" />
                             </MenuItem>
+                            <MenuItem Header="Importieren">
+                                <MenuItem Header="Aus Remote Desktop Manager (.rdm) …" Command="{Binding ImportRdmCommand}" />
+                            </MenuItem>
                             <MenuItem Header="Gemerktes Passwort vergessen" Command="{Binding ForgetPasswordCommand}" IsVisible="{Binding HasRememberedPassword}" />
                             <Separator />
                             <MenuItem Header="Sperren" Command="{Binding LockCommand}" InputGesture="Ctrl+L" />
@@ -129,6 +134,7 @@
                             <MenuItem Header="Syntax-Hervorhebung …" Command="{Binding ManageHighlightingCommand}" />
                             <MenuItem Header="Befehlsbausteine …" Command="{Binding ManageSnippetsCommand}" />
                             <MenuItem Header="SSH-Schlüssel …" Command="{Binding ManageSshKeysCommand}" />
+                            <MenuItem Header="Plugins …" Command="{Binding ManagePluginsCommand}" />
                             <MenuItem Header="{Binding TwoFactorMenuText}" Command="{Binding ToggleTwoFactorCommand}" IsVisible="{Binding TwoFactorSupported}" />
                             <Separator IsVisible="{Binding IsServerSource}" />
                             <MenuItem Header="Benutzer &amp; Rechte …" Command="{Binding ManageServerUsersCommand}" IsVisible="{Binding IsServerAdmin}" />
@@ -166,7 +172,7 @@
                         <Grid RowDefinitions="*,Auto">
                             <StackPanel Orientation="Horizontal" Spacing="2">
                                 <Button Classes="rib" Command="{Binding NewItemCommand}" ToolTip.Tip="Neuer Eintrag (Strg+N)">
-                                    <StackPanel><c:IconPath Data="{x:Static c:Icons.Plus}" Stroke="{DynamicResource AccentTextBrush}" /><TextBlock Text="Neuer Eintrag" /></StackPanel>
+                                    <StackPanel><c:IconPath Data="{x:Static c:Icons.Plus}" Brush="{DynamicResource AccentTextBrush}" /><TextBlock Text="Neuer Eintrag" /></StackPanel>
                                 </Button>
                                 <Button Classes="rib" Command="{Binding NewFolderCommand}" ToolTip.Tip="Neuer Ordner (Strg+Umschalt+N)">
                                     <StackPanel><c:IconPath Data="{x:Static c:Icons.FolderPlus}" /><TextBlock Text="Ordner" /></StackPanel>
@@ -390,7 +396,7 @@
                                             CommandParameter="{Binding Path}">
                                         <Grid ColumnDefinitions="Auto,*">
                                             <Panel Width="22" Height="22" Margin="0,0,12,0" VerticalAlignment="Center">
-                                                <c:IconPath Data="{Binding Icon}" Stroke="{DynamicResource AccentTextBrush}" Width="20" Height="20" IsVisible="{Binding HasNoLogo}" />
+                                                <c:IconPath Data="{Binding Icon}" Brush="{DynamicResource AccentTextBrush}" Width="20" Height="20" IsVisible="{Binding HasNoLogo}" />
                                                 <Image Source="{Binding Logo}" Width="22" Height="22" IsVisible="{Binding HasLogo}" />
                                                 <Ellipse Width="10" Height="10" Fill="{Binding DotBrush}" Stroke="{DynamicResource CardBrush}" StrokeThickness="2"
                                                          HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-4,-4"
@@ -428,7 +434,7 @@
                                         <Panel Width="30" Height="30" Margin="0,0,10,0" VerticalAlignment="Center" ToolTip.Tip="{Binding SourceStateToolTip}">
                                             <Border Background="{DynamicResource CardHoverBrush}" CornerRadius="8">
                                                 <Panel>
-                                                    <c:IconPath Data="{Binding SourceStateIcon}" Stroke="{DynamicResource AccentTextBrush}" Width="17" Height="17" IsVisible="{Binding HasNoSourceLogo}" />
+                                                    <c:IconPath Data="{Binding SourceStateIcon}" Brush="{DynamicResource AccentTextBrush}" Width="17" Height="17" IsVisible="{Binding HasNoSourceLogo}" />
                                                     <Image Source="{Binding SourceLogo}" Width="20" Height="20" IsVisible="{Binding HasSourceLogo}" />
                                                 </Panel>
                                             </Border>
@@ -440,7 +446,7 @@
                                             <TextBlock Classes="muted" Text="{Binding SourceKindText}" FontSize="11" />
                                         </StackPanel>
                                         <c:IconPath Grid.Column="2" Data="{x:Static c:Icons.ChevronDown}" Width="14" Height="14" Margin="6,0,0,0"
-                                                    Stroke="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
+                                                    Brush="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
                                     </Grid>
                                     <Button.Flyout>
                                         <Flyout Placement="BottomEdgeAlignedLeft" Opened="OnSourceFlyoutOpened">
@@ -456,7 +462,7 @@
                                                                         CommandParameter="{Binding Path}">
                                                                     <Grid ColumnDefinitions="Auto,*,Auto">
                                                                         <Panel Width="20" Height="20" Margin="0,0,10,0" VerticalAlignment="Center">
-                                                                            <c:IconPath Data="{Binding Icon}" Stroke="{DynamicResource AccentTextBrush}" Width="18" Height="18" IsVisible="{Binding HasNoLogo}" />
+                                                                            <c:IconPath Data="{Binding Icon}" Brush="{DynamicResource AccentTextBrush}" Width="18" Height="18" IsVisible="{Binding HasNoLogo}" />
                                                                             <Image Source="{Binding Logo}" Width="20" Height="20" IsVisible="{Binding HasLogo}" />
                                                                             <Ellipse Width="9" Height="9" Fill="{Binding DotBrush}" Stroke="{DynamicResource CardBrush}" StrokeThickness="2"
                                                                                      HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-3,-3"
@@ -541,10 +547,10 @@
                             <TreeView x:Name="NavTree" ItemsSource="{Binding Nodes}" SelectedItem="{Binding SelectedNode}" SelectionMode="Multiple"
                                       SelectionChanged="OnTreeSelectionChanged" DragDrop.AllowDrop="True"
                                       Margin="4,6,4,4" DoubleTapped="OnTreeDoubleTapped" KeyDown="OnTreeKeyDown">
-                                <!-- Kompakte Zeilen: viele Einträge auf einen Blick -->
+                                <!-- Gut lesbare Zeilen mit großen Symbolen, ähnlich üblichen Verbindungsmanagern -->
                                 <TreeView.Resources>
-                                    <x:Double x:Key="TreeViewItemMinHeight">24</x:Double>
-                                    <x:Double x:Key="TreeViewItemIndent">16</x:Double>
+                                    <x:Double x:Key="TreeViewItemMinHeight">32</x:Double>
+                                    <x:Double x:Key="TreeViewItemIndent">20</x:Double>
                                     <Thickness x:Key="TreeViewItemExpandCollapseChevronMargin">0</Thickness>
                                 </TreeView.Resources>
                                 <TreeView.Styles>
@@ -555,8 +561,8 @@
                                     </Style>
                                     <Style Selector="TreeViewItem" x:DataType="vm:NodeViewModel">
                                         <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
-                                        <Setter Property="MinHeight" Value="24" />
-                                        <Setter Property="FontSize" Value="13" />
+                                        <Setter Property="MinHeight" Value="32" />
+                                        <Setter Property="FontSize" Value="14.5" />
                                     </Style>
                                 </TreeView.Styles>
                                 <TreeView.ItemTemplate>
@@ -564,21 +570,21 @@
                                         <Panel Tag="row">
                                         <Border Classes.dropTarget="{Binding IsDropTarget}" BorderThickness="1" BorderBrush="Transparent" CornerRadius="3"
                                                 Padding="2,0" Margin="-3,0,0,0">
-                                        <StackPanel Orientation="Horizontal" Spacing="6">
-                                            <Panel Width="16" Height="16" VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal" Spacing="7">
+                                            <Panel Width="17" Height="17" VerticalAlignment="Center">
                                                 <!-- Sitzung: Symbol auf getönter Kachel -->
-                                                <c:IconPath IsVisible="{Binding ShowEntryGlyph}" Data="{Binding Icon}" Stroke="{Binding IconBrush}" Width="15" Height="15" StrokeThickness="1.6" />
-                                                <Image IsVisible="{Binding HasImage}" Source="{Binding IconImage}" Width="15" Height="15"
+                                                <c:IconPath IsVisible="{Binding ShowEntryGlyph}" Data="{Binding Icon}" Brush="{Binding IconBrush}" Width="16" Height="16" />
+                                                <Image IsVisible="{Binding HasImage}" Source="{Binding IconImage}" Width="16" Height="16"
                                                        RenderOptions.BitmapInterpolationMode="HighQuality" />
                                                 <!-- Ordner: gefülltes Ordnersymbol (offen/zu) oder gewähltes Symbol -->
-                                                <c:IconPath IsVisible="{Binding IsFolder}" Data="{Binding Icon}" Stroke="{Binding IconBrush}" Fill="{Binding IconFill}"
-                                                            Width="16" Height="16" StrokeThickness="1.5" />
+                                                <c:IconPath IsVisible="{Binding IsFolder}" Data="{Binding Icon}" Brush="{Binding IconBrush}"
+                                                            Width="17" Height="17" />
                                             </Panel>
                                             <TextBlock Text="{Binding Name}" VerticalAlignment="Center"
                                                        FontWeight="{Binding IsFolder, Converter={x:Static c:Converters.FolderWeight}}" />
-                                            <c:IconPath IsVisible="{Binding ShowStar}" Data="{x:Static c:Icons.Star}" Stroke="{x:Static c:Icons.FavoriteBrush}"
-                                                        Fill="{x:Static c:Icons.FavoriteBrush}" Width="11" Height="11" VerticalAlignment="Center" />
-                                            <TextBlock IsVisible="{Binding HasCount}" Text="{Binding CountText}" FontSize="11"
+                                            <c:IconPath IsVisible="{Binding ShowStar}" Data="{x:Static c:Icons.StarFilled}" Brush="{x:Static c:Icons.FavoriteBrush}"
+                                                        Width="13" Height="13" VerticalAlignment="Center" />
+                                            <TextBlock IsVisible="{Binding HasCount}" Text="{Binding CountText}" FontSize="12"
                                                        Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
                                         </StackPanel>
                                         </Border>
@@ -728,7 +734,7 @@
                                     Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1"
                                     CornerRadius="6" Padding="8,3">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <c:IconPath Data="{x:Static c:Icons.Search}" Stroke="{DynamicResource MutedTextBrush}" Width="12" Height="12" />
+                                    <c:IconPath Data="{x:Static c:Icons.Search}" Brush="{DynamicResource MutedTextBrush}" Width="12" Height="12" />
                                     <TextBlock x:Name="TypeAheadText" FontSize="12" />
                                 </StackPanel>
                             </Border>
@@ -779,12 +785,12 @@
                                     </ContextMenu>
                                 </StackPanel.ContextMenu>
                                 <Panel Width="15" Height="15" VerticalAlignment="Center">
-                                    <c:IconPath Data="{Binding Icon}" Stroke="{Binding IconBrush}" Width="15" Height="15" />
+                                    <c:IconPath Data="{Binding Icon}" Brush="{Binding IconBrush}" Width="15" Height="15" />
                                     <Ellipse Width="7" Height="7" Fill="{Binding StateBrush}" IsVisible="{Binding HasState}"
                                              HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-3,-3" />
                                 </Panel>
                                 <TextBlock Text="{Binding Title}" FontSize="13" VerticalAlignment="Center" MaxWidth="200" TextTrimming="CharacterEllipsis" />
-                                <c:IconPath Data="{x:Static c:Icons.SplitRight}" Stroke="{DynamicResource AccentTextBrush}" Width="13" Height="13"
+                                <c:IconPath Data="{x:Static c:Icons.SplitRight}" Brush="{DynamicResource AccentTextBrush}" Width="13" Height="13"
                                             VerticalAlignment="Center" IsVisible="{Binding IsSplitRight}" ToolTip.Tip="Wird rechts angezeigt" />
                                 <Button Classes="icon tabClose" Command="{Binding CloseCommand}" IsVisible="{Binding CanClose}" ToolTip.Tip="Schließen">
                                     <c:IconPath Data="{x:Static c:Icons.Close}" Width="12" Height="12" />

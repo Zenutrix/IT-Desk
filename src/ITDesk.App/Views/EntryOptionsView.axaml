@@ -21,6 +21,8 @@
                   Content="Im Standardbrowser öffnen statt im eingebetteten Tab" />
         <CheckBox IsVisible="{Binding ShowWinBoxExternal}" IsChecked="{Binding WinBoxExternal}"
                   Content="WinBox als eigenes Fenster öffnen statt im Tab" />
+        <CheckBox IsVisible="{Binding ShowLaunchExternal}" IsChecked="{Binding LaunchExternal}"
+                  Content="Extern im Terminalfenster starten statt im Tab" />
 
         <!-- Telnet -->
         <StackPanel IsVisible="{Binding IsTelnet}" Spacing="8">

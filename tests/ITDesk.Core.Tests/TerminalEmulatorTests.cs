@@ -246,6 +246,31 @@ public class TerminalEmulatorTests
             if (i % 50 == 0) t.Resize(rnd.Next(2, 60), rnd.Next(1, 20));
         }
     }
+
+    [Theory]
+    [InlineData("\e")]
+    [InlineData("\e[")]
+    public void EndlessIntermediatesStayCheap(string prefix)
+    {
+        // Ein Server darf mit endlosen Zwischenzeichen keinen quadratischen Aufwand erzeugen.
+        var t = Term();
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        t.Feed(prefix + new string(' ', 1_000_000));
+        t.Feed("Xok");
+        sw.Stop();
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"Dauer {sw.Elapsed}");
+        Assert.EndsWith("ok", t.ScreenText());
+    }
+
+    [Fact]
+    public void ShortIntermediatesStillWork()
+    {
+        // ESC ( 0 schaltet Liniengrafik ein, CSI SP q setzt die Cursorform.
+        var t = Term(input: "\e(0q\e(B");
+        Assert.Equal("─", t.ScreenText());
+        t.Feed("\e[2 q");
+        Assert.Equal(CursorShape.Block, t.CursorShape);
+    }
 }
 
 public class TerminalInputTests

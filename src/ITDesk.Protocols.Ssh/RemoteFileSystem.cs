@@ -68,7 +68,7 @@ public static class RemoteFileSystemExtensions
             foreach (var f in await fs.ListAsync(remote, ct).ConfigureAwait(false))
             {
                 ct.ThrowIfCancellationRequested();
-                if (f.IsSymlink) continue;
+                if (f.IsSymlink || !RemotePath.IsValidName(f.Name)) continue;
                 var target = Path.Combine(local, RemotePath.SafeLocalName(f.Name));
                 if (f.IsDirectory) await DownloadDirCore(f.FullPath, target, depth + 1).ConfigureAwait(false);
                 else
@@ -84,13 +84,19 @@ public static class RemoteFileSystemExtensions
     }
 
     /// <summary>Gesamtgröße eines entfernten Ordners (ohne Links).</summary>
-    public static async Task<long> RemoteSizeAsync(this IRemoteFileSystem fs, string remoteDir, CancellationToken ct = default)
+    public static Task<long> RemoteSizeAsync(this IRemoteFileSystem fs, string remoteDir, CancellationToken ct = default) =>
+        SizeCore(fs, remoteDir, 0, ct);
+
+    private static async Task<long> SizeCore(IRemoteFileSystem fs, string remoteDir, int depth, CancellationToken ct)
     {
+        // Gleiche Tiefengrenze wie beim Herunterladen, damit ein Server keine Endlosrekursion auslöst.
+        if (depth > 64) throw new IOException("Verzeichnisstruktur zu tief.");
         long total = 0;
         foreach (var f in await fs.ListAsync(remoteDir, ct).ConfigureAwait(false))
         {
-            if (f.IsSymlink) continue;
-            total += f.IsDirectory ? await fs.RemoteSizeAsync(f.FullPath, ct).ConfigureAwait(false) : f.Size;
+            ct.ThrowIfCancellationRequested();
+            if (f.IsSymlink || !RemotePath.IsValidName(f.Name)) continue;
+            total += f.IsDirectory ? await SizeCore(fs, f.FullPath, depth + 1, ct).ConfigureAwait(false) : f.Size;
         }
         return total;
     }

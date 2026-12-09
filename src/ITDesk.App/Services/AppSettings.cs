@@ -38,6 +38,9 @@ public sealed class AppSettings
     /// </summary>
     public Dictionary<string, string> AuditAnchors { get; set; } = [];
 
+    /// <summary>Aktivierte Plugins: ID → SHA-256 des bestätigten Manifests (ändert sich die Datei, ist das Plugin wieder aus).</summary>
+    public Dictionary<string, string> EnabledPlugins { get; set; } = [];
+
     /// <summary>Selbst gewählter Pfad zu WinBox (wenn es nicht automatisch gefunden wird).</summary>
     public string? WinBoxPath { get; set; }
 

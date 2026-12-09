@@ -33,6 +33,12 @@ public sealed class ReleaseManifest
     /// </summary>
     public List<VelopackPackage>? Velopack { get; set; }
 
+    /// <summary>
+    /// Herkunft: Repository, Commit und CI-Lauf, aus dem die Pakete stammen. Wird mitsigniert; das Release-Werkzeug
+    /// prüft diese Angaben vor dem Signieren gegen Git und den CI-Lauf. Die App wertet das Feld nicht aus.
+    /// </summary>
+    public ReleaseSource? Source { get; set; }
+
     /// <summary>Velopack-Pakete für die Plattform (z. B. „win-x64“).</summary>
     public IReadOnlyList<VelopackPackage> VelopackFor(string platform) =>
         Velopack?.Where(p => string.Equals(p.Platform, platform, StringComparison.OrdinalIgnoreCase)).ToList() ?? [];
@@ -256,6 +262,41 @@ public static class ReleaseValidator
         if (string.IsNullOrWhiteSpace(name) || name != Path.GetFileName(name) || name.Contains("..") || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
             throw new UpdateException("Paket-Dateiname ist ungültig.");
     }
+}
+
+/// <summary>Prüfungen des Release-Werkzeugs, bevor ein Manifest signiert wird.</summary>
+public static class ReleaseProvenance
+{
+    /// <summary>
+    /// Herkunftsangaben müssen vollständig und wohlgeformt sein, und alle Paket-Adressen müssen auf das
+    /// Release genau dieses Repositorys und dieser Version zeigen.
+    /// </summary>
+    public static void CheckSource(ReleaseManifest manifest)
+    {
+        var s = manifest.Source ?? throw new UpdateException("Das Manifest enthält keine Herkunft (Repository, Commit, CI-Lauf).");
+        if (!System.Text.RegularExpressions.Regex.IsMatch(s.Repository, "^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$"))
+            throw new UpdateException("Herkunft: Repository ist ungültig.");
+        if (!System.Text.RegularExpressions.Regex.IsMatch(s.Commit, "^[0-9a-f]{40}$"))
+            throw new UpdateException("Herkunft: Commit ist kein vollständiger Hash.");
+        if (s.RunId <= 0) throw new UpdateException("Herkunft: CI-Lauf fehlt.");
+        var prefix = $"https://github.com/{s.Repository}/releases/download/v{manifest.Version}/";
+        var urls = manifest.Assets.Select(a => a.Url).Concat(manifest.Velopack?.Select(p => p.Url) ?? []);
+        if (urls.FirstOrDefault(u => !u.StartsWith(prefix, StringComparison.Ordinal)) is { } bad)
+            throw new UpdateException($"Paket-Adresse gehört nicht zum Release v{manifest.Version} von {s.Repository}: {bad}");
+    }
+}
+
+/// <summary>Herkunft eines Releases (siehe <see cref="ReleaseManifest.Source"/>).</summary>
+public sealed class ReleaseSource
+{
+    /// <summary>„besitzer/name“ auf GitHub.</summary>
+    public string Repository { get; set; } = "";
+
+    /// <summary>Vollständiger Commit-Hash (40 Hex-Zeichen), auf den der Tag zeigt.</summary>
+    public string Commit { get; set; } = "";
+
+    /// <summary>ID des GitHub-Actions-Laufs, der die Pakete gebaut hat.</summary>
+    public long RunId { get; set; }
 }
 
 [JsonSourceGenerationOptions(WriteIndented = true, PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,

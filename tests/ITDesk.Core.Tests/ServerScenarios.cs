@@ -29,8 +29,11 @@ public static class ServerScenarios
         // Einrichtung erneut ausführen ist harmlos (Migrationen schon da).
         await server.Provider.SetupAsync(server.Setup, server.SuperPassword, null, null);
 
-        await Assert.ThrowsAsync<WrongPasswordException>(() => ServerDataSource.OpenAsync(server.As(admin), "falsches-passwort"));
-        await Assert.ThrowsAsync<DataSourceException>(() => ServerDataSource.OpenAsync(server.Setup, server.SuperPassword));
+        // Noch nie auf diesem Rechner angemeldet: falsches Passwort und Konto aus älterer Version sind nicht unterscheidbar.
+        await Assert.ThrowsAsync<LegacyLoginException>(() => ServerDataSource.OpenAsync(server.As(admin), "falsches-passwort"));
+        // Konto des Datenbankservers: Das Passwort geht nur mit Zustimmung hinaus, dann lehnt IT-Desk das Konto ab.
+        await Assert.ThrowsAsync<LegacyLoginException>(() => ServerDataSource.OpenAsync(server.Setup, server.SuperPassword));
+        await Assert.ThrowsAsync<DataSourceException>(() => ServerDataSource.OpenAsync(server.Setup, server.SuperPassword, allowLegacyLogin: true));
 
         await using (var ds = await ServerDataSource.OpenAsync(server.As(admin), AdminPw))
         {
@@ -38,6 +41,8 @@ public static class ServerScenarios
             Assert.False(ds.MustChangePassword);
             Assert.Empty(await ds.GetEntriesAsync());
         }
+        // Danach ist klar: Das Konto nutzt das abgeleitete Login – falsches Passwort ist einfach falsch.
+        await Assert.ThrowsAsync<WrongPasswordException>(() => ServerDataSource.OpenAsync(server.As(admin), "falsches-passwort"));
         // Zweite Anmeldung nutzt den bei der ersten erzeugten Team-Schlüssel.
         await using var again = await ServerDataSource.OpenAsync(server.As(admin), AdminPw);
         Assert.Single(await again.GetUsersAsync());
@@ -48,7 +53,8 @@ public static class ServerScenarios
         await using var server = create();
         await server.CreateEmptyDatabaseAsync();
         Assert.Equal(ServerStatus.NotSetUp, (await server.Provider.ProbeAsync(server.Setup, server.SuperPassword)).Status);
-        await Assert.ThrowsAsync<ServerNotSetUpException>(() => ServerDataSource.OpenAsync(server.Setup, server.SuperPassword));
+        await Assert.ThrowsAsync<LegacyLoginException>(() => ServerDataSource.OpenAsync(server.Setup, server.SuperPassword));
+        await Assert.ThrowsAsync<ServerNotSetUpException>(() => ServerDataSource.OpenAsync(server.Setup, server.SuperPassword, allowLegacyLogin: true));
     }
 
     public static async Task Crud_Conflicts_And_Library(Func<ITestServer> create)
@@ -418,7 +424,8 @@ public static class ServerScenarios
         Assert.Equal(all.Total, all.Records.Count);
         Assert.True(all.Records.Zip(all.Records.Skip(1)).All(p => p.First.Id > p.Second.Id)); // neueste zuerst
 
-        var byAnna = await adminDs.GetAuditAsync(new AuditQuery(Login: anna));
+        // Annas erste Anmeldung legt zusätzlich ihren Signaturschlüssel ab (users); hier zählen nur ihre Einträge.
+        var byAnna = await adminDs.GetAuditAsync(new AuditQuery(Login: anna, Tables: ["entries"]));
         Assert.Equal(1, byAnna.Total);
         Assert.Equal("Von Anna", adminDs.DescribeAuditItem(Assert.Single(byAnna.Records)));
         Assert.Contains(await adminDs.GetAuditLoginsAsync(), l => l == anna);
@@ -475,5 +482,385 @@ public static class ServerScenarios
         var broken = await adminDs.VerifyAuditAsync(anchor);
         Assert.Equal(AuditChainStatus.Broken, broken.Status);
         Assert.Equal(3, broken.FirstBadSeq);
+    }
+
+    /// <summary>Manipulation direkt in der Datenbank (SQL Server: Row-Level-Security gilt auch für sa, daher kurz aus).</summary>
+    private static Task TamperAsync(ITestServer server, string sql) => server.ExecAsSuperAsync(server is SqlTestServer
+        ? $"ALTER SECURITY POLICY itdesk.p_client WITH (STATE = OFF); {sql}; ALTER SECURITY POLICY itdesk.p_client WITH (STATE = ON);"
+        : sql);
+
+    /// <summary>Login-Passwort direkt auf dem Server setzen (wie bei einem Konto aus älteren Versionen bzw. einem böswilligen Betreiber).</summary>
+    private static Task SetServerLoginPasswordAsync(ITestServer server, string login, string password) => server.ExecAsSuperAsync(server is SqlTestServer
+        ? $"ALTER USER [{login}] WITH PASSWORD = '{password}'"
+        : $"ALTER ROLE \"{login}\" PASSWORD '{password}'");
+
+    public static async Task Legacy_Login_Only_With_Consent_And_Never_After_Migration(Func<ITestServer> create)
+    {
+        var (server, admin) = await SetUpAsync(create);
+        await using var _ = server;
+        var anna = server.Login("anna");
+        await using (var adminDs = await ServerDataSource.OpenAsync(server.As(admin), AdminPw))
+            await adminDs.CreateUserAsync(anna, null, ServerRole.User, "Start-Anna-1");
+
+        // Konto aus einer älteren Version: Das Login nutzt noch das Passwort selbst.
+        await SetServerLoginPasswordAsync(server, anna, "Start-Anna-1");
+
+        // Ohne Zustimmung geht das Passwort nie an den Server.
+        await Assert.ThrowsAsync<LegacyLoginException>(() => ServerDataSource.OpenAsync(server.As(anna), "Start-Anna-1"));
+
+        // Mit Zustimmung: einmal anmelden und das Login umstellen.
+        await using (var annaDs = await ServerDataSource.OpenAsync(server.As(anna), "Start-Anna-1", allowLegacyLogin: true)) { }
+        await using (var annaDs = await ServerDataSource.OpenAsync(server.As(anna), "Start-Anna-1")) { }
+
+        // Ein Betreiber stellt das Login zurück, um das Passwort abzugreifen: Nach der Umstellung gibt es keinen Rückfall mehr,
+        // auch nicht mit Zustimmung.
+        await SetServerLoginPasswordAsync(server, anna, "Start-Anna-1");
+        await Assert.ThrowsAsync<WrongPasswordException>(() => ServerDataSource.OpenAsync(server.As(anna), "Start-Anna-1", allowLegacyLogin: true));
+    }
+
+    public static async Task Removed_User_Delivered_By_Server_Blocks_Rotation(Func<ITestServer> create)
+    {
+        var (server, admin) = await SetUpAsync(create);
+        await using var _ = server;
+        var anna = server.Login("anna");
+        await using var adminDs = await ServerDataSource.OpenAsync(server.As(admin), AdminPw);
+        await adminDs.CreateUserAsync(anna, null, ServerRole.User, "Start-Anna-1");
+        await using (var annaDs = await ServerDataSource.OpenAsync(server.As(anna), "Start-Anna-1")) { }
+
+        // Böswilliger Server: Beim Entfernen bleibt Annas Zeile stehen (Trigger verhindert das Löschen).
+        await TamperAsync(server, server is SqlTestServer
+            ? "EXEC('CREATE TRIGGER itdesk.trg_keep_users ON itdesk.users INSTEAD OF DELETE AS BEGIN SET NOCOUNT ON; END')"
+            : "CREATE FUNCTION itdesk.keep_users() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$; " +
+              "CREATE TRIGGER trg_keep_users BEFORE DELETE ON itdesk.users FOR EACH ROW EXECUTE FUNCTION itdesk.keep_users()");
+
+        var refused = await Assert.ThrowsAsync<DataSourceException>(() => adminDs.RemoveUserAsync(anna));
+        Assert.Contains(anna, refused.Message);
+    }
+
+    public static async Task Key_Chain_And_Key_Proofs_Stop_Substituted_Keys(Func<ITestServer> create)
+    {
+        var (server, admin) = await SetUpAsync(create);
+        await using var _ = server;
+        var anna = server.Login("anna");
+        var bert = server.Login("bert");
+        await using (var adminDs = await ServerDataSource.OpenAsync(server.As(admin), AdminPw))
+        {
+            await adminDs.SaveFolderAsync(new Folder { Name = "Daten" });
+            await adminDs.CreateUserAsync(anna, null, ServerRole.User, "Start-Anna-1");
+            await adminDs.CreateUserAsync(bert, null, ServerRole.User, "Start-Bert-1");
+
+            // Schlüsselwechsel verlängert die Kette; Anna (erste Anmeldung danach) und offene Sitzungen folgen ihr.
+            await adminDs.RotateKeyAsync();
+            await using (var annaDs = await ServerDataSource.OpenAsync(server.As(anna), "Start-Anna-1"))
+            {
+                Assert.Single(await annaDs.GetFoldersAsync());
+                await adminDs.RotateKeyAsync();
+                await annaDs.SyncNowAsync();
+                Assert.Single(await annaDs.GetFoldersAsync());
+            }
+
+            // Betreiber tauscht Annas öffentlichen Schlüssel gegen Berts: Beim nächsten Wechsel bekäme Bert sonst Annas Zugang.
+            await TamperAsync(server, $"UPDATE itdesk.users SET public_key = (SELECT public_key FROM itdesk.users WHERE login = '{bert}') WHERE login = '{anna}'");
+            var refused = await Assert.ThrowsAsync<DataSourceException>(() => adminDs.RotateKeyAsync());
+            Assert.Contains(anna, refused.Message);
+
+            // Abhilfe laut Meldung: Passwort zurücksetzen erzeugt einen neuen, bestätigten Schlüssel.
+            await adminDs.ResetUserPasswordAsync(anna, "Reset-Anna-12");
+            await adminDs.RotateKeyAsync();
+        }
+
+        // Betreiber entfernt die Kette: Wer sie kannte, verweigert – auch der Administrator legt dann keine neue an.
+        await TamperAsync(server, "DELETE FROM itdesk.key_chain");
+        await Assert.ThrowsAsync<TeamKeyChangedException>(() => ServerDataSource.OpenAsync(server.As(admin), AdminPw));
+        await Assert.ThrowsAsync<TeamKeyChangedException>(() => ServerDataSource.OpenAsync(server.As(anna), "Reset-Anna-12"));
+
+        // Nur auf ausdrücklichen Wunsch (Datenbank neu eingerichtet) wird der Schlüssel neu übernommen: Der Administrator
+        // beginnt eine neue Kette, Anna kennt aber noch das alte Glied, bis auch sie bestätigt.
+        ServerDataSource.ForgetTeamKey(server.As(admin));
+        await using (var adminAgain = await ServerDataSource.OpenAsync(server.As(admin), AdminPw)) { }
+        await Assert.ThrowsAsync<TeamKeyChangedException>(() => ServerDataSource.OpenAsync(server.As(anna), "Reset-Anna-12"));
+        ServerDataSource.ForgetTeamKey(server.As(anna));
+        await using var annaTrusting = await ServerDataSource.OpenAsync(server.As(anna), "Reset-Anna-12");
+        Assert.Single(await annaTrusting.GetFoldersAsync());
+    }
+
+    // ───────────── Administrator-Signaturschlüssel ─────────────
+
+    /// <summary>Binärwert als SQL-Literal für den jeweiligen Server.</summary>
+    private static string Bin(ITestServer server, byte[] value) => server is SqlTestServer
+        ? "0x" + Convert.ToHexString(value)
+        : "'\\x" + Convert.ToHexString(value) + "'::bytea";
+
+    public static async Task Setup_Creates_Admin_Log_And_Signed_Chain(Func<ITestServer> create)
+    {
+        var (server, admin) = await SetUpAsync(create);
+        await using var _ = server;
+        var anna = server.Login("anna");
+        await using var adminDs = await ServerDataSource.OpenAsync(server.As(admin), AdminPw);
+        Assert.True(adminDs.IsConfirmedAdmin);
+        Assert.NotNull(adminDs.OwnFingerprint);
+        await adminDs.CreateUserAsync(anna, null, ServerRole.User, "Start-Anna-1");
+
+        await using (var annaDs = await ServerDataSource.OpenAsync(server.As(anna), "Start-Anna-1"))
+        {
+            Assert.False(annaDs.IsConfirmedAdmin);
+            Assert.NotNull(annaDs.OwnFingerprint); // bei der ersten Anmeldung selbst erzeugt
+        }
+
+        var users = await adminDs.GetUsersAsync();
+        var adminRow = users.Single(u => u.Login == admin);
+        Assert.True(adminRow.ConfirmedAdmin);
+        Assert.Equal(adminDs.OwnFingerprint, adminRow.Fingerprint);
+        Assert.False(users.Single(u => u.Login == anna).ConfirmedAdmin);
+
+        // Zweite Anmeldung prüft gegen den gemerkten Stand.
+        await using var again = await ServerDataSource.OpenAsync(server.As(admin), AdminPw);
+        Assert.True(again.IsConfirmedAdmin);
+    }
+
+    public static async Task Tampered_Admin_Log_Is_Rejected(Func<ITestServer> create)
+    {
+        var (server, admin) = await SetUpAsync(create);
+        await using var _ = server;
+        await using (var ds = await ServerDataSource.OpenAsync(server.As(admin), AdminPw)) { }
+
+        // Betreiber hängt einen Administrator mit erfundener Signatur an.
+        await TamperAsync(server, "INSERT INTO itdesk.admin_log(seq, action, login, signing_key, prev_hash, signer, signature) VALUES " +
+            $"(2, 'add', 'eve', {Bin(server, new byte[32])}, {Bin(server, new byte[32])}, '{admin}', {Bin(server, new byte[64])})");
+        await Assert.ThrowsAsync<TeamKeyChangedException>(() => ServerDataSource.OpenAsync(server.As(admin), AdminPw));
+    }
+
+    public static async Task Schema4_Database_Gets_Admin_Log_On_First_Admin_Login(Func<ITestServer> create)
+    {
+        var (server, admin) = await SetUpAsync(create);
+        await using var _ = server;
+        var anna = server.Login("anna");
+        var carl = server.Login("carl");
+        await using (var adminDs = await ServerDataSource.OpenAsync(server.As(admin), AdminPw))
+        {
+            await adminDs.SaveFolderAsync(new Folder { Name = "Daten" });
+            await adminDs.CreateUserAsync(anna, null, ServerRole.User, "Start-Anna-1");
+            await adminDs.CreateUserAsync(carl, null, ServerRole.Admin, "Start-Carl-1");
+        }
+
+        // Zustand wie nach der Migration einer Datenbank aus 0.1.0-beta.1: nichts signiert, keine Signaturschlüssel.
+        await TamperAsync(server, (server is SqlTestServer ? "DISABLE TRIGGER itdesk.trg_users_signing ON itdesk.users; " : "") +
+            "DELETE FROM itdesk.key_chain; DELETE FROM itdesk.admin_log; " +
+            "UPDATE itdesk.users SET key_proof = NULL, key_proof_by = NULL, signing_key = NULL, signing_private = NULL" +
+            (server is SqlTestServer ? "; ENABLE TRIGGER itdesk.trg_users_signing ON itdesk.users" : ""));
+        ServerDataSource.ForgetTeamKey(server.As(admin));
+
+        // Ein normaler Benutzer vor dem ersten Administrator: nichts zu prüfen, nichts zu merken.
+        await using (var annaDs = await ServerDataSource.OpenAsync(server.As(anna), "Start-Anna-1"))
+            Assert.Single(await annaDs.GetFoldersAsync());
+
+        // Der erste Administrator bestätigt die Benutzer ausdrücklich; vorher wird nichts unterschrieben.
+        var ask = await Assert.ThrowsAsync<StartTrustRequiredException>(() => ServerDataSource.OpenAsync(server.As(admin), AdminPw));
+        Assert.Equal(new[] { anna, carl }.Order(), ask.Logins.Order());
+
+        // Schiebt der Betreiber inzwischen eine Zeile nach, passt die bestätigte Liste nicht mehr: erneute Rückfrage.
+        var mallory = server.Login("mallory");
+        await TamperAsync(server, "INSERT INTO itdesk.users(login, role, public_key, private_key, kdf_salt, kdf_mem, kdf_passes, vault_key, key_generation) " +
+            $"SELECT '{mallory}', 'user', public_key, private_key, kdf_salt, kdf_mem, kdf_passes, vault_key, key_generation FROM itdesk.users WHERE login = '{anna}'");
+        var again = await Assert.ThrowsAsync<StartTrustRequiredException>(() => ServerDataSource.OpenAsync(server.As(admin), AdminPw, confirmedUsers: ask.Logins));
+        Assert.Contains(mallory, again.Logins);
+        await TamperAsync(server, $"DELETE FROM itdesk.users WHERE login = '{mallory}'");
+
+        // Eine Groß-/Kleinschreib-Variante (am Schema vorbei eingefügt) taucht in keiner Liste auf und würde sonst ungesehen
+        // bestätigt: Anmeldung bricht ab, statt zu fragen oder zu unterschreiben.
+        var sql = server is SqlTestServer;
+        var ghost = anna.ToUpperInvariant();
+        await TamperAsync(server, (sql ? "ALTER TABLE itdesk.users NOCHECK CONSTRAINT ck_users_login; " : "ALTER TABLE itdesk.users DROP CONSTRAINT users_login_check; ") +
+            "INSERT INTO itdesk.users(login, role, public_key, private_key, kdf_salt, kdf_mem, kdf_passes, vault_key, key_generation) " +
+            $"SELECT '{ghost}', 'user', public_key, private_key, kdf_salt, kdf_mem, kdf_passes, vault_key, key_generation FROM itdesk.users WHERE login = '{anna}'");
+        await Assert.ThrowsAsync<TeamKeyChangedException>(() => ServerDataSource.OpenAsync(server.As(admin), AdminPw, confirmedUsers: ask.Logins));
+        await TamperAsync(server, $"DELETE FROM itdesk.users WHERE login = '{ghost}'; " +
+            (sql ? "ALTER TABLE itdesk.users WITH CHECK CHECK CONSTRAINT ck_users_login" : "ALTER TABLE itdesk.users ADD CONSTRAINT users_login_check CHECK (login ~ '^[a-z][a-z0-9._-]{1,62}$')"));
+
+        await using (var adminDs = await ServerDataSource.OpenAsync(server.As(admin), AdminPw, confirmedUsers: ask.Logins))
+        {
+            Assert.True(adminDs.IsConfirmedAdmin);
+            Assert.False((await adminDs.GetUsersAsync()).Single(u => u.Login == carl).ConfirmedAdmin);
+            await adminDs.RotateKeyAsync(); // alle Benutzer sind bestätigt
+        }
+
+        await using (var annaDs = await ServerDataSource.OpenAsync(server.As(anna), "Start-Anna-1"))
+            Assert.Single(await annaDs.GetFoldersAsync());
+        await using var carlDs = await ServerDataSource.OpenAsync(server.As(carl), "Start-Carl-1");
+        Assert.False(carlDs.IsConfirmedAdmin);
+        await Assert.ThrowsAsync<DataSourceException>(() => carlDs.CreateUserAsync(server.Login("dora"), null, ServerRole.User, "Start-Dora-1"));
+    }
+
+    public static async Task Removed_User_Cannot_Smuggle_Key_With_Old_Proof(Func<ITestServer> create)
+    {
+        var (server, admin) = await SetUpAsync(create);
+        await using var _ = server;
+        var bert = server.Login("bert");
+        var mallory = server.Login("mallory");
+        await using var adminDs = await ServerDataSource.OpenAsync(server.As(admin), AdminPw);
+        await adminDs.CreateUserAsync(bert, null, ServerRole.User, "Start-Bert-1");
+        await using (var bertDs = await ServerDataSource.OpenAsync(server.As(bert), "Start-Bert-1")) { }
+        await adminDs.RemoveUserAsync(bert);
+
+        // bert kennt den alten Team-Schlüssel und bestätigt mit dem Betreiber zusammen einen eigenen Schlüssel.
+        var material = ITDesk.Crypto.TeamCrypto.AddSigningKey(ITDesk.Crypto.TeamCrypto.CreateUserKeys("Mallory-Pass-1", 8 * 1024, 1), "Mallory-Pass-1");
+        using var fake = ITDesk.Crypto.TeamCrypto.Unlock(material, "Mallory-Pass-1");
+        var proof = ITDesk.Crypto.UserKeyProof.Sign(fake, mallory, fake.PublicKey);
+        await TamperAsync(server, "INSERT INTO itdesk.users(login, role, public_key, private_key, kdf_salt, kdf_mem, kdf_passes, vault_key, key_generation, key_proof, key_proof_by) " +
+            $"SELECT '{mallory}', 'user', {Bin(server, fake.PublicKey)}, {Bin(server, new byte[48])}, {Bin(server, new byte[16])}, 8192, 1, " +
+            $"{Bin(server, new byte[80])}, key_generation, {Bin(server, proof)}, '{bert}' FROM itdesk.vault WHERE id = 1");
+
+        var refused = await Assert.ThrowsAsync<DataSourceException>(() => adminDs.RotateKeyAsync());
+        Assert.Contains(mallory, refused.Message);
+
+        // Auch im Namen eines echten Administrators hilft die Signatur nicht.
+        await TamperAsync(server, $"UPDATE itdesk.users SET key_proof_by = '{admin}' WHERE login = '{mallory}'");
+        refused = await Assert.ThrowsAsync<DataSourceException>(() => adminDs.RotateKeyAsync());
+        Assert.Contains(mallory, refused.Message);
+    }
+
+    public static async Task Promotion_Needs_Fingerprint_And_Causes_No_False_Alarm(Func<ITestServer> create)
+    {
+        var (server, admin) = await SetUpAsync(create);
+        await using var _ = server;
+        var carol = server.Login("carol");
+        var dave = server.Login("dave");
+        var erin = server.Login("erin");
+        await using var adminDs = await ServerDataSource.OpenAsync(server.As(admin), AdminPw);
+        await adminDs.SaveFolderAsync(new Folder { Name = "Daten" });
+        await adminDs.CreateUserAsync(carol, null, ServerRole.User, "Start-Carol-1");
+        await adminDs.CreateUserAsync(dave, null, ServerRole.User, "Start-Dave-1");
+        await using (var daveDs = await ServerDataSource.OpenAsync(server.As(dave), "Start-Dave-1")) { } // danach „offline“
+
+        // Befördern ändert nur die Rolle; Bestätigung erst mit dem Fingerabdruck, den carol nennt.
+        await adminDs.SetUserRoleAsync(carol, ServerRole.Admin);
+        await using var carolDs = await ServerDataSource.OpenAsync(server.As(carol), "Start-Carol-1");
+        Assert.False(carolDs.IsConfirmedAdmin);
+        await Assert.ThrowsAsync<DataSourceException>(() => adminDs.ConfirmAdminAsync(carol, "0000-0000-0000-0000"));
+        await adminDs.ConfirmAdminAsync(carol, carolDs.OwnFingerprint!.ToLowerInvariant());
+        await Assert.ThrowsAsync<DataSourceException>(() => adminDs.ConfirmAdminAsync(carol, carolDs.OwnFingerprint!)); // schon bestätigt
+        await carolDs.SyncNowAsync();
+        Assert.True(carolDs.IsConfirmedAdmin);
+        // Sich selbst herabstufen geht nicht (seine Bestätigungen würden sonst ungültig).
+        await Assert.ThrowsAsync<DataSourceException>(() => carolDs.SetUserRoleAsync(carol, ServerRole.User));
+
+        // carol legt einen Benutzer an und wechselt den Schlüssel.
+        await carolDs.CreateUserAsync(erin, null, ServerRole.User, "Start-Erin-1");
+        await carolDs.RotateKeyAsync();
+        await using (var daveDs = await ServerDataSource.OpenAsync(server.As(dave), "Start-Dave-1"))
+            Assert.Single(await daveDs.GetFoldersAsync());
+
+        // Herabstufen: Ihre Bestätigungen werden neu unterschrieben, der nächste Wechsel klappt für alle.
+        await adminDs.SetUserRoleAsync(carol, ServerRole.User);
+        Assert.False((await adminDs.GetUsersAsync()).Single(u => u.Login == carol).ConfirmedAdmin);
+        await adminDs.RotateKeyAsync();
+        await using (var erinDs = await ServerDataSource.OpenAsync(server.As(erin), "Start-Erin-1"))
+            Assert.Single(await erinDs.GetFoldersAsync());
+        await using (var daveDs = await ServerDataSource.OpenAsync(server.As(dave), "Start-Dave-1"))
+            Assert.Single(await daveDs.GetFoldersAsync());
+        await carolDs.SyncNowAsync();
+        Assert.False(carolDs.IsConfirmedAdmin);
+    }
+
+    public static async Task Unconfirmed_Admin_Cannot_Sign(Func<ITestServer> create)
+    {
+        var (server, admin) = await SetUpAsync(create);
+        await using var _ = server;
+        var carol = server.Login("carol");
+        var anna = server.Login("anna");
+        await using var adminDs = await ServerDataSource.OpenAsync(server.As(admin), AdminPw);
+        await adminDs.CreateUserAsync(carol, null, ServerRole.Admin, "Start-Carol-1");
+        await adminDs.CreateUserAsync(anna, null, ServerRole.User, "Start-Anna-1");
+        await using var carolDs = await ServerDataSource.OpenAsync(server.As(carol), "Start-Carol-1");
+        Assert.True(carolDs.IsAdmin);
+        Assert.False(carolDs.IsConfirmedAdmin);
+        await Assert.ThrowsAsync<DataSourceException>(() => carolDs.CreateUserAsync(server.Login("dora"), null, ServerRole.User, "Start-Dora-1"));
+        await Assert.ThrowsAsync<DataSourceException>(() => carolDs.ResetUserPasswordAsync(anna, "Reset-Anna-12"));
+        await Assert.ThrowsAsync<DataSourceException>(() => carolDs.SetUserRoleAsync(anna, ServerRole.ReadOnly));
+        await Assert.ThrowsAsync<DataSourceException>(() => carolDs.RemoveUserAsync(anna));
+        await Assert.ThrowsAsync<DataSourceException>(() => carolDs.RotateKeyAsync());
+        await Assert.ThrowsAsync<DataSourceException>(() => carolDs.ConfirmAdminAsync(carol, carolDs.OwnFingerprint!));
+    }
+
+    public static async Task Admin_Password_Reset_Drops_Confirmation(Func<ITestServer> create)
+    {
+        var (server, admin) = await SetUpAsync(create);
+        await using var _ = server;
+        var carol = server.Login("carol");
+        await using var adminDs = await ServerDataSource.OpenAsync(server.As(admin), AdminPw);
+        await adminDs.CreateUserAsync(carol, null, ServerRole.Admin, "Start-Carol-1");
+        string first;
+        await using (var carolDs = await ServerDataSource.OpenAsync(server.As(carol), "Start-Carol-1"))
+        {
+            first = carolDs.OwnFingerprint!;
+            await adminDs.ConfirmAdminAsync(carol, first);
+        }
+        Assert.True((await adminDs.GetUsersAsync()).Single(u => u.Login == carol).ConfirmedAdmin);
+
+        await adminDs.ResetUserPasswordAsync(carol, "Reset-Carol-12");
+        var row = (await adminDs.GetUsersAsync()).Single(u => u.Login == carol);
+        Assert.False(row.ConfirmedAdmin);
+        Assert.Null(row.Fingerprint);
+
+        await using var carol2 = await ServerDataSource.OpenAsync(server.As(carol), "Reset-Carol-12");
+        Assert.False(carol2.IsConfirmedAdmin);
+        Assert.NotEqual(first, carol2.OwnFingerprint);
+        await Assert.ThrowsAsync<DataSourceException>(() => adminDs.ConfirmAdminAsync(carol, first));
+        await adminDs.ConfirmAdminAsync(carol, carol2.OwnFingerprint!);
+        await adminDs.RotateKeyAsync();
+    }
+
+    public static async Task Ssh_Key_Bound_To_Folder_Follows_Folder_Acl(Func<ITestServer> create)
+    {
+        var (server, admin) = await SetUpAsync(create);
+        await using var _ = server;
+        await using var adminDs = await ServerDataSource.OpenAsync(server.As(admin), AdminPw);
+        var secretFolder = new Folder { Name = "Kunde A" };
+        await adminDs.SaveFolderAsync(secretFolder);
+        var anna = server.Login("anna");
+        var bert = server.Login("bert");
+        await adminDs.CreateUserAsync(anna, null, ServerRole.User, "Start-Anna-1");
+        await adminDs.CreateUserAsync(bert, null, ServerRole.User, "Start-Bert-1");
+        await adminDs.SetFolderAclAsync(secretFolder.Id, [new FolderAclMember(anna, CanEdit: true)]);
+
+        var pem = "-----BEGIN OPENSSH PRIVATE KEY-----\nx\n-----END OPENSSH PRIVATE KEY-----";
+        var bound = new SshKey { Name = "Kunde-A-Root", FolderId = secretFolder.Id };
+        var shared = new SshKey { Name = "Alle" };
+        await adminDs.SaveSshKeyAsync(bound, new SshKeySecret(pem, null));
+        await adminDs.SaveSshKeyAsync(shared, new SshKeySecret(pem, null));
+        Assert.Equal(secretFolder.Id, (await adminDs.GetSshKeysAsync()).Single(k => k.Id == bound.Id).FolderId);
+
+        await using var annaDs = await ServerDataSource.OpenAsync(server.As(anna), "Start-Anna-1");
+        await using var bertDs = await ServerDataSource.OpenAsync(server.As(bert), "Start-Bert-1");
+        Assert.Equal(2, (await annaDs.GetSshKeysAsync()).Count);
+        Assert.NotNull(await annaDs.GetSshKeySecretAsync(bound.Id));
+
+        // Bert sieht den gebundenen Schlüssel nicht – der Server liefert ihn gar nicht aus.
+        Assert.Equal("Alle", Assert.Single(await bertDs.GetSshKeysAsync()).Name);
+        Assert.Null(await bertDs.GetSshKeySecretAsync(bound.Id));
+
+        // Bert kann auch keinen Schlüssel in den Ordner legen: Der Server lehnt ab (je nachdem, ob gerade ein Abgleich im
+        // Hintergrund läuft, kommt das als Fehler oder als Hinweis an), der Schlüssel landet nirgends.
+        var injected = new SshKey { Name = "Eingeschleust", FolderId = secretFolder.Id };
+        try { await bertDs.SaveSshKeyAsync(injected, new SshKeySecret(pem, null)); }
+        catch (DataSourceException) { }
+        await adminDs.SyncNowAsync();
+        Assert.DoesNotContain(await adminDs.GetSshKeysAsync(), k => k.Id == injected.Id);
+        Assert.DoesNotContain(await bertDs.GetSshKeysAsync(), k => k.Id == injected.Id);
+
+        // Zuordnung auf einen gesperrten Ordner nimmt den Schlüssel bei Bert aus der lokalen Kopie.
+        var sharedNow = (await adminDs.GetSshKeysAsync()).Single(k => k.Id == shared.Id);
+        sharedNow.FolderId = secretFolder.Id;
+        await adminDs.SaveSshKeyAsync(sharedNow, null);
+        await bertDs.SyncNowAsync();
+        Assert.Empty(await bertDs.GetSshKeysAsync());
+
+        // Bindung lösen → wieder für alle.
+        var boundNow = (await adminDs.GetSshKeysAsync()).Single(k => k.Id == bound.Id);
+        boundNow.FolderId = null;
+        await adminDs.SaveSshKeyAsync(boundNow, null);
+        await bertDs.SyncNowAsync();
+        Assert.Equal("Kunde-A-Root", Assert.Single(await bertDs.GetSshKeysAsync()).Name);
+        Assert.NotNull(await bertDs.GetSshKeySecretAsync(bound.Id));
     }
 }

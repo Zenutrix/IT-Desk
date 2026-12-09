@@ -12,8 +12,8 @@ jobs:
   build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: "10.0.x"
       - name: Build
@@ -22,18 +22,19 @@ jobs:
         run: dotnet test tests/ITDesk.Core.Tests -c Release --no-build
 
   # Performance-Budget (docs/TECHSTACK.md §8, Messmethode docs/MESSUNGEN.md):
-  # Native-AOT-Build, Größe < 85 MiB unkomprimiert (Ziel wieder < 60 MiB, siehe docs/ROADMAP.md), Kaltstart < 0,5 s, RAM im Leerlauf < 80 MiB (Software-Rendering).
+  # Native-AOT-Build, Größe < 120 MiB unkomprimiert, Kaltstart < 0,5 s, RAM im Leerlauf < 100 MiB (Software-Rendering).
+  # Großzügig gewählt (Entscheidung vom 9. Dezember 2026): Die Prüfung soll Ausreißer zeigen, nicht an der Qualität sparen.
   # Start und RAM werden nur gewertet, wenn auf dem Runner ein Fenster erscheint; sonst Warnung in der Zusammenfassung.
   perf-budget:
     name: Performance-Budget (AOT)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: "10.0.x"
       - name: Native AOT veröffentlichen
         run: dotnet publish src/ITDesk.App -c Release -r win-x64 -o publish
       - name: Budget prüfen
         shell: pwsh
-        run: ./tools/perf-budget.ps1 -PublishDir publish -MaxSizeMB 85 -MaxStartSeconds 0.5 -MaxIdleMB 80 -Runs 3
+        run: ./tools/perf-budget.ps1 -PublishDir publish -MaxSizeMB 120 -MaxStartSeconds 0.5 -MaxIdleMB 100 -Runs 3

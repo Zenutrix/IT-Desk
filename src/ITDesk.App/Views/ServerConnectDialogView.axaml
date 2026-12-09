@@ -71,6 +71,46 @@
         <TextBlock Text="{Binding Error}" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" Margin="0,12,0,0"
                    IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
 
+        <!-- Team-Schlüssel nicht über die Schlüsselkette bestätigt: nur auf ausdrücklichen Wunsch neu vertrauen -->
+        <Border IsVisible="{Binding KeyChanged}" Margin="0,12,0,0" Padding="12" CornerRadius="6"
+                BorderBrush="{DynamicResource DangerBrush}" BorderThickness="1">
+            <StackPanel Spacing="8">
+                <TextBlock TextWrapping="Wrap" FontSize="12"
+                           Text="Vertraue dem neuen Schlüssel nur, wenn du sicher weißt, dass die Datenbank absichtlich neu eingerichtet wurde (frag im Zweifel den Administrator). Sonst könnten deine Eingaben für Unbefugte lesbar werden." />
+                <Button Classes="danger" Content="Datenbank wurde neu eingerichtet – neuem Schlüssel vertrauen" Command="{Binding TrustNewKeyCommand}"
+                        CornerRadius="6" Padding="12,7" HorizontalAlignment="Left" />
+            </StackPanel>
+        </Border>
+
+        <!-- Abgeleitetes Login abgelehnt: falsches Passwort oder Konto aus älterer Version. Altes Verfahren nur auf ausdrücklichen Wunsch. -->
+        <Border IsVisible="{Binding LegacyLogin}" Margin="0,12,0,0" Padding="12" CornerRadius="6"
+                BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1">
+            <StackPanel Spacing="8">
+                <TextBlock TextWrapping="Wrap" FontSize="12"
+                           Text="Prüf zuerst das Passwort. Nur wenn es stimmt und dein Konto aus einer älteren IT-Desk-Version stammt: Für die einmalige Umstellung geht dein Passwort einmal an den Datenbankserver. Mach das nur, wenn du dem Betreiber dieses Servers vertraust. Danach sieht der Server dein Passwort nie wieder. Willst du mit einem Administratorkonto des Datenbankservers eine neue Datenbank vorbereiten, nimm stattdessen „Server einrichten …“." />
+                <Button Content="Konto einmalig umstellen und anmelden" Command="{Binding AllowLegacyLoginCommand}"
+                        CornerRadius="6" Padding="12,7" HorizontalAlignment="Left" />
+            </StackPanel>
+        </Border>
+
+        <!-- Datenbank aus älterer Version: Der erste Administrator bestätigt einmal ausdrücklich, wer Zugang hat. -->
+        <Border IsVisible="{Binding HasTrustUsers}" Margin="0,12,0,0" Padding="12" CornerRadius="6"
+                BorderBrush="{DynamicResource DangerBrush}" BorderThickness="1">
+            <StackPanel Spacing="8">
+                <TextBlock TextWrapping="Wrap" FontSize="12"
+                           Text="Diese Benutzer behalten ihren Zugang auch über künftige Schlüsselwechsel. Bestätige nur, wenn du jeden Namen kennst und er hier hingehört. Ein unbekannter Name kann bedeuten, dass jemand die Datenbank verändert hat." />
+                <ItemsControl ItemsSource="{Binding TrustUsers}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="x:String">
+                            <TextBlock Text="{Binding}" FontWeight="SemiBold" Margin="8,1" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Button Classes="danger" Content="Diese Benutzer bestätigen und anmelden" Command="{Binding ConfirmTrustUsersCommand}"
+                        CornerRadius="6" Padding="12,7" HorizontalAlignment="Left" />
+            </StackPanel>
+        </Border>
+
         <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,20,0,0">
             <Button Classes.primary="{Binding NeedsSetup}" Content="Server einrichten …" Command="{Binding RequestSetupCommand}" CornerRadius="6" Padding="14,7"
                     ToolTip.Tip="Leere Datenbank für IT-Desk vorbereiten (Schema, Rollen, erster Administrator)" />

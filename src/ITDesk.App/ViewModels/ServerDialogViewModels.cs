@@ -202,14 +202,69 @@ public sealed partial class ServerConnectDialogViewModel : ServerDialogBase
         CancelCommand.Execute(null);
     }
 
+    /// <summary>Der Team-Schlüssel auf dem Server ist nicht über die Schlüsselkette bestätigt.</summary>
+    [ObservableProperty]
+    public partial bool KeyChanged { get; set; }
+
+    /// <summary>Nur auf ausdrücklichen Wunsch: Vertrauen zurücksetzen und mit dem Schlüssel auf dem Server neu anmelden.</summary>
+    [RelayCommand]
+    private void TrustNewKey()
+    {
+        if (BuildProfile(Username.Trim().ToLowerInvariant()) is not { } profile) return;
+        ServerDataSource.ForgetTeamKey(profile);
+        KeyChanged = false;
+        Error = "Der bisherige Team-Schlüssel ist vergessen. Klick auf „Verbinden“, um den Schlüssel auf dem Server zu übernehmen.";
+    }
+
+    /// <summary>Der Server lehnt das abgeleitete Login ab: falsches Passwort oder Konto aus einer älteren Version.</summary>
+    [ObservableProperty]
+    public partial bool LegacyLogin { get; set; }
+
+    private bool _allowLegacyLogin;
+
+    /// <summary>Nur auf ausdrücklichen Wunsch: einmal mit dem alten Verfahren anmelden und das Login dabei umstellen.</summary>
+    [RelayCommand]
+    private async Task AllowLegacyLogin()
+    {
+        _allowLegacyLogin = true;
+        try { await ConfirmCommand.ExecuteAsync(null); }
+        finally { _allowLegacyLogin = false; }
+    }
+
+    /// <summary>
+    /// Übergang einer älteren Datenbank: Diese Benutzer würden als erster Administrator bestätigt. Erst nach ausdrücklicher
+    /// Zustimmung (<see cref="ConfirmTrustUsersCommand"/>) geht die Liste an den Server.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasTrustUsers))]
+    public partial IReadOnlyList<string>? TrustUsers { get; set; }
+
+    public bool HasTrustUsers => TrustUsers is { Count: > 0 };
+
+    private IReadOnlyList<string>? _confirmedUsers;
+
+    [RelayCommand]
+    private async Task ConfirmTrustUsers()
+    {
+        _confirmedUsers = TrustUsers;
+        try { await ConfirmCommand.ExecuteAsync(null); }
+        finally { _confirmedUsers = null; }
+    }
+
     protected override async Task<bool> ValidateAsync()
     {
-        NeedsSetup = false;
         if (BuildProfile(Username.Trim().ToLowerInvariant()) is not { } profile) return false;
+        // Erst prüfen, dann Hinweise zurücksetzen: Sonst verschwindet der Umstellungs-Hinweis bei leerem Passwortfeld
+        // (z. B. nach fehlgeschlagener Anmeldung mit gemerktem Passwort) und muss erneut ausgelöst werden.
         if (Password.Length == 0) { Error = "Bitte das Passwort eingeben."; return false; }
+        NeedsSetup = false;
+        KeyChanged = false;
+        LegacyLogin = false;
+        var confirmed = _confirmedUsers;
+        TrustUsers = null;
         try
         {
-            Opened = await ServerDataSource.OpenAsync(profile, Password);
+            Opened = await ServerDataSource.OpenAsync(profile, Password, allowLegacyLogin: _allowLegacyLogin, confirmedUsers: confirmed);
             if (RememberPassword && CanRemember) Services.CredentialStore.Set(Opened.Location, Password);
             else Services.CredentialStore.Forget(Opened.Location);
             Password = "";
@@ -235,6 +290,21 @@ public sealed partial class ServerConnectDialogViewModel : ServerDialogBase
             Password = "";
             UpdateRequired = ex;
             CancelCommand.Execute(null);
+        }
+        catch (TeamKeyChangedException ex)
+        {
+            Error = ex.Message;
+            KeyChanged = true;
+        }
+        catch (LegacyLoginException ex)
+        {
+            Error = ex.Message;
+            LegacyLogin = true;
+        }
+        catch (StartTrustRequiredException ex)
+        {
+            Error = ex.Message;
+            TrustUsers = ex.Logins;
         }
         catch (Exception ex) when (ex is DataSourceException or ArgumentException or InvalidDataSourceException)
         {
@@ -394,11 +464,19 @@ public sealed partial class ServerSetupDialogViewModel : ServerDialogBase
         if (path is null) return;
         try
         {
-            await File.WriteAllTextAsync(path, ServerProviders.For(Kind).GenerateScript(Database.Trim(), AdminLogin.Trim(), AdminPassword));
+            var login = AdminLogin.Trim();
+            var script = await Task.Run(() => ServerProviders.For(Kind).GenerateScript(Database.Trim(), login, AdminPassword));
+            await File.WriteAllTextAsync(path, script);
             ProbeOk = true;
-            ProbeText = IsSqlServer
-                ? $"SQL-Skript gespeichert: {path}. Das Administrator-Passwort steht nicht darin – der DBA übergibt es beim Ausführen (sqlcmd -v ITDESK_ADMIN_PASSWORD=…). Danach mit „Mit Server verbinden“ als {AdminLogin.Trim()} anmelden."
-                : $"SQL-Skript gespeichert: {path}. Es enthält nur den Hash des Administrator-Passworts. Nach dem Einspielen mit „Mit Server verbinden“ als {AdminLogin.Trim()} anmelden.";
+            if (IsSqlServer)
+            {
+                // Der DBA bekommt nur das abgeleitete Login-Passwort, nie das Passwort des Administrators.
+                var dbPassword = await Task.Run(() => ITDesk.Crypto.DbCredential.Derive(AdminPassword, login));
+                ProbeText = $"SQL-Skript gespeichert: {path}. Der DBA übergibt beim Ausführen dieses Login-Passwort: sqlcmd -v ITDESK_ADMIN_PASSWORD=\"{dbPassword}\". " +
+                            $"Es ist aus deinem Passwort abgeleitet und verrät es nicht. Danach mit „Mit Server verbinden“ als {login} mit deinem eigenen Passwort anmelden.";
+            }
+            else
+                ProbeText = $"SQL-Skript gespeichert: {path}. Es enthält nur einen Hash, der aus deinem Passwort abgeleitet ist. Nach dem Einspielen mit „Mit Server verbinden“ als {login} anmelden.";
         }
         catch (Exception ex)
         {
@@ -464,6 +542,10 @@ public sealed partial class ChangePasswordDialogViewModel(ServerDataSource sourc
         ? "Du meldest dich zum ersten Mal mit dem Startpasswort des Administrators an. Lege jetzt ein eigenes Passwort fest – es gilt für die Anmeldung am Server und schützt deinen persönlichen Schlüssel."
         : "Das Passwort gilt für die Anmeldung am Server und schützt deinen persönlichen Schlüssel. Niemand sonst kennt es – auch der Administrator nicht.";
 
+    /// <summary>„Mein Konto“: eigener Fingerabdruck, den man beim Befördern zum Administrator nennt.</summary>
+    public string? Fingerprint => source.OwnFingerprint;
+    public bool HasFingerprint => Fingerprint is not null;
+
     [ObservableProperty]
     public partial string CurrentPassword { get; set; } = "";
 
@@ -517,7 +599,31 @@ public sealed partial class ServerUserRow : ObservableObject
     public string Details => (IsSelf ? "Du · " : "")
         + (User.MustChangePassword ? "Startpasswort noch nicht geändert · " : "")
         + $"angelegt {User.CreatedAt.ToLocalTime():dd.MM.yyyy} von {User.CreatedBy}";
+
+    // ── Administrator-Bestätigung ──
+    public bool IsAdminRow => User.Role == ServerRole.Admin;
+    public string? AdminStatus => !IsAdminRow ? null
+        : User.ConfirmedAdmin ? $"Bestätigter Administrator · Fingerabdruck {User.Fingerprint}"
+        // Den Fingerabdruck eines unbestätigten Kontos nicht zeigen: Er stammt aus der Datenbank und soll vom Benutzer selbst kommen.
+        : User.Fingerprint is not null ? "Noch nicht bestätigt · Lass dir den Fingerabdruck vom Benutzer nennen"
+        : "Noch nicht bestätigt · Fingerabdruck entsteht bei der ersten Anmeldung";
+    public bool HasAdminStatus => AdminStatus is not null;
+    public bool NeedsConfirmation => IsAdminRow && !User.ConfirmedAdmin;
+    public Avalonia.Media.FontWeight StatusWeight => NeedsConfirmation ? Avalonia.Media.FontWeight.SemiBold : Avalonia.Media.FontWeight.Normal;
+
+    /// <summary>Bestätigen geht, wenn ein Fingerabdruck vorliegt und das eigene Konto bestätigt ist.</summary>
+    public bool CanConfirm => NeedsConfirmation && User.Fingerprint is not null && IsOther && _owner.CanSign;
+
+    /// <summary>Fingerabdruck, den der Benutzer selbst nennt (nicht vom Bildschirm abschreiben).</summary>
+    [ObservableProperty]
+    public partial string ConfirmFingerprint { get; set; } = "";
+
+    [RelayCommand]
+    private Task Confirm() => _owner.ConfirmAdminAsync(this, ConfirmFingerprint);
     public IReadOnlyList<RoleOption> Roles => RoleOption.All;
+
+    /// <summary>Die eigene Rolle ändert ein anderer Administrator (sonst entfielen die eigenen Bestätigungen).</summary>
+    public bool CanChangeRole => IsOther;
 
     [ObservableProperty]
     public partial RoleOption SelectedRole { get; set; }
@@ -574,6 +680,14 @@ public sealed partial class ServerUsersDialogViewModel : DialogViewModel
     public override Avalonia.Thickness ContentPadding => new(0);
     public string SourceText => $"{_source.Profile.DisplayName} · angemeldet als {_source.Login}";
 
+    /// <summary>Eigenes Konto darf signieren (Benutzer anlegen, zurücksetzen, Rollen ändern, entfernen, bestätigen).</summary>
+    public bool CanSign => _source.IsConfirmedAdmin;
+    public bool CannotSign => !CanSign;
+
+    /// <summary>Mit nur einem bestätigten Administrator gibt es nach dessen Ausfall keinen Weg zurück außer neu einzurichten.</summary>
+    public bool FewConfirmedAdmins => CanSign && Users.Count(u => u.User.ConfirmedAdmin) < 2;
+    public string OwnFingerprintText => _source.OwnFingerprint is { } fp ? $"Dein Fingerabdruck: {fp}" : "";
+
     public ObservableCollection<ServerUserRow> Users { get; } = [];
     public IReadOnlyList<RoleOption> Roles => RoleOption.All;
 
@@ -627,6 +741,9 @@ public sealed partial class ServerUsersDialogViewModel : DialogViewModel
             var users = await _source.GetUsersAsync();
             Users.Clear();
             foreach (var u in users) Users.Add(new ServerUserRow(this, u, u.Login == _source.Login));
+            OnPropertyChanged(nameof(CanSign));
+            OnPropertyChanged(nameof(CannotSign));
+            OnPropertyChanged(nameof(FewConfirmedAdmins));
         }
         catch (Exception ex)
         {
@@ -662,9 +779,24 @@ public sealed partial class ServerUsersDialogViewModel : DialogViewModel
     {
         Error = null;
         Notice = null;
+        var wasAdmin = row.User.Role == ServerRole.Admin;
         var ok = await RunAsync(() => _source.SetUserRoleAsync(row.Login, role));
-        if (ok) Notice = $"„{row.Login}“ hat jetzt die Rolle „{RoleOption.For(role).Name}“.";
-        return ok;
+        if (!ok) return false;
+        Notice = role == ServerRole.Admin && !wasAdmin
+            ? $"„{row.Login}“ ist jetzt Administrator, muss aber noch bestätigt werden: Lass dir den Fingerabdruck von „{row.Login}“ nennen " +
+              "(steht bei ihm unter Passwort ändern → Mein Konto) und trag ihn in seiner Zeile ein."
+            : $"„{row.Login}“ hat jetzt die Rolle „{RoleOption.For(role).Name}“.";
+        await LoadAsync();
+        return true;
+    }
+
+    internal async Task ConfirmAdminAsync(ServerUserRow row, string fingerprint)
+    {
+        Error = null;
+        Notice = null;
+        if (string.IsNullOrWhiteSpace(fingerprint)) { Error = $"Bitte den Fingerabdruck eintragen, den dir „{row.Login}“ nennt."; return; }
+        if (await RunAsync(async () => { await _source.ConfirmAdminAsync(row.Login, fingerprint); await LoadAsync(); }))
+            Notice = $"„{row.Login}“ ist jetzt bestätigter Administrator.";
     }
 
     internal async Task ResetPasswordAsync(ServerUserRow row)

@@ -16,6 +16,12 @@ public sealed class UserKeyMaterial
     public required byte[] Salt { get; init; }
     public int MemoryKiB { get; init; }
     public int Passes { get; init; }
+
+    /// <summary>Öffentlicher Ed25519-Signaturschlüssel (32 Byte); <c>null</c>, solange der Benutzer noch keinen erzeugt hat.</summary>
+    public byte[]? SigningPublicKey { get; init; }
+
+    /// <summary>Privater Ed25519-Schlüssel, mit derselben Argon2id-Ableitung wie <see cref="WrappedPrivateKey"/> verpackt.</summary>
+    public byte[]? WrappedSigningKey { get; init; }
 }
 
 /// <summary>
@@ -26,14 +32,17 @@ public sealed class UserKeyMaterial
 /// <item>Der Team-Schlüssel liegt pro Benutzer verpackt vor: ephemeres X25519 + HKDF-SHA256 + XChaCha20-Poly1305 („Sealed Box“).
 ///   Admins können ihn so für neue Benutzer verpacken, ohne deren Passwort zu kennen.</item>
 /// </list>
-/// Die Datenbank sieht nie Passwörter, private Schlüssel oder den Team-Schlüssel im Klartext.
+/// Die Datenbank sieht nie Passwörter, private Schlüssel oder den Team-Schlüssel im Klartext. Für das Datenbank-Login
+/// bekommt sie nur einen mit Argon2id abgeleiteten Wert (<see cref="DbCredential"/>).
 /// </summary>
 public static class TeamCrypto
 {
     private static readonly KeyAgreementAlgorithm X25519 = KeyAgreementAlgorithm.X25519;
     private static readonly AeadAlgorithm Aead = AeadAlgorithm.XChaCha20Poly1305;
     private static readonly KeyDerivationAlgorithm Hkdf = KeyDerivationAlgorithm.HkdfSha256;
+    private static readonly SignatureAlgorithm Ed25519 = SignatureAlgorithm.Ed25519;
     private static readonly byte[] PrivateKeyAad = "itdesk:user-private-key:v1"u8.ToArray();
+    private static readonly byte[] SigningKeyAad = "itdesk:user-signing-key:v1"u8.ToArray();
     private const string WrapInfo = "itdesk:team-vault-key:v1";
 
     /// <summary>Neues Schlüsselpaar für einen Benutzer, privater Teil mit <paramref name="password"/> geschützt.</summary>
@@ -60,19 +69,60 @@ public static class TeamCrypto
         }
     }
 
-    /// <summary>Privaten Schlüssel mit einem neuen Passwort schützen (Passwort ändern). Wirft bei falschem altem Passwort.</summary>
+    /// <summary>
+    /// Persönlichen Signaturschlüssel erzeugen. Das geschieht nur auf dem Rechner des Benutzers selbst (mit seinem Passwort),
+    /// damit niemand sonst ihn kennt – auch nicht, wer das Konto angelegt hat. Wirft bei falschem Passwort.
+    /// </summary>
+    public static UserKeyMaterial AddSigningKey(UserKeyMaterial current, string password)
+    {
+        if (current.SigningPublicKey is not null) throw new InvalidOperationException("Der Benutzer hat schon einen Signaturschlüssel.");
+        using var kek = Vault.DeriveFromPassword(password, current.Salt, current.MemoryKiB, current.Passes);
+        var priv = Vault.OpenWith(kek, current.WrappedPrivateKey, PrivateKeyAad) ?? throw new WrongPasswordException();
+        try { CheckPublicKey(priv, current.PublicKey); }
+        finally { CryptographicOperations.ZeroMemory(priv); }
+
+        using var key = Key.Create(Ed25519, new KeyCreationParameters { ExportPolicy = KeyExportPolicies.AllowPlaintextExport });
+        var seed = key.Export(KeyBlobFormat.RawPrivateKey);
+        try
+        {
+            return new UserKeyMaterial
+            {
+                PublicKey = current.PublicKey, WrappedPrivateKey = current.WrappedPrivateKey, Salt = current.Salt,
+                MemoryKiB = current.MemoryKiB, Passes = current.Passes,
+                SigningPublicKey = key.PublicKey.Export(KeyBlobFormat.RawPublicKey),
+                WrappedSigningKey = Vault.SealWith(kek, seed, SigningKeyAad),
+            };
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(seed);
+        }
+    }
+
+    /// <summary>Private Schlüssel mit einem neuen Passwort schützen (Passwort ändern). Wirft bei falschem altem Passwort.</summary>
     public static UserKeyMaterial ChangePassword(UserKeyMaterial current, string oldPassword, string newPassword)
     {
         CheckPassword(newPassword);
-        var priv = OpenPrivateKey(current, oldPassword);
+        var (priv, seed) = OpenPrivateParts(current, oldPassword);
         try
         {
-            var (salt, sealedKey) = Vault.SealWithPassword(newPassword, priv, PrivateKeyAad, current.MemoryKiB, current.Passes);
-            return new UserKeyMaterial { PublicKey = current.PublicKey, WrappedPrivateKey = sealedKey, Salt = salt, MemoryKiB = current.MemoryKiB, Passes = current.Passes };
+            var salt = RandomNumberGenerator.GetBytes(16);
+            using var kek = Vault.DeriveFromPassword(newPassword, salt, current.MemoryKiB, current.Passes);
+            return new UserKeyMaterial
+            {
+                PublicKey = current.PublicKey,
+                WrappedPrivateKey = Vault.SealWith(kek, priv, PrivateKeyAad),
+                Salt = salt,
+                MemoryKiB = current.MemoryKiB,
+                Passes = current.Passes,
+                SigningPublicKey = current.SigningPublicKey,
+                WrappedSigningKey = seed is null ? null : Vault.SealWith(kek, seed, SigningKeyAad),
+            };
         }
         finally
         {
             CryptographicOperations.ZeroMemory(priv);
+            if (seed is not null) CryptographicOperations.ZeroMemory(seed);
         }
     }
 
@@ -84,18 +134,32 @@ public static class TeamCrypto
         finally { CryptographicOperations.ZeroMemory(raw); }
     }
 
-    /// <summary>Privaten Schlüssel für die Dauer der Sitzung entsperren. Wirft <see cref="WrongPasswordException"/> bei falschem Passwort.</summary>
+    /// <summary>Private Schlüssel für die Dauer der Sitzung entsperren. Wirft <see cref="WrongPasswordException"/> bei falschem Passwort.</summary>
     public static UserPrivateKey Unlock(UserKeyMaterial user, string password)
     {
-        var priv = OpenPrivateKey(user, password);
+        var (priv, seed) = OpenPrivateParts(user, password);
+        Key? key = null, signing = null;
         try
         {
-            var key = Key.Import(X25519, priv, KeyBlobFormat.RawPrivateKey, new KeyCreationParameters { ExportPolicy = KeyExportPolicies.None });
-            return new UserPrivateKey(key, user.PublicKey);
+            key = Key.Import(X25519, priv, KeyBlobFormat.RawPrivateKey, new KeyCreationParameters { ExportPolicy = KeyExportPolicies.None });
+            if (seed is not null)
+            {
+                signing = Key.Import(Ed25519, seed, KeyBlobFormat.RawPrivateKey, new KeyCreationParameters { ExportPolicy = KeyExportPolicies.None });
+                if (!signing.PublicKey.Export(KeyBlobFormat.RawPublicKey).AsSpan().SequenceEqual(user.SigningPublicKey))
+                    throw new InvalidDataSourceException("Der Signaturschlüssel passt nicht zum gespeicherten öffentlichen Schlüssel.");
+            }
+            return new UserPrivateKey(key, user.PublicKey, signing, user.SigningPublicKey);
+        }
+        catch
+        {
+            key?.Dispose();
+            signing?.Dispose();
+            throw;
         }
         finally
         {
             CryptographicOperations.ZeroMemory(priv);
+            if (seed is not null) CryptographicOperations.ZeroMemory(seed);
         }
     }
 
@@ -109,9 +173,34 @@ public static class TeamCrypto
     internal static byte[]? UnsealVaultKey(Key privateKey, ReadOnlySpan<byte> ownPublicKey, ReadOnlySpan<byte> blob, string login) =>
         Unseal(privateKey, ownPublicKey, blob, login);
 
-    private static byte[] OpenPrivateKey(UserKeyMaterial user, string password) =>
-        Vault.OpenWithPassword(password, user.Salt, user.WrappedPrivateKey, PrivateKeyAad, user.MemoryKiB, user.Passes)
-        ?? throw new WrongPasswordException();
+    // Öffentlichen Schlüssel aus dem privaten ableiten: Ein in der Datenbank ausgetauschter Schlüssel fällt auf, bevor
+    // irgendetwas damit geschrieben oder unterschrieben wird.
+    private static void CheckPublicKey(byte[] priv, byte[] expected)
+    {
+        using var key = Key.Import(X25519, priv, KeyBlobFormat.RawPrivateKey, new KeyCreationParameters { ExportPolicy = KeyExportPolicies.None });
+        if (!key.PublicKey.Export(KeyBlobFormat.RawPublicKey).AsSpan().SequenceEqual(expected))
+            throw new InvalidDataSourceException("Dein öffentlicher Schlüssel in der Datenbank wurde verändert. Melde dich nicht weiter an und kläre das mit dem " +
+                "Betreiber der Datenbank. Ein Administrator kann danach dein Passwort zurücksetzen.");
+    }
+
+    // Eine Argon2id-Ableitung für beide privaten Teile.
+    private static (byte[] Private, byte[]? SigningSeed) OpenPrivateParts(UserKeyMaterial user, string password)
+    {
+        if ((user.SigningPublicKey is null) != (user.WrappedSigningKey is null))
+            throw new InvalidDataSourceException("Der Signaturschlüssel des Benutzers ist unvollständig gespeichert.");
+        using var kek = Vault.DeriveFromPassword(password, user.Salt, user.MemoryKiB, user.Passes);
+        var priv = Vault.OpenWith(kek, user.WrappedPrivateKey, PrivateKeyAad) ?? throw new WrongPasswordException();
+        try { CheckPublicKey(priv, user.PublicKey); }
+        catch { CryptographicOperations.ZeroMemory(priv); throw; }
+        if (user.WrappedSigningKey is null) return (priv, null);
+        var seed = Vault.OpenWith(kek, user.WrappedSigningKey, SigningKeyAad);
+        if (seed is null)
+        {
+            CryptographicOperations.ZeroMemory(priv);
+            throw new InvalidDataSourceException("Der Signaturschlüssel des Benutzers lässt sich nicht öffnen.");
+        }
+        return (priv, seed);
+    }
 
     // Format: ephemerer öffentlicher Schlüssel (32) || Nonce (24) || Ciphertext + Tag
     private static byte[] Seal(ReadOnlySpan<byte> plaintext, ReadOnlySpan<byte> recipientPublicKey, string login)
@@ -157,14 +246,24 @@ public static class TeamCrypto
 public sealed class UserPrivateKey : IDisposable
 {
     private readonly Key _key;
+    private readonly Key? _signing;
 
-    internal UserPrivateKey(Key key, byte[] publicKey)
+    internal UserPrivateKey(Key key, byte[] publicKey, Key? signing, byte[]? signingPublicKey)
     {
         _key = key;
+        _signing = signing;
         PublicKey = publicKey;
+        SigningPublicKey = signingPublicKey;
     }
 
     public byte[] PublicKey { get; }
+
+    /// <summary>Öffentlicher Signaturschlüssel; <c>null</c>, wenn der Benutzer noch keinen hat.</summary>
+    public byte[]? SigningPublicKey { get; }
+
+    /// <summary>Mit dem persönlichen Signaturschlüssel signieren (Ed25519).</summary>
+    public byte[] Sign(ReadOnlySpan<byte> message) =>
+        SignatureAlgorithm.Ed25519.Sign(_signing ?? throw new InvalidOperationException("Für dieses Konto gibt es noch keinen Signaturschlüssel."), message);
 
     /// <summary>Team-Tresor aus dem für diesen Benutzer verpackten Schlüssel öffnen.</summary>
     public Vault OpenVault(byte[] wrappedVaultKey, string login)
@@ -175,5 +274,9 @@ public sealed class UserPrivateKey : IDisposable
         finally { CryptographicOperations.ZeroMemory(raw); }
     }
 
-    public void Dispose() => _key.Dispose();
+    public void Dispose()
+    {
+        _key.Dispose();
+        _signing?.Dispose();
+    }
 }

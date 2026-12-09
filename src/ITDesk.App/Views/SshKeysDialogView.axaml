@@ -12,7 +12,7 @@
                 <StackPanel>
                     <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" />
                     <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
-                               Text="Schlüssel liegen verschlüsselt in der Datenquelle und stehen allen Benutzern zur Verfügung. Zuordnung pro Sitzung im Sitzungseditor (Abschnitt SSH)." />
+                               Text="Schlüssel liegen verschlüsselt in der Datenquelle. Zuordnung pro Sitzung im Sitzungseditor (Abschnitt SSH)." />
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="16,0,0,0">
                     <Button Content="Aus Datei …" Command="{Binding ImportFileCommand}" CornerRadius="6" Padding="12,7" />
@@ -49,6 +49,19 @@
                             <TextBlock Text="{Binding Selected.Name, FallbackValue=''}" FontSize="16" FontWeight="SemiBold" />
                             <TextBlock Classes="muted" Text="{Binding Selected.Details, FallbackValue=''}" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0" />
                             <TextBlock Classes="muted" Text="{Binding Selected.Meta, FallbackValue=''}" FontSize="12" Margin="0,2,0,0" />
+
+                            <StackPanel IsVisible="{Binding ShowFolderBinding}">
+                                <TextBlock Classes="formLabel" Text="Sichtbar für" />
+                                <ComboBox ItemsSource="{Binding FolderOptions}" SelectedItem="{Binding SelectedFolder}" HorizontalAlignment="Stretch">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:FolderOption">
+                                            <TextBlock Text="{Binding Display}" TextTrimming="CharacterEllipsis" />
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                                <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0"
+                                           Text="Mit Ordner gelten dessen Berechtigungen: Wer den Ordner nicht sehen darf, sieht auch den Schlüssel nicht. Das setzt der Server durch." />
+                            </StackPanel>
 
                             <TextBlock Classes="formLabel" Text="Öffentlicher Schlüssel" />
                             <TextBox Text="{Binding SelectedPublicKey, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" Height="96"

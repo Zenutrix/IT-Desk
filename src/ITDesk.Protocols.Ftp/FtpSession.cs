@@ -426,7 +426,7 @@ public sealed class FtpSession(string host, int port, FtpSecurity security) : IR
                 .Select(f => f.Split('=', 2)).Where(f => f.Length == 2)
                 .GroupBy(f => f[0].ToLowerInvariant()).ToDictionary(g => g.Key, g => g.First()[1]);
             var type = facts.GetValueOrDefault("type", "file").ToLowerInvariant();
-            if (type is "cdir" or "pdir" || name is "." or ".." || name.Length == 0) continue;
+            if (type is "cdir" or "pdir" || !RemotePath.IsValidName(name)) continue;
             var isDir = type == "dir";
             var isLink = type.StartsWith("os.unix=slink", StringComparison.Ordinal) || type.StartsWith("os.unix=symlink", StringComparison.Ordinal);
             long.TryParse(facts.GetValueOrDefault("size"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var size);

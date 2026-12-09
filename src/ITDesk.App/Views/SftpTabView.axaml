@@ -113,7 +113,7 @@
             <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="vm:SftpRow">
                     <Grid ColumnDefinitions="26,*,100,140,110" Background="Transparent">
-                        <c:IconPath Data="{Binding Icon}" Stroke="{Binding IconBrush}" Width="15" Height="15" HorizontalAlignment="Left" />
+                        <c:IconPath Data="{Binding Icon}" Brush="{Binding IconBrush}" Width="15" Height="15" HorizontalAlignment="Left" />
                         <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                         <TextBlock Grid.Column="2" Text="{Binding SizeText}" Classes="muted" FontSize="12" TextAlignment="Right" VerticalAlignment="Center" />
                         <TextBlock Grid.Column="3" Text="{Binding ModifiedText}" Classes="muted" FontSize="12" Margin="16,0,0,0" VerticalAlignment="Center" />

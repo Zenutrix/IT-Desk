@@ -10,15 +10,15 @@
         <Border Padding="20,16" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1">
             <StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="10">
-                    <c:IconPath Data="{x:Static c:Icons.Notes}" Stroke="{DynamicResource AccentTextBrush}" Width="22" Height="22" />
+                    <c:IconPath Data="{x:Static c:Icons.Notes}" Brush="{DynamicResource AccentTextBrush}" Width="22" Height="22" />
                     <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
                     <ProgressBar IsIndeterminate="True" Width="60" MinWidth="60" Height="4" IsVisible="{Binding IsWorking}" VerticalAlignment="Center" />
                 </StackPanel>
                 <TextBlock Classes="muted" FontSize="12" Text="{Binding SourceText}" Margin="32,2,0,0" TextWrapping="Wrap" />
                 <Grid ColumnDefinitions="Auto,*,Auto" Margin="32,8,0,0">
                     <Panel Width="16" Height="16" Margin="0,0,8,0" VerticalAlignment="Center">
-                        <c:IconPath Data="{x:Static c:Icons.Shield}" Stroke="#2E9D5B" IsVisible="{Binding ChainOk}" Width="16" Height="16" />
-                        <c:IconPath Data="{x:Static c:Icons.Shield}" Stroke="#D9534F" IsVisible="{Binding ChainBroken}" Width="16" Height="16" />
+                        <c:IconPath Data="{x:Static c:Icons.Shield}" Brush="#2E9D5B" IsVisible="{Binding ChainOk}" Width="16" Height="16" />
+                        <c:IconPath Data="{x:Static c:Icons.Shield}" Brush="#D9534F" IsVisible="{Binding ChainBroken}" Width="16" Height="16" />
                     </Panel>
                     <TextBlock Grid.Column="1" Classes="muted" Text="{Binding ChainText}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"
                                IsVisible="{Binding !ChainBroken}" />

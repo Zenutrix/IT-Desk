@@ -154,6 +154,9 @@ public sealed partial class SshKeysDialogViewModel : DialogViewModel
     public SshKeysDialogViewModel(MainViewModel main)
     {
         _main = main;
+        ShowFolderBinding = main.SupportsKeyFolders;
+        _folderOptions = ShowFolderBinding ? main.KeyFolderOptions() : [];
+        FolderOptions = _folderOptions;
         Reload();
         AgentText = SshAgent.Describe() is { } a
             ? $"SSH-Agent erreichbar ({a}): {SshAgent.ListIdentities().Count} Schlüssel geladen."
@@ -185,7 +188,61 @@ public sealed partial class SshKeysDialogViewModel : DialogViewModel
 
     public string DeleteText => ConfirmDelete ? "Wirklich löschen?" : "Löschen";
 
-    partial void OnSelectedChanged(SshKeyRow? value) => ConfirmDelete = false;
+    partial void OnSelectedChanged(SshKeyRow? value)
+    {
+        ConfirmDelete = false;
+        _loadingFolder = true;
+        var folderId = value?.Key.FolderId;
+        // An einen Ordner gebunden, den es hier nicht (mehr) gibt: ehrlich anzeigen statt „Alle Benutzer“ vorzutäuschen.
+        // Der Server schränkt den Schlüssel weiter auf die Berechtigungen dieses Ordners ein.
+        var unknown = folderId is { } id && _folderOptions.All(o => o.Id != id)
+            ? new FolderOption(id, "Ordner gelöscht oder für dich nicht sichtbar", 0)
+            : null;
+        FolderOptions = unknown is null ? _folderOptions : [.. _folderOptions, unknown];
+        SelectedFolder = value is null ? null : unknown ?? FolderOptions.FirstOrDefault(o => o.Id == folderId) ?? FolderOptions.FirstOrDefault();
+        _loadingFolder = false;
+    }
+
+    // ---- Ordnerbindung (nur Server-Datenquellen) ----
+
+    private bool _loadingFolder;
+
+    public bool ShowFolderBinding { get; }
+
+    private readonly IReadOnlyList<FolderOption> _folderOptions;
+
+    /// <summary>„Alle Benutzer“ und alle Ordner: Ein gebundener Schlüssel gilt mit den Berechtigungen des Ordners.
+    /// Dazu ggf. der unbekannte Ordner des gewählten Schlüssels.</summary>
+    [ObservableProperty] public partial IReadOnlyList<FolderOption> FolderOptions { get; set; }
+
+    [ObservableProperty] public partial FolderOption? SelectedFolder { get; set; }
+
+    partial void OnSelectedFolderChanged(FolderOption? value)
+    {
+        if (!_loadingFolder && value is not null && Selected is { } row && row.Key.FolderId != value.Id)
+            _ = SaveFolderAsync(row.Key, value);
+    }
+
+    private async Task SaveFolderAsync(SshKey key, FolderOption folder)
+    {
+        if (_main.Source is not { } source) return;
+        var previous = key.FolderId;
+        key.FolderId = folder.Id;
+        try
+        {
+            await source.SaveSshKeyAsync(key, null);
+            Status = folder.Id is null
+                ? $"„{key.Name}“ steht wieder allen Benutzern der Datenquelle zur Verfügung."
+                : $"„{key.Name}“ sehen jetzt nur noch Benutzer, die den Ordner „{folder.Path}“ sehen dürfen.";
+        }
+        catch (Exception ex)
+        {
+            key.FolderId = previous;
+            Status = $"Zuordnung fehlgeschlagen: {ex.Message}";
+        }
+        await _main.ReloadLibraryAsync();
+        Reload(key.Id);
+    }
 
     // ---- Neuer Schlüssel (Bearbeitungsbereich) ----
 
@@ -280,7 +337,9 @@ public sealed partial class SshKeysDialogViewModel : DialogViewModel
         CancelEdit();
         await _main.ReloadLibraryAsync();
         Reload(key.Id);
-        Status = $"Schlüssel „{key.Name}“ gespeichert – steht allen Benutzern dieser Datenquelle zur Verfügung.";
+        Status = ShowFolderBinding
+            ? $"Schlüssel „{key.Name}“ gespeichert – steht allen Benutzern dieser Datenquelle zur Verfügung. Unter „Sichtbar für“ kannst du ihn auf einen Ordner beschränken."
+            : $"Schlüssel „{key.Name}“ gespeichert.";
     }
 
     [RelayCommand(CanExecute = nameof(HasSelection))]

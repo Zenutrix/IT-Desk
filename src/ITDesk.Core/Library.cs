@@ -19,6 +19,12 @@ public sealed class SshKey : ItemBase
 
     public bool HasPassphrase { get; set; }
 
+    /// <summary>
+    /// Nur Server-Datenquellen: Ordner, dessen Berechtigungen für den Schlüssel gelten (wer den Ordner nicht sehen darf, sieht
+    /// den Schlüssel nicht). <c>null</c>: für alle Benutzer der Datenquelle. Wie die Ordnerstruktur unverschlüsselt gespeichert.
+    /// </summary>
+    public Guid? FolderId { get; set; }
+
     public SshKey Clone() => (SshKey)MemberwiseClone();
 }
 

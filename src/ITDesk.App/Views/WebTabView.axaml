@@ -9,7 +9,7 @@
         <Border DockPanel.Dock="Top" Padding="8,6" Background="{DynamicResource ChromeBrush}" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1">
             <Grid ColumnDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto">
                 <Button Command="{Binding BackCommand}" Padding="7" ToolTip.Tip="Zurück" Background="Transparent" BorderThickness="0">
-                    <c:IconPath Data="M15,5 L8,12 L15,19" Width="15" Height="15" />
+                    <c:IconPath Data="{x:Static c:Icons.ChevronLeft}" Width="15" Height="15" />
                 </Button>
                 <Button Grid.Column="1" Command="{Binding ForwardCommand}" Padding="7" ToolTip.Tip="Vorwärts" Background="Transparent" BorderThickness="0">
                     <c:IconPath Data="{x:Static c:Icons.ChevronRight}" Width="15" Height="15" />

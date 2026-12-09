@@ -13,10 +13,10 @@ namespace ITDesk.Data.PostgreSql;
 public static class PgSchema
 {
     /// <summary>Schema-Stand, den dieses Programm erwartet und anlegen kann.</summary>
-    public const int CurrentVersion = 4;
+    public const int CurrentVersion = 5;
 
     /// <summary>Schema-Stand, den dieser Client dem Server meldet (Versionssperre per Row-Level-Security).</summary>
-    public const int ClientSchema = 3;
+    public const int ClientSchema = 4;
 
     /// <summary>Mindestversion des Programms für Datenbanken mit diesem Schema (Contract-Phase, docs/UPDATES.md).</summary>
     public const string MinAppVersion = "0.1.0";
@@ -52,7 +52,7 @@ public static class PgSchema
         public string Checksum => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Template.ReplaceLineEndings("\n"))))[..16];
     }
 
-    internal static readonly Migration[] Migrations = [new(1, Migration1), new(2, Migration2), new(3, Migration3), new(4, Migration4)];
+    internal static readonly Migration[] Migrations = [new(1, Migration1), new(2, Migration2), new(3, Migration3), new(4, Migration4), new(5, Migration5)];
 
     /// <summary>SQL einer Migration mit eingesetzten Rollen- und Datenbanknamen.</summary>
     internal static string Render(string template, string database, RoleNames roles) => template
@@ -631,5 +631,78 @@ public static class PgSchema
         CREATE UNIQUE INDEX ux_audit_seq ON itdesk.audit(seq);
         CREATE TRIGGER trg_audit_chain BEFORE INSERT ON itdesk.audit FOR EACH ROW EXECUTE FUNCTION itdesk.audit_chain();
         REVOKE ALL ON FUNCTION itdesk.audit_canon(bigint, timestamptz, text, text, text, text, bigint), itdesk.audit_chain() FROM PUBLIC;
+        """;
+
+    // ───────────────────────────── Migration 5 ─────────────────────────────
+    // Schutz vor untergeschobenen Schlüsseln (ersetzt die unveröffentlichte erste Fassung dieser Migration):
+    // - admin_log: signiertes, nur anhängendes Log der Administratoren (siehe AdminLog).
+    // - key_chain: jede Generation des Team-Schlüssels von einem Administrator aus dem Log unterschrieben (siehe KeyChain).
+    // - users: persönlicher Signaturschlüssel (vom Benutzer selbst erzeugt) und Bestätigung des öffentlichen Schlüssels
+    //   durch einen Administrator (key_proof, key_proof_by).
+    // Dazu Schlüssel der SSH-Bibliothek (objects) optional einem Ordner zuordnen: Sie unterliegen dann dessen Berechtigungen.
+
+    private const string Migration5 = """
+        CREATE TABLE itdesk.admin_log(
+          seq int PRIMARY KEY CHECK (seq >= 1),
+          action text NOT NULL CHECK (action IN ('add', 'remove')),
+          login text NOT NULL,
+          signing_key bytea CHECK (length(signing_key) = 32),
+          prev_hash bytea NOT NULL CHECK (length(prev_hash) = 32),
+          signer text NOT NULL,
+          signature bytea NOT NULL CHECK (length(signature) = 64),
+          created_at timestamptz NOT NULL DEFAULT now(),
+          created_by text NOT NULL DEFAULT session_user,
+          CHECK ((action = 'add') = (signing_key IS NOT NULL)));
+        CREATE TABLE itdesk.key_chain(
+          generation int PRIMARY KEY,
+          commitment bytea NOT NULL CHECK (length(commitment) = 32),
+          admin_seq int NOT NULL,
+          signer text NOT NULL,
+          signature bytea NOT NULL CHECK (length(signature) = 64),
+          created_at timestamptz NOT NULL DEFAULT now(),
+          created_by text NOT NULL DEFAULT session_user);
+        ALTER TABLE itdesk.admin_log ENABLE ROW LEVEL SECURITY;
+        ALTER TABLE itdesk.key_chain ENABLE ROW LEVEL SECURITY;
+        CREATE POLICY p_client ON itdesk.admin_log USING (itdesk.client_ok()) WITH CHECK (itdesk.client_ok());
+        CREATE POLICY p_client ON itdesk.key_chain USING (itdesk.client_ok()) WITH CHECK (itdesk.client_ok());
+        GRANT SELECT ON itdesk.admin_log, itdesk.key_chain TO {{READONLY}};
+        GRANT INSERT ON itdesk.admin_log, itdesk.key_chain TO {{ADMIN}};
+
+        ALTER TABLE itdesk.users
+          ADD COLUMN signing_key bytea CHECK (length(signing_key) = 32),
+          ADD COLUMN signing_private bytea,
+          ADD COLUMN key_proof bytea,
+          ADD COLUMN key_proof_by text;
+        GRANT UPDATE (signing_key, signing_private) ON itdesk.users TO {{READONLY}};
+
+        -- Den eigenen Signaturschlüssel setzt ein Benutzer nur einmal; ändern oder löschen dürfen ihn nur Administratoren
+        -- (Passwort zurücksetzen). Schützt vor Versehen; gegen den Datenbankbetreiber hilft der Fingerabdruck-Vergleich.
+        CREATE FUNCTION itdesk.users_signing_guard() RETURNS trigger LANGUAGE plpgsql AS $f$
+        BEGIN
+          IF OLD.signing_key IS NOT NULL AND NEW.signing_key IS DISTINCT FROM OLD.signing_key AND NOT itdesk.is_admin() THEN
+            RAISE EXCEPTION 'Der Signaturschlüssel kann nur von einem Administrator geändert werden.' USING ERRCODE = '42501';
+          END IF;
+          RETURN NEW;
+        END
+        $f$;
+        REVOKE ALL ON FUNCTION itdesk.users_signing_guard() FROM PUBLIC;
+        CREATE TRIGGER trg_users_signing BEFORE UPDATE OF signing_key ON itdesk.users FOR EACH ROW EXECUTE FUNCTION itdesk.users_signing_guard();
+
+        ALTER TABLE itdesk.objects ADD COLUMN folder_id uuid;
+        CREATE INDEX ix_objects_folder ON itdesk.objects(folder_id);
+        CREATE POLICY p_acl_select ON itdesk.objects AS RESTRICTIVE FOR SELECT
+          USING (folder_id IS NULL OR folder_id NOT IN (SELECT itdesk.acl_denied(false)));
+        CREATE POLICY p_acl_insert ON itdesk.objects AS RESTRICTIVE FOR INSERT
+          WITH CHECK (folder_id IS NULL OR folder_id NOT IN (SELECT itdesk.acl_denied(true)));
+        CREATE POLICY p_acl_update ON itdesk.objects AS RESTRICTIVE FOR UPDATE
+          USING (folder_id IS NULL OR folder_id NOT IN (SELECT itdesk.acl_denied(true)))
+          WITH CHECK (folder_id IS NULL OR folder_id NOT IN (SELECT itdesk.acl_denied(true)));
+        CREATE POLICY p_acl_delete ON itdesk.objects AS RESTRICTIVE FOR DELETE
+          USING (folder_id IS NULL OR folder_id NOT IN (SELECT itdesk.acl_denied(true)));
+        CREATE TRIGGER trg_objects_move AFTER UPDATE OF folder_id ON itdesk.objects FOR EACH ROW
+          WHEN (OLD.folder_id IS DISTINCT FROM NEW.folder_id) EXECUTE FUNCTION itdesk.bump_acl();
+
+        -- Ältere Clients prüfen die Schlüsselkette nicht und kennen die Ordnerbindung nicht.
+        UPDATE itdesk.schema_info SET min_client_schema = 4 WHERE id = 1;
         """;
 }

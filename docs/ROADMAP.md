@@ -1,6 +1,6 @@
 # Roadmap
 
-Was IT-Desk heute kann, was offen ist und was als Nächstes geplant ist. Stand: 4. Dezember 2026.
+Was IT-Desk heute kann, was offen ist und was als Nächstes geplant ist. Stand: 9. Dezember 2026.
 Technische Hintergründe stehen in [TECHSTACK.md](TECHSTACK.md), die Sitzungstypen im Detail in [SITZUNGSTYPEN.md](SITZUNGSTYPEN.md).
 
 ---
@@ -16,12 +16,14 @@ Technische Hintergründe stehen in [TECHSTACK.md](TECHSTACK.md), die Sitzungstyp
   - **Ordnerberechtigungen**, serverseitig durchgesetzt.
   - **Protokoll-Ansicht** für Administratoren, manipulationssicher über eine Hash-Kette (Prüfung beim Öffnen).
   - Lokale Kopie für den Offline-Betrieb mit Abgleich und Konflikt-Kopien.
+  - **Schutz vor untergeschobenen Schlüsseln:** persönlicher Signaturschlüssel pro Benutzer, signiertes Administrator-Log,
+    signierte Schlüsselkette und bestätigte öffentliche Schlüssel. Neue Administratoren werden per Fingerabdruck bestätigt.
 - **Startassistent:** Datenquelle wählen (Lokal, PostgreSQL, SQL Server). Datenbank in einem Schritt einrichten oder ein Skript für den DBA erzeugen.
 - Mehrere Datenquellen gleichzeitig mit Umschalter. Passwort auf Wunsch gemerkt (Windows: DPAPI).
 
 ### Bedienung
 
-- Startfenster mit Ladebalken.
+- Startfenster mit flüssig laufendem Ladebalken, Version und „by Schoepf-Tirol“.
 - RDM-artiges Kontextmenü im Baum: Ordner öffnen, mit anderen Zugangsdaten, Duplizieren, Umbenennen, Verschieben, alle erweitern/reduzieren.
 - Zustandspunkt und Original-Logos für Team-Datenbanken, RDP/SSH-Abzeichen.
 - Drag & Drop und Mehrfachauswahl im Baum.
@@ -31,6 +33,9 @@ Technische Hintergründe stehen in [TECHSTACK.md](TECHSTACK.md), die Sitzungstyp
 - Gruppe „Administration“ in der Werkzeugleiste (Benutzer, Protokoll), nur für Administratoren einer Team-Datenbank.
 - Optionale Anmeldung mit zweitem Faktor beim Öffnen (Authenticator-App, Wiederherstellungscodes; Windows). Gemerkte Passwörter sind daran gebunden.
 - Wake-on-LAN und Netzwerkprüfung (Ping, Port, Traceroute) im Kontextmenü.
+- Einmalcode (OTP) in der Übersicht: verborgen wie das Passwort, aufgedeckt mit Restzeit.
+- Pro Eintrag wählbar, ob er eingebettet im Tab oder extern startet (RDP, Web, WinBox, SSH, Container, Cloud-Shell, Datenbank-Clients).
+- Herstellerlogos für Sitzungstypen, kompakte Symbole im Baum.
 
 ### Sitzungen
 
@@ -60,6 +65,12 @@ Technische Hintergründe stehen in [TECHSTACK.md](TECHSTACK.md), die Sitzungstyp
 - Velopack-Installer für Windows: pro Benutzer, Delta-Updates, Rückfall.
 - Versionssperre für Team-Datenbanken mit Update-Aufforderung.
 - CI mit Tests und Performance-Budget.
+- Erste Beta (0.1.0-beta.1) mit Lizenz, Installer, README und Website.
+
+### Import und Erweiterungen
+
+- Import aus RDM (`.rdm`-Export ohne Hauptschlüssel) mit Vorschau, Ampel und Problembericht; Übernahme erst nach Bestätigung in einen neuen Ordner.
+- Plugins, Stufe 1: Manifeste für neue Sitzungstypen (Felder, Programmaufruf ohne Shell, Passwort nur über Umgebung oder Zwischenablage, Aktivierung per SHA-256). Siehe [PLUGINS.md](PLUGINS.md).
 
 ---
 
@@ -70,7 +81,9 @@ Technische Hintergründe stehen in [TECHSTACK.md](TECHSTACK.md), die Sitzungstyp
 | Punkt | Warum offen / nächster Schritt |
 |---|---|
 | **Test der Oberfläche** | RDP gegen echte Server (Kerberos, Gateway, Broker), Ordnerberechtigungen und Protokoll, SSH-Agent und Jump-Hosts, alle neuen Eintragstypen, Web-Tab, Installer-Update von Ende zu Ende. Macht der Benutzer selbst. |
-| **Installationsgröße** | 81 MiB statt der geplanten < 60 MiB. Haupttreiber: das Programm selbst (48 MB), die RDP-Bibliothek (9 MB) und die Grafikbibliotheken (16 MB). Mögliche Wege: Treiber nur bei Bedarf laden, Trimmen prüfen, Budget neu festlegen. Die CI prüft vorerst auf < 85 MiB. |
+| **RDM-Import an echten Exporten testen** | Umgesetzt, aber nur mit einer kleinen Testdatei geprüft. Weitere RDM-Typen ergänzen, sobald echte Exporte zeigen, wie sie aussehen. |
+| **Eingebaute Typen als Module** | Plugins bringen neue Typen ohne Codeänderung. Die eingebauten Typen sind noch über mehrere Dateien verteilt; nach und nach in je ein Modul (Felder, Prüfung, Start) zusammenziehen. |
+| **Website neu** | In Arbeit: übersichtlicher, Sicherheit transparent erklärt, Technik dahinter, Plugin-Schnittstelle für die Community. |
 | **Authenticode-Signatur** | Damit Windows SmartScreen den Installer nicht blockiert. Braucht ein Code-Signing-Zertifikat. |
 
 ### Mittlere Priorität
@@ -94,10 +107,16 @@ Technische Hintergründe stehen in [TECHSTACK.md](TECHSTACK.md), die Sitzungstyp
 | Rechte ändern über SCP-Rückfall und FTP | Heute nur über SFTP. |
 | Dokument-Anhänge | Heute nur Text. Braucht ein eigenes Speicherformat in allen Datenquellen. |
 | Web und Konsole eingebettet auf macOS/Linux | WebView2 und ConPTY gibt es nur unter Windows. Dort öffnen Standardbrowser bzw. externes Terminal. |
-| Plugin-Schnittstelle | Für eigene Sitzungstypen und Integrationen. |
+| Plugins, Stufe 2: Plugin-Programme | Eigene Programme in beliebiger Sprache, die über ein festes Protokoll (JSON über stdin/stdout) mit IT-Desk reden. Braucht Freigabe- und Signaturkonzept. Native AOT erlaubt keine nachgeladenen .NET-DLLs. |
+| Verschlüsselte RDM-Exporte (Hauptschlüssel) | Format nicht dokumentiert; möglicher Weg über Devolutions-Crypto (neues Paket, vorher abstimmen). |
 | GPU-Rendering mit weniger RAM | Mit GPU 143 MB im Leerlauf, davon ~95 MB Grafiktreiber. Standard bleibt Software-Rendering (47 MB). |
+
+### Leitlinie Größe und Ressourcen
+
+Die Installationsgröße ist zweitrangig (heute 81 MiB, die CI prüft auf < 85 MiB; die Grenze darf bei Bedarf steigen).
+Wichtig sind wenig RAM- und CPU-Verbrauch und ein schneller Start.
 
 ### Bewusst nicht geplant
 
-- Import aus RDM, Royal TS oder mRemoteNG.
+- Import aus Royal TS oder mRemoteNG.
 - Web- oder Electron-Oberfläche.

@@ -48,7 +48,6 @@ public sealed partial class RdpTabViewModel : TabViewModel, IRdpHost
     /// <summary>Windows-Taste und Alt+Tab per Tastatur-Hook an den Server (nur Windows).</summary>
     public bool CaptureSystemKeys => Extras.SystemKeys && OperatingSystem.IsWindows();
     public override Geometry Icon => Icons.Rdp;
-    public override IBrush IconBrush => Icons.RdpBrush;
     public override bool HasState => true;
 
     public override IBrush StateBrush => State switch

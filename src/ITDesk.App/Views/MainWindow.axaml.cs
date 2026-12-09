@@ -390,6 +390,19 @@ public partial class MainWindow : Window, IUiHost
         return folders.Count > 0 ? folders[0].TryGetLocalPath() : null;
     }
 
+    public async Task<string?> PickImportFileAsync(string title, string filterName, IReadOnlyList<string> patterns)
+    {
+        var start = await StorageProvider.TryGetWellKnownFolderAsync(WellKnownFolder.Downloads);
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = title,
+            AllowMultiple = false,
+            SuggestedStartLocation = start,
+            FileTypeFilter = [new FilePickerFileType(filterName) { Patterns = patterns }, FilePickerFileTypes.All],
+        });
+        return files.Count > 0 ? files[0].TryGetLocalPath() : null;
+    }
+
     public async Task<string?> PickAnyFileAsync(string title)
     {
         var start = await StorageProvider.TryGetFolderFromPathAsync(

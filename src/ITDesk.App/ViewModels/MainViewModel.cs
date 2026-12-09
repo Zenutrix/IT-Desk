@@ -20,6 +20,9 @@ public partial class MainViewModel : ViewModelBase
     private static readonly StringComparer NameComparer = StringComparer.Create(System.Globalization.CultureInfo.GetCultureInfo("de-DE"), true);
 
     private readonly AppSettings _settings = AppSettings.Load();
+    private PluginRegistry? _pluginRegistry;
+    /// <summary>Installierte Manifest-Plugins (beim ersten Zugriff geladen).</summary>
+    private PluginRegistry Plugins => _pluginRegistry ??= new PluginRegistry(_settings);
     private readonly Dictionary<ConnectionType, IConnectionLauncher> _launchers = new IConnectionLauncher[]
         { new ExternalRdpLauncher(), new ExternalSshLauncher(), new BrowserLauncher(), new VncLauncher(), new TeamViewerLauncher(), new AnyDeskLauncher() }
         .ToDictionary(l => l.Type);
@@ -270,7 +273,7 @@ public partial class MainViewModel : ViewModelBase
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsClosed), nameof(WindowTitle))]
-    [NotifyCanExecuteChangedFor(nameof(LockCommand), nameof(NewFolderCommand), nameof(NewEntryCommand), nameof(NewItemCommand))]
+    [NotifyCanExecuteChangedFor(nameof(LockCommand), nameof(NewFolderCommand), nameof(NewEntryCommand), nameof(NewItemCommand), nameof(ImportRdmCommand))]
     public partial bool IsOpen { get; set; }
 
     public bool IsClosed => !IsOpen;
@@ -351,7 +354,7 @@ public partial class MainViewModel : ViewModelBase
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(SelectedEntry), nameof(SelectedFolder), nameof(HasSelection), nameof(NothingSelected))]
     [NotifyCanExecuteChangedFor(nameof(EditCommand), nameof(DeleteCommand), nameof(ConnectCommand), nameof(CopyHostCommand),
-        nameof(CopyUsernameCommand), nameof(CopyPasswordCommand), nameof(CopyOtpCommand), nameof(CopyDomainCommand), nameof(TogglePasswordCommand), nameof(ToggleFavoriteCommand),
+        nameof(CopyUsernameCommand), nameof(CopyPasswordCommand), nameof(CopyOtpCommand), nameof(ToggleOtpCommand), nameof(CopyDomainCommand), nameof(TogglePasswordCommand), nameof(ToggleFavoriteCommand),
         nameof(ConnectExternalCommand), nameof(CopyNameCommand), nameof(CopyUrlCommand), nameof(CopyCredentialsCommand))]
     public partial NodeViewModel? SelectedNode { get; set; }
 
@@ -363,6 +366,7 @@ public partial class MainViewModel : ViewModelBase
     partial void OnSelectedNodeChanged(NodeViewModel? value)
     {
         RevealedPassword = null;
+        HideOtp();
         CredentialsStep = 0;
         NotifyTeamCommands();
         NotifyTreeActionProperties();
@@ -379,6 +383,49 @@ public partial class MainViewModel : ViewModelBase
 
     public bool IsPasswordRevealed => RevealedPassword is not null;
     public string PasswordDisplay => RevealedPassword ?? "••••••••••";
+
+    // ── Einmalcode (TOTP) in der Übersicht: verborgen wie das Passwort, aufgedeckt mit laufendem Countdown ──
+    private Totp? _revealedTotp;
+    private Avalonia.Threading.DispatcherTimer? _otpTimer;
+
+    public bool IsOtpRevealed => _revealedTotp is not null;
+
+    public string OtpDisplay
+    {
+        get
+        {
+            if (_revealedTotp is not { } totp) return "••• •••";
+            var now = DateTimeOffset.UtcNow;
+            var code = totp.Compute(now);
+            if (code.Length == 6) code = $"{code[..3]} {code[3..]}";
+            return $"{code}   (noch {totp.SecondsRemaining(now)} s)";
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(HasEntry))]
+    private async Task ToggleOtp()
+    {
+        if (_revealedTotp is not null) { HideOtp(); return; }
+        if (_source is null || SelectedEntry is not { Entry.HasOtp: true } node) return;
+        var totp = Totp.TryParse(await _source.GetOtpAsync(node.Id), out _);
+        if (totp is null) { StatusText = "Das OTP-Geheimnis ist ungültig."; return; }
+        if (SelectedEntry?.Id != node.Id) return; // inzwischen anderer Eintrag gewählt
+        _revealedTotp = totp;
+        _otpTimer ??= new Avalonia.Threading.DispatcherTimer(TimeSpan.FromSeconds(1), Avalonia.Threading.DispatcherPriority.Background,
+            (_, _) => OnPropertyChanged(nameof(OtpDisplay)));
+        _otpTimer.Start();
+        OnPropertyChanged(nameof(OtpDisplay));
+        OnPropertyChanged(nameof(IsOtpRevealed));
+    }
+
+    private void HideOtp()
+    {
+        if (_revealedTotp is null) return;
+        _revealedTotp = null;
+        _otpTimer?.Stop();
+        OnPropertyChanged(nameof(OtpDisplay));
+        OnPropertyChanged(nameof(IsOtpRevealed));
+    }
 
     [ObservableProperty]
     public partial string StatusText { get; set; } = "Bereit";
@@ -742,6 +789,17 @@ public partial class MainViewModel : ViewModelBase
 
     public int CountEntriesUsingKey(Guid keyId) => _entries.Values.Count(e => e.SshKeyId == keyId);
 
+    /// <summary>Ordnerbindung für SSH-Schlüssel gibt es nur bei Server-Datenquellen (dort setzt der Server die Berechtigungen durch).</summary>
+    public bool SupportsKeyFolders => _source is ServerDataSource;
+
+    /// <summary>Auswahl für die Ordnerbindung eines SSH-Schlüssels; der erste Eintrag steht für „ohne Bindung“.</summary>
+    public List<FolderOption> KeyFolderOptions()
+    {
+        var list = BuildFolderOptions();
+        list[0] = new FolderOption(null, "Alle Benutzer der Datenquelle", 0);
+        return list;
+    }
+
     [RelayCommand(CanExecute = nameof(CanUseSource))]
     private async Task ManageSshKeys()
     {
@@ -1014,6 +1072,9 @@ public partial class MainViewModel : ViewModelBase
     private async Task ConnectServerAsync(ServerProfile? preset, bool useRemembered = true, ServerKind kind = ServerKind.PostgreSql)
     {
         string? rememberedError = null;
+        var keyChanged = false;
+        var legacyLogin = false;
+        IReadOnlyList<string>? trustUsers = null;
         if (preset is not null && useRemembered && CredentialStore.Get(preset.ToLocation()) is { } remembered)
         {
             StatusText = $"Verbinde mit {preset.DisplayName} …";
@@ -1025,10 +1086,13 @@ public partial class MainViewModel : ViewModelBase
             }
             catch (WrongPasswordException) { CredentialStore.Forget(preset.ToLocation()); rememberedError = "Das gemerkte Passwort passt nicht mehr – bitte neu eingeben."; }
             catch (ClientTooOldException ex) { await OfferUpdateAsync(ex); return; }
+            catch (TeamKeyChangedException ex) { rememberedError = ex.Message; keyChanged = true; }
+            catch (LegacyLoginException ex) { rememberedError = ex.Message; legacyLogin = true; }
+            catch (StartTrustRequiredException ex) { rememberedError = ex.Message + " Gib dazu dein Passwort ein."; trustUsers = ex.Logins; }
             catch (Exception ex) { rememberedError = ex.Message; }
         }
 
-        var dlg = new ServerConnectDialogViewModel(preset, kind) { Error = rememberedError };
+        var dlg = new ServerConnectDialogViewModel(preset, kind) { Error = rememberedError, KeyChanged = keyChanged, LegacyLogin = legacyLogin, TrustUsers = trustUsers };
         if (await ShowDialogAsync(dlg) && dlg.Opened is { } opened)
         {
             await AttachServerAsync(opened);
@@ -1059,6 +1123,8 @@ public partial class MainViewModel : ViewModelBase
         StatusText = "Server eingerichtet. Anmeldung als Administrator, Team-Schlüssel wird erzeugt …";
         try
         {
+            // Gerade selbst neu eingerichtet: Ein gemerkter Schlüssel einer früheren Datenbank gleichen Namens gilt nicht mehr.
+            ServerDataSource.ForgetTeamKey(admin);
             var opened = await ServerDataSource.OpenAsync(admin, dlg.AdminPassword);
             if (dlg.RememberPassword && dlg.CanRemember) CredentialStore.Set(opened.Location, dlg.AdminPassword);
             dlg.AdminPassword = dlg.AdminPasswordRepeat = "";
@@ -1286,9 +1352,10 @@ public partial class MainViewModel : ViewModelBase
     {
         if (_source is null) return;
         var path = CurrentFolderId is { } id ? BuildFolderOptions().FirstOrDefault(o => o.Id == id)?.Path : null;
-        var dlg = new NewItemDialogViewModel(path);
+        var dlg = new NewItemDialogViewModel(path, Plugins.Enabled.Select(p => p.Manifest!));
         if (!await ShowDialogAsync(dlg) || dlg.SelectedItem is not { } kind) return;
         if (kind.IsFolder) await NewFolder();
+        else if (kind.PluginId is { } pluginId) await NewEntryCore(ConnectionType.Plugin, Plugins.Find(pluginId)?.Manifest);
         else if (kind.Type is { } type) await NewEntry(type);
     }
 
@@ -1307,13 +1374,85 @@ public partial class MainViewModel : ViewModelBase
         StatusText = $"Ordner „{folder.Name}“ angelegt.";
     }
 
+    /// <summary>
+    /// Datei → Importieren → RDM: Exportdatei lesen, Vorschau mit Problemen zeigen und erst nach Bestätigung in einen neuen
+    /// Ordner übernehmen. Nichts wird überschrieben oder zusammengeführt.
+    /// </summary>
     [RelayCommand(CanExecute = nameof(CanUseSource))]
-    private async Task NewEntry(ConnectionType type)
+    private async Task ImportRdm()
+    {
+        if (_source is null || Host is null) return;
+        var path = await Host.PickImportFileAsync("RDM-Export auswählen", "RDM-Export (.rdm, .xml)", ["*.rdm", "*.xml"]);
+        if (path is null) return;
+
+        ITDesk.Core.Import.RdmImportResult result;
+        try { result = await Task.Run(() => ITDesk.Core.Import.RdmImport.ReadFile(path)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            StatusText = $"Die Datei lässt sich nicht lesen: {ex.Message}";
+            return;
+        }
+        var dlg = new RdmImportDialogViewModel(Path.GetFileName(path), result, _entries.Values, Host.SetClipboardTextAsync);
+        if (!await ShowDialogAsync(dlg)) return;
+
+        var source = _source;
+        var root = new Folder { Name = dlg.TargetFolderName.Trim() };
+        var created = 0;
+        var failed = new List<string>();
+        try
+        {
+            await source.SaveFolderAsync(root);
+            _folders[root.Id] = root;
+            // Ordnerstruktur aus RDM unter dem Importordner nachbauen (Eltern stehen vor Kindern).
+            var folderIds = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase) { [""] = root.Id };
+            foreach (var folderPath in result.FolderPaths)
+            {
+                var cut = folderPath.LastIndexOf('\\');
+                var parent = cut < 0 ? "" : folderPath[..cut];
+                var folder = new Folder { Name = folderPath[(cut + 1)..], ParentId = folderIds[parent] };
+                await source.SaveFolderAsync(folder);
+                _folders[folder.Id] = folder;
+                folderIds[folderPath] = folder.Id;
+            }
+            foreach (var row in dlg.Rows.Where(r => r.Include && r.Item.Entry is not null))
+            {
+                var entry = row.Item.Entry!;
+                entry.FolderId = folderIds.GetValueOrDefault(row.Item.FolderPath, root.Id);
+                try
+                {
+                    await source.SaveEntryAsync(entry, row.Item.Password is { } pw ? PasswordChange.Set(pw) : PasswordChange.Keep);
+                    _entries[entry.Id] = entry;
+                    created++;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    failed.Add($"{row.Name}: {ex.Message}");
+                }
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            failed.Add(ex.Message);
+        }
+        ExpandPathTo(root.Id);
+        RebuildTree();
+        SelectById(root.Id);
+        StatusText = failed.Count == 0
+            ? $"RDM-Import: {created} Einträge in „{root.Name}“ übernommen."
+            : $"RDM-Import: {created} übernommen, {failed.Count} fehlgeschlagen – {failed[0]}";
+    }
+
+    [RelayCommand(CanExecute = nameof(CanUseSource))]
+    private Task NewEntry(ConnectionType type) => NewEntryCore(type, null);
+
+    private async Task NewEntryCore(ConnectionType type, ITDesk.Protocols.Remote.Plugins.PluginManifest? plugin)
     {
         if (_source is null) return;
+        if (type == ConnectionType.Plugin && plugin is null) { StatusText = "Das Plugin ist nicht (mehr) aktiviert."; return; }
         var entry = new Entry { Type = type, FolderId = CurrentFolderId };
         var options = BuildFolderOptions();
         var dlg = new EntryDialogViewModel(entry, true, options, options.First(o => o.Id == entry.FolderId), BuildLibrary());
+        if (plugin is not null) dlg.AttachPlugin(plugin);
         if (!await ShowDialogAsync(dlg)) return;
 
         await SaveAndRefresh(async () => await _source.SaveEntryAsync(entry, dlg.PasswordChange, dlg.OtpChange), () => _entries[entry.Id] = entry, entry.FolderId, entry.Id);
@@ -1341,6 +1480,8 @@ public partial class MainViewModel : ViewModelBase
                     HistoryText = e.HistoryText,
                     LoadStoredPassword = copy.HasPassword && _source is { } src ? () => src.GetPasswordAsync(copy.Id) : null,
                 };
+                if (copy.Type == ConnectionType.Plugin && Plugins.FindAny(copy.Get(ITDesk.Protocols.Remote.Plugins.PluginDefinition.IdOption)) is { Manifest: { } pm })
+                    dlg.AttachPlugin(pm);
                 if (!await ShowDialogAsync(dlg)) return;
                 await SaveAndRefresh(async () => await _source.SaveEntryAsync(copy, dlg.PasswordChange, dlg.OtpChange), () => _entries[copy.Id] = copy, copy.FolderId, copy.Id);
                 ApplyTerminalSettingsToTabs();
@@ -1514,6 +1655,8 @@ public partial class MainViewModel : ViewModelBase
     /// <param name="passwordOverride">Mit <paramref name="hasOverride"/>: dieses Passwort statt des gespeicherten (einmalig, „mit anderen Zugangsdaten“).</param>
     private async Task LaunchAsync(Entry entry, bool external = false, string? passwordOverride = null, bool hasOverride = false)
     {
+        // Pro Eintrag festgelegt: Terminal-Sitzungen im eigenen Fenster statt im Tab.
+        external |= EntryOptions.SupportsLaunchExternal(entry.Type) && entry.GetBool(EntryOptions.LaunchExternal);
         try
         {
             var password = hasOverride ? passwordOverride
@@ -1807,6 +1950,7 @@ public partial class MainViewModel : ViewModelBase
     public async Task<bool> ShowDialogAsync(DialogViewModel dialog)
     {
         await _dialogGate.WaitAsync();
+        if (_startup is { } splash) await splash.MinimumShown;
         InteractionRequired?.Invoke();
         Dialog = dialog;
         try { return await dialog.Result; }

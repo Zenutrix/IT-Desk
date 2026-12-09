@@ -50,7 +50,7 @@ public sealed class SqlTestServer : ITestServer
 
     public async Task<long> CountFoldersAsync(string login, string password, int clientSchema)
     {
-        await using var conn = new SqlConnection(SqlBackend.ConnectionString(this.As(login), password, "Test-Client") + ";Pooling=false");
+        await using var conn = new SqlConnection(SqlBackend.ConnectionString(this.As(login), ITDesk.Crypto.DbCredential.Derive(password, login), "Test-Client") + ";Pooling=false");
         await conn.OpenAsync();
         await SqlBackend.SetClientSchemaAsync(conn, clientSchema, default);
         return await ServerBackend.ScalarAsync<long>(conn, null, "SELECT COUNT_BIG(*) FROM itdesk.folders", default);
@@ -87,6 +87,17 @@ public class SqlDataSourceTests
     [SqlFact] public Task Folder_Acl_Restricts_Inherits_And_Is_Enforced_By_Server() => ServerScenarios.Folder_Acl_Restricts_Inherits_And_Is_Enforced_By_Server(Create);
     [SqlFact] public Task Audit_Log_Filter_And_Paging() => ServerScenarios.Audit_Log_Filter_And_Paging(Create);
     [SqlFact] public Task Audit_Chain_Detects_Tampering() => ServerScenarios.Audit_Chain_Detects_Tampering(Create);
+    [SqlFact] public Task Legacy_Login_Only_With_Consent_And_Never_After_Migration() => ServerScenarios.Legacy_Login_Only_With_Consent_And_Never_After_Migration(Create);
+    [SqlFact] public Task Removed_User_Delivered_By_Server_Blocks_Rotation() => ServerScenarios.Removed_User_Delivered_By_Server_Blocks_Rotation(Create);
+    [SqlFact] public Task Key_Chain_And_Key_Proofs_Stop_Substituted_Keys() => ServerScenarios.Key_Chain_And_Key_Proofs_Stop_Substituted_Keys(Create);
+    [SqlFact] public Task Setup_Creates_Admin_Log_And_Signed_Chain() => ServerScenarios.Setup_Creates_Admin_Log_And_Signed_Chain(Create);
+    [SqlFact] public Task Tampered_Admin_Log_Is_Rejected() => ServerScenarios.Tampered_Admin_Log_Is_Rejected(Create);
+    [SqlFact] public Task Schema4_Database_Gets_Admin_Log_On_First_Admin_Login() => ServerScenarios.Schema4_Database_Gets_Admin_Log_On_First_Admin_Login(Create);
+    [SqlFact] public Task Removed_User_Cannot_Smuggle_Key_With_Old_Proof() => ServerScenarios.Removed_User_Cannot_Smuggle_Key_With_Old_Proof(Create);
+    [SqlFact] public Task Promotion_Needs_Fingerprint_And_Causes_No_False_Alarm() => ServerScenarios.Promotion_Needs_Fingerprint_And_Causes_No_False_Alarm(Create);
+    [SqlFact] public Task Unconfirmed_Admin_Cannot_Sign() => ServerScenarios.Unconfirmed_Admin_Cannot_Sign(Create);
+    [SqlFact] public Task Admin_Password_Reset_Drops_Confirmation() => ServerScenarios.Admin_Password_Reset_Drops_Confirmation(Create);
+    [SqlFact] public Task Ssh_Key_Bound_To_Folder_Follows_Folder_Acl() => ServerScenarios.Ssh_Key_Bound_To_Folder_Follows_Folder_Acl(Create);
 
     [Fact]
     public void Script_Contains_No_Password()

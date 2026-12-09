@@ -76,7 +76,7 @@
                 <UniformGrid Columns="4" Margin="0,0,-14,-14">
                     <Border Classes="statCard">
                         <Grid ColumnDefinitions="Auto,*">
-                            <Border Classes="statIcon"><c:IconPath Data="{x:Static c:Icons.Folder}" Stroke="{DynamicResource AccentTextBrush}" Width="20" Height="20" /></Border>
+                            <Border Classes="statIcon"><c:IconPath Data="{x:Static c:Icons.Folder}" Brush="{DynamicResource AccentTextBrush}" Width="20" Height="20" /></Border>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                 <TextBlock Classes="statValue" Text="{Binding StatEntries}" />
                                 <TextBlock Classes="statLabel" Text="{Binding StatEntriesLabel}" />
@@ -85,7 +85,7 @@
                     </Border>
                     <Border Classes="statCard">
                         <Grid ColumnDefinitions="Auto,*">
-                            <Border Classes="statIcon"><c:IconPath Data="{x:Static c:Icons.FolderPlus}" Stroke="{DynamicResource AccentTextBrush}" Width="20" Height="20" /></Border>
+                            <Border Classes="statIcon"><c:IconPath Data="{x:Static c:Icons.FolderPlus}" Brush="{DynamicResource AccentTextBrush}" Width="20" Height="20" /></Border>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                 <TextBlock Classes="statValue" Text="{Binding StatFolders}" />
                                 <TextBlock Classes="statLabel" Text="{Binding StatFoldersLabel}" />
@@ -94,7 +94,7 @@
                     </Border>
                     <Border Classes="statCard">
                         <Grid ColumnDefinitions="Auto,*">
-                            <Border Classes="statIcon"><c:IconPath Data="{x:Static c:Icons.Star}" Stroke="{DynamicResource AccentTextBrush}" Width="20" Height="20" /></Border>
+                            <Border Classes="statIcon"><c:IconPath Data="{x:Static c:Icons.Star}" Brush="{DynamicResource AccentTextBrush}" Width="20" Height="20" /></Border>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                 <TextBlock Classes="statValue" Text="{Binding StatFavorites}" />
                                 <TextBlock Classes="statLabel" Text="Favoriten" />
@@ -103,7 +103,7 @@
                     </Border>
                     <Border Classes="statCard">
                         <Grid ColumnDefinitions="Auto,*">
-                            <Border Classes="statIcon"><c:IconPath Data="{x:Static c:Icons.Play}" Stroke="{DynamicResource AccentTextBrush}" Width="20" Height="20" /></Border>
+                            <Border Classes="statIcon"><c:IconPath Data="{x:Static c:Icons.Play}" Brush="{DynamicResource AccentTextBrush}" Width="20" Height="20" /></Border>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                 <TextBlock Classes="statValue" Text="{Binding StatOpenSessions}" />
                                 <TextBlock Classes="statLabel" Text="Offene Sitzungen" />
@@ -123,11 +123,11 @@
                                     <DataTemplate DataType="vm:DashboardTypeRow">
                                         <Grid ColumnDefinitions="Auto,130,*,Auto" Margin="0,4">
                                             <Panel Width="16" Height="16" Margin="0,0,10,0" VerticalAlignment="Center">
-                                                <c:IconPath IsVisible="{Binding !HasLogo}" Data="{Binding Icon}" Stroke="{Binding Brush}" Width="16" Height="16" />
+                                                <c:IconPath IsVisible="{Binding !HasLogo}" Data="{Binding Icon}" Width="16" Height="16" />
                                                 <Image IsVisible="{Binding HasLogo}" Source="{Binding Logo}" Width="16" Height="16" />
                                             </Panel>
                                             <TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                            <Border Grid.Column="2" Height="6" CornerRadius="3" Background="{Binding Brush}" Opacity="0.75"
+                                            <Border Grid.Column="2" Height="6" CornerRadius="3" Background="{DynamicResource AccentBrush}" Opacity="0.75"
                                                     Width="{Binding BarWidth}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="8,0" />
                                             <TextBlock Grid.Column="3" Text="{Binding Count}" FontWeight="SemiBold" VerticalAlignment="Center" />
                                         </Grid>
@@ -149,7 +149,7 @@
                                                 CommandParameter="{Binding Id}">
                                             <Grid ColumnDefinitions="Auto,*,Auto">
                                                 <Panel Width="16" Height="16" Margin="0,0,10,0" VerticalAlignment="Center">
-                                                <c:IconPath IsVisible="{Binding !HasLogo}" Data="{Binding Icon}" Stroke="{Binding Brush}" Width="16" Height="16" />
+                                                <c:IconPath IsVisible="{Binding !HasLogo}" Data="{Binding Icon}" Width="16" Height="16" />
                                                 <Image IsVisible="{Binding HasLogo}" Source="{Binding Logo}" Width="16" Height="16" />
                                             </Panel>
                                                 <StackPanel Grid.Column="1">
@@ -173,9 +173,9 @@
             <!-- Kopf -->
             <Border DockPanel.Dock="Top" Padding="24,18" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1">
                 <Grid ColumnDefinitions="Auto,*,Auto">
-                    <Border Width="52" Height="52" CornerRadius="12" Background="{Binding SelectedEntry.IconFill}" Margin="0,0,16,0">
+                    <Border Width="52" Height="52" CornerRadius="12" Background="{Binding SelectedEntry.IconTint}" Margin="0,0,16,0">
                         <Panel>
-                            <c:IconPath IsVisible="{Binding !SelectedEntry.HasImage}" Data="{Binding SelectedEntry.Icon}" Stroke="{Binding SelectedEntry.IconBrush}" Width="28" Height="28" StrokeThickness="1.6" />
+                            <c:IconPath IsVisible="{Binding !SelectedEntry.HasImage}" Data="{Binding SelectedEntry.Icon}" Brush="{Binding SelectedEntry.IconBrush}" Width="28" Height="28" />
                             <Image IsVisible="{Binding SelectedEntry.HasImage}" Source="{Binding SelectedEntry.IconImage}" Width="28" Height="28"
                                    RenderOptions.BitmapInterpolationMode="HighQuality" />
                         </Panel>
@@ -184,12 +184,11 @@
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <TextBlock Text="{Binding SelectedEntry.Name}" FontSize="22" FontWeight="SemiBold" />
                             <Button Classes="icon" Command="{Binding ToggleFavoriteCommand}" ToolTip.Tip="Favorit" Foreground="{DynamicResource MutedTextBrush}">
-                                <c:IconPath Data="{x:Static c:Icons.Star}"
-                                            Fill="{Binding SelectedEntry.IsFavorite, Converter={x:Static c:Converters.FavoriteFill}}"
-                                            Stroke="{Binding SelectedEntry.IsFavorite, Converter={x:Static c:Converters.FavoriteStroke}}" />
+                                <c:IconPath Data="{Binding SelectedEntry.IsFavorite, Converter={x:Static c:Converters.FavoriteIcon}}"
+                                            Brush="{Binding SelectedEntry.IsFavorite, Converter={x:Static c:Converters.FavoriteStroke}}" />
                             </Button>
-                            <Border CornerRadius="4" Padding="7,1" VerticalAlignment="Center" Background="{Binding SelectedEntry.TypeBrush}">
-                                <TextBlock Text="{Binding SelectedEntry.TypeName}" FontSize="11" FontWeight="SemiBold" Foreground="White" />
+                            <Border CornerRadius="4" Padding="7,1" VerticalAlignment="Center" Background="{DynamicResource CardHoverBrush}">
+                                <TextBlock Text="{Binding SelectedEntry.TypeName}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource MutedTextBrush}" />
                             </Border>
                         </StackPanel>
                         <TextBlock Text="{Binding SelectedEntry.Subtitle}" Foreground="{DynamicResource AccentTextBrush}" FontSize="12" TextTrimming="CharacterEllipsis" />
@@ -247,6 +246,15 @@
                                 <c:IconPath Data="{Binding IsPasswordRevealed, Converter={x:Static c:Converters.RevealIcon}}" />
                             </Button>
                             <Button Grid.Column="2" Classes="icon" Command="{Binding CopyPasswordCommand}" ToolTip.Tip="Kopieren (wird nach 30 s gelöscht)"><c:IconPath Data="{x:Static c:Icons.Copy}" /></Button>
+                        </Grid>
+                    </Border>
+                    <Border Classes="field" IsVisible="{Binding SelectedHasOtp}">
+                        <Grid ColumnDefinitions="*,Auto,Auto">
+                            <StackPanel><TextBlock Classes="fieldLabel" Text="Einmalcode (OTP)" /><SelectableTextBlock Classes="fieldValue" Text="{Binding OtpDisplay}" FontFamily="Consolas, Menlo, monospace" /></StackPanel>
+                            <Button Grid.Column="1" Classes="icon" Command="{Binding ToggleOtpCommand}" ToolTip.Tip="Anzeigen / verbergen">
+                                <c:IconPath Data="{Binding IsOtpRevealed, Converter={x:Static c:Converters.RevealIcon}}" />
+                            </Button>
+                            <Button Grid.Column="2" Classes="icon" Command="{Binding CopyOtpCommand}" ToolTip.Tip="Aktuellen Code kopieren (wird nach 30 s gelöscht)"><c:IconPath Data="{x:Static c:Icons.Copy}" /></Button>
                         </Grid>
                     </Border>
                     <!-- Zertifikat: Gültigkeit, Namen, Fingerabdruck -->

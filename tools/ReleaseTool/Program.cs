@@ -4,7 +4,11 @@
 //   manifest --version <v> [--channel stable|beta] --dir <ordner> --base-url <url> [--notes <datei>] [--critical <v>]
 //                                                  itdesk-manifest.json aus den Paketen im Ordner erzeugen
 //                                                  (Velopack: releases.<kanal>.json + *-full/-delta.nupkg im Ordner werden übernommen)
-//   sign     --key <datei> [--manifest <datei>]     Manifest signieren (schreibt <manifest>.sig)
+//            [--repository <besitzer/name> --commit <sha> --run-id <id>]   Herkunft eintragen (macht die CI)
+//   sign     --key <datei> [--manifest <datei>] [--artifacts <ordner>]
+//                                                  Manifest signieren (schreibt <manifest>.sig). Prüft vorher Tag,
+//                                                  Commit auf main, CI-Lauf und Paket-Prüfsummen gegen die CI-Artefakte
+//                                                  (lädt sie mit „gh run download“, falls --artifacts fehlt)
 //   verify   --pub <base64> [--manifest <datei>] [--dir <ordner>]
 //                                                  Signatur und (optional) Prüfsummen der Pakete prüfen
 //
@@ -34,7 +38,8 @@ static int Run(string[] args)
             _ => Usage(),
         };
     }
-    catch (Exception ex) when (ex is UpdateException or IOException or FormatException or ArgumentException)
+    catch (Exception ex) when (ex is UpdateException or IOException or FormatException or ArgumentException
+                                   or JsonException or KeyNotFoundException or System.ComponentModel.Win32Exception)
     {
         Console.Error.WriteLine($"Fehler: {ex.Message}");
         return 1;
@@ -94,6 +99,13 @@ static int CreateManifest(Dictionary<string, string> o)
             ? [.. File.ReadAllLines(notes).Select(l => l.Trim().TrimStart('-', '*').Trim()).Where(l => l.Length > 0)]
             : [],
     };
+    if (o.TryGetValue("repository", out var repo))
+        manifest.Source = new ReleaseSource
+        {
+            Repository = repo,
+            Commit = Require(o, "commit").ToLowerInvariant(),
+            RunId = long.Parse(Require(o, "run-id"), System.Globalization.CultureInfo.InvariantCulture),
+        };
 
     foreach (var file in Directory.GetFiles(dir).Order(StringComparer.Ordinal))
     {
@@ -201,11 +213,79 @@ static int Sign(Dictionary<string, string> o)
     var manifestPath = o.GetValueOrDefault("manifest") ?? ReleaseManifest.FileName;
     var key = File.ReadAllText(Require(o, "key"));
     var data = File.ReadAllBytes(manifestPath);
-    ReleaseManifest.Parse(data); // nur gültige Manifeste signieren
+    var manifest = ReleaseManifest.Parse(data); // nur gültige Manifeste signieren
+    CheckProvenance(manifest, o.GetValueOrDefault("artifacts"));
     var sig = UpdateSigning.Sign(key, data);
     File.WriteAllText(manifestPath + ".sig", Convert.ToBase64String(sig) + "\n", Encoding.ASCII);
     Console.WriteLine($"Signatur geschrieben: {manifestPath}.sig");
     return 0;
+}
+
+// Vor dem Signieren: Stammt das Manifest wirklich aus dem Release-Workflow für den Tag auf main, und sind die
+// Pakete genau die, die der CI-Lauf gebaut hat? Ein nachträglich veränderter Release-Entwurf fällt hier auf.
+static void CheckProvenance(ReleaseManifest m, string? artifactsDir)
+{
+    ReleaseProvenance.CheckSource(m);
+    var s = m.Source!;
+    var tag = "v" + m.Version;
+    Console.WriteLine($"Herkunft: {s.Repository} {tag} Commit {s.Commit[..12]} Lauf {s.RunId}");
+
+    var origin = RunTool("git", "remote", "get-url", "origin").Trim();
+    if (!System.Text.RegularExpressions.Regex.IsMatch(origin, $@"github\.com[:/]{System.Text.RegularExpressions.Regex.Escape(s.Repository)}(\.git)?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+        throw new IOException($"Das Manifest nennt {s.Repository}, dieses Arbeitsverzeichnis gehört zu {origin}.");
+    RunTool("git", "fetch", "--quiet", "origin", "main", $"refs/tags/{tag}:refs/tags/{tag}");
+    var tagCommit = RunTool("git", "rev-parse", $"refs/tags/{tag}^{{commit}}").Trim();
+    if (tagCommit != s.Commit) throw new IOException($"Der Tag {tag} zeigt auf {tagCommit}, das Manifest nennt {s.Commit}.");
+    if (RunToolExit("git", "merge-base", "--is-ancestor", s.Commit, "origin/main") != 0)
+        throw new IOException($"Commit {s.Commit} liegt nicht auf main.");
+    Console.WriteLine("  OK   Tag und Commit liegen auf main");
+
+    using (var run = JsonDocument.Parse(RunTool("gh", "run", "view", s.RunId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+               "--repo", s.Repository, "--json", "headSha,event,workflowName,conclusion")))
+    {
+        var r = run.RootElement;
+        string Prop(string n) => r.GetProperty(n).GetString() ?? "";
+        if (Prop("headSha") != s.Commit || Prop("event") != "push" || Prop("workflowName") != "Release" || Prop("conclusion") != "success")
+            throw new IOException($"CI-Lauf {s.RunId} passt nicht: Workflow „{Prop("workflowName")}“, Ereignis {Prop("event")}, Commit {Prop("headSha")}, Ergebnis {Prop("conclusion")}.");
+    }
+    Console.WriteLine("  OK   CI-Lauf ist der erfolgreiche Release-Workflow für diesen Commit");
+
+    var dir = artifactsDir;
+    if (dir is null)
+    {
+        dir = Path.Combine(Path.GetTempPath(), "itdesk-release-" + Guid.NewGuid().ToString("N"));
+        RunTool("gh", "run", "download", s.RunId.ToString(System.Globalization.CultureInfo.InvariantCulture), "--repo", s.Repository, "-D", dir);
+    }
+    var files = m.Assets.Select(a => (a.FileName, a.Size, a.Sha256))
+        .Concat(m.Velopack?.Select(p => (p.FileName, p.Size, p.Sha256)) ?? []);
+    foreach (var (name, size, sha) in files)
+    {
+        var found = Directory.GetFiles(dir, name, SearchOption.AllDirectories);
+        if (found.Length != 1) throw new IOException($"{name}: im CI-Lauf {(found.Length == 0 ? "nicht gefunden" : "mehrfach vorhanden")}.");
+        if (new FileInfo(found[0]).Length != size || !string.Equals(ReleaseAsset.HashFile(found[0]), sha, StringComparison.OrdinalIgnoreCase))
+            throw new IOException($"{name}: weicht vom Paket des CI-Laufs ab.");
+        Console.WriteLine($"  OK   {name}");
+    }
+}
+
+static string RunTool(string file, params string[] args)
+{
+    var (code, output, error) = Exec(file, args);
+    if (code != 0) throw new IOException($"{file} {string.Join(' ', args)} schlug fehl: {error.Trim()}");
+    return output;
+}
+
+static int RunToolExit(string file, params string[] args) => Exec(file, args).Code;
+
+static (int Code, string Output, string Error) Exec(string file, string[] args)
+{
+    var psi = new System.Diagnostics.ProcessStartInfo(file) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+    foreach (var a in args) psi.ArgumentList.Add(a);
+    using var p = System.Diagnostics.Process.Start(psi) ?? throw new IOException($"{file} konnte nicht gestartet werden.");
+    var err = p.StandardError.ReadToEndAsync();
+    var output = p.StandardOutput.ReadToEnd();
+    p.WaitForExit();
+    return (p.ExitCode, output, err.Result);
 }
 
 static int Verify(Dictionary<string, string> o)

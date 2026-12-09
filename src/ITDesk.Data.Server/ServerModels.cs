@@ -22,7 +22,10 @@ public static class ServerRoles
 }
 
 /// <summary>Benutzer einer Server-Datenquelle (Ansicht für die Benutzerverwaltung).</summary>
-public sealed record ServerUser(string Login, string? DisplayName, ServerRole Role, bool MustChangePassword, DateTimeOffset CreatedAt, string CreatedBy);
+/// <param name="Fingerprint">Fingerabdruck des Signaturschlüssels (nur bei Administratoren, sobald sie einen haben).</param>
+/// <param name="ConfirmedAdmin">Steht im geprüften Administrator-Log (darf Schlüssel bestätigen und wechseln).</param>
+public sealed record ServerUser(string Login, string? DisplayName, ServerRole Role, bool MustChangePassword, DateTimeOffset CreatedAt, string CreatedBy,
+    string? Fingerprint = null, bool ConfirmedAdmin = false);
 
 /// <summary>Mitglied einer Ordnerberechtigung: darf den Ordner sehen und – mit <see cref="CanEdit"/> und passender Rolle – ändern.</summary>
 public sealed record FolderAclMember(string Login, bool CanEdit);
@@ -75,6 +78,44 @@ public sealed class DataSourceSetupException(string message) : DataSourceExcepti
 
 /// <summary>Der Zugang des Benutzers zu dieser Datenquelle wurde entfernt (lokaler Cache wird gelöscht).</summary>
 public sealed class AccessRevokedException() : DataSourceException("Dein Zugang zu dieser Datenquelle wurde entfernt. Die lokale Kopie wurde gelöscht.");
+
+/// <summary>
+/// Der Team-Schlüssel auf dem Server ist nicht über die Schlüsselkette bestätigt: Entweder wurde die Datenbank neu
+/// eingerichtet, oder jemand mit Zugriff auf die Datenbank hat einen eigenen Schlüssel untergeschoben.
+/// </summary>
+public sealed class TeamKeyChangedException(string? message = null) : DataSourceException(message ??
+    "Der Team-Schlüssel auf dem Server hat sich geändert, ohne dass ein Administrator ihn nachvollziehbar gewechselt hat. " +
+    "Das passiert, wenn die Datenbank neu eingerichtet wurde – oder wenn jemand mit Zugriff auf die Datenbank einen eigenen Schlüssel untergeschoben hat. " +
+    "IT-Desk verbindet sich deshalb nicht.")
+{
+    /// <summary>Meldung, wenn das Administrator-Log nicht zum gemerkten Stand passt.</summary>
+    public static TeamKeyChangedException AdminsChanged() => new(
+        "Die Liste der Administratoren auf dem Server passt nicht zu dem, was dieser Rechner zuletzt geprüft hat. " +
+        "Das passiert, wenn die Datenbank neu eingerichtet wurde – oder wenn jemand mit Zugriff auf die Datenbank sie verändert hat. " +
+        "IT-Desk verbindet sich deshalb nicht.");
+}
+
+/// <summary>
+/// Datenquelle aus einer Version vor dem Administrator-Log: Der erste Administrator muss die Benutzer, deren Schlüssel er
+/// bestätigen soll, einmal ausdrücklich bestätigen (<c>confirmedUsers</c>). Sonst könnte ein Datenbankbetreiber Log und Kette
+/// leeren und eine eigene Zeile unterschieben, die ein neuer Rechner ungefragt bestätigen würde.
+/// </summary>
+public sealed class StartTrustRequiredException(IReadOnlyList<string> logins) : DataSourceException(
+    "Diese Datenquelle stammt aus einer älteren IT-Desk-Version. Als erster Administrator bestätigst du jetzt einmalig, wer Zugang hat. " +
+    "Prüf die Liste genau: Kennst du einen Namen nicht, bestätige nicht und kläre das zuerst.")
+{
+    /// <summary>Benutzer, deren Schlüssel bestätigt würden (ohne das eigene Konto).</summary>
+    public IReadOnlyList<string> Logins { get; } = logins;
+}
+
+/// <summary>
+/// Der Server lehnt das abgeleitete Login ab. Entweder ist das Passwort falsch, oder das Konto stammt aus einer älteren
+/// IT-Desk-Version und meldet sich noch mit dem Passwort selbst an. Die Umstellung schickt das Passwort einmal an den
+/// Datenbankserver – deshalb nur nach ausdrücklicher Bestätigung (<c>allowLegacyLogin</c>), nie automatisch.
+/// </summary>
+public sealed class LegacyLoginException() : DataSourceException(
+    "Der Server lehnt die Anmeldung ab. Entweder ist das Passwort falsch, oder dein Konto stammt aus einer älteren IT-Desk-Version " +
+    "und muss einmalig umgestellt werden.");
 
 /// <summary>Zeile <c>itdesk.schema_info</c> (gleich aufgebaut bei allen Servern).</summary>
 public sealed record SchemaInfo(int SchemaVersion, int MinClientSchema, string MinAppVersion, string RolePrefix)

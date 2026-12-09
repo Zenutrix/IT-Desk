@@ -50,7 +50,7 @@ public sealed class Vault : IDisposable
         var vaultKeyBytes = RandomNumberGenerator.GetBytes(Aead.KeySize);
         try
         {
-            using var kek = DeriveKek(password, salt, memoryKiB, passes);
+            using var kek = DeriveFromPassword(password, salt, memoryKiB, passes);
             var header = new VaultHeader
             {
                 Salt = salt,
@@ -75,7 +75,7 @@ public sealed class Vault : IDisposable
         if (header.MemoryKiB is < 8 * 1024 or > 4 * 1024 * 1024 || header.Passes is < 1 or > 100)
             throw new InvalidDataSourceException("Ungültige Schlüsselparameter in der Datei.");
 
-        using var kek = DeriveKek(password, header.Salt, header.MemoryKiB, header.Passes);
+        using var kek = DeriveFromPassword(password, header.Salt, header.MemoryKiB, header.Passes);
         var vaultKeyBytes = Open(kek, header.WrappedKey, WrapAad) ?? throw new WrongPasswordException();
         try
         {
@@ -137,23 +137,24 @@ public sealed class Vault : IDisposable
     internal static (byte[] Salt, byte[] Sealed) SealWithPassword(string password, ReadOnlySpan<byte> plaintext, ReadOnlySpan<byte> aad, int memoryKiB, int passes)
     {
         var salt = RandomNumberGenerator.GetBytes(16);
-        using var kek = DeriveKek(password, salt, memoryKiB, passes);
+        using var kek = DeriveFromPassword(password, salt, memoryKiB, passes);
         return (salt, Seal(kek, plaintext, aad));
     }
 
     internal static byte[]? OpenWithPassword(string password, byte[] salt, ReadOnlySpan<byte> blob, ReadOnlySpan<byte> aad, int memoryKiB, int passes)
     {
-        if (memoryKiB is < 8 * 1024 or > 4 * 1024 * 1024 || passes is < 1 or > 100)
-            throw new InvalidDataSourceException("Ungültige Schlüsselparameter.");
-        using var kek = DeriveKek(password, salt, memoryKiB, passes);
+        using var kek = DeriveFromPassword(password, salt, memoryKiB, passes);
         return Open(kek, blob, aad);
     }
 
     internal static byte[] SealWith(Key key, ReadOnlySpan<byte> plaintext, ReadOnlySpan<byte> aad) => Seal(key, plaintext, aad);
     internal static byte[]? OpenWith(Key key, ReadOnlySpan<byte> blob, ReadOnlySpan<byte> aad) => Open(key, blob, aad);
 
-    private static Key DeriveKek(string password, byte[] salt, int memoryKiB, int passes)
+    /// <summary>Schlüssel aus Passwort ableiten (Argon2id), z. B. um mehrere Teile mit einer einzigen Ableitung zu öffnen.</summary>
+    internal static Key DeriveFromPassword(string password, byte[] salt, int memoryKiB, int passes)
     {
+        if (memoryKiB is < 8 * 1024 or > 4 * 1024 * 1024 || passes is < 1 or > 100)
+            throw new InvalidDataSourceException("Ungültige Schlüsselparameter.");
         var kdf = PasswordBasedKeyDerivationAlgorithm.Argon2id(new Argon2Parameters
         {
             DegreeOfParallelism = 1,

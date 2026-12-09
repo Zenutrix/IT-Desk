@@ -70,6 +70,6 @@ public sealed partial record ServerProfile(string Host, int Port, string Databas
     /// <summary>Zulässige Logins: Kleinbuchstaben, Ziffern, Punkt, Bindestrich, Unterstrich; beginnt mit Buchstabe.</summary>
     public static bool IsValidLogin(string? login) => login is not null && LoginRegex().IsMatch(login);
 
-    [GeneratedRegex("^[a-z][a-z0-9._-]{1,62}$")]
+    [GeneratedRegex(@"\A[a-z][a-z0-9._-]{1,62}\z")] // \z: „$“ ließe einen abschließenden Zeilenumbruch zu
     private static partial Regex LoginRegex();
 }

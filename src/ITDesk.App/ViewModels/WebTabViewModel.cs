@@ -45,7 +45,6 @@ public sealed partial class WebTabViewModel : TabViewModel
     public Guid? EntryId { get; }
     public Uri StartUri => _start;
     public override Geometry Icon => Icons.ForType(_type);
-    public override IBrush IconBrush => Icons.BrushForType(_type);
     public override bool HasState => true;
 
     public override IBrush StateBrush => State switch

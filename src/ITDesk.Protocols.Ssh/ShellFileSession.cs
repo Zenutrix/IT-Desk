@@ -83,7 +83,7 @@ public sealed class ShellFileSession : SshConnectionBase, IRemoteFileSystem
                 modified = ParseLsDate(fields[5], fields[6], fields[7]);
             var name = rest;
             if (isLink && name.IndexOf(" -> ", StringComparison.Ordinal) is var arrow and > 0) name = name[..arrow];
-            if (name is "." or ".." || name.Length == 0) continue;
+            if (!RemotePath.IsValidName(name)) continue;
             // Verlinkte Ordner: Ziel endet nicht auf eine Datei – ohne zusätzliche Abfrage als Datei behandeln, außer das Ziel endet auf „/“.
             if (isLink && rest.EndsWith('/')) isDir = true;
             var mode = 0;

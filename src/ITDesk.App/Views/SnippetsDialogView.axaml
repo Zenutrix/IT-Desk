@@ -7,7 +7,7 @@
              Width="720">
     <StackPanel>
         <StackPanel Orientation="Horizontal" Spacing="10">
-            <c:IconPath Data="{x:Static c:Icons.Terminal}" Stroke="{DynamicResource AccentTextBrush}" Width="22" Height="22" />
+            <c:IconPath Data="{x:Static c:Icons.Terminal}" Brush="{DynamicResource AccentTextBrush}" Width="22" Height="22" />
             <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
         </StackPanel>
         <TextBlock Classes="muted" Margin="0,10,0,0" TextWrapping="Wrap"

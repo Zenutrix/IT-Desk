@@ -171,11 +171,11 @@ public sealed partial class FolderDialogViewModel : DialogViewModel
     }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(PreviewIcon), nameof(PreviewFill))]
+    [NotifyPropertyChangedFor(nameof(PreviewIcon))]
     public partial IconChoice? SelectedIcon { get; set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(PreviewBrush), nameof(PreviewFill), nameof(PreviewTint))]
+    [NotifyPropertyChangedFor(nameof(PreviewBrush))]
     public partial ColorChoice? SelectedColor { get; set; }
 
     // Es bleibt immer etwas gewählt (Strg+Klick könnte die Auswahl sonst aufheben).
@@ -184,8 +184,6 @@ public sealed partial class FolderDialogViewModel : DialogViewModel
 
     public Geometry PreviewIcon => SelectedIcon?.Geometry ?? Icons.FolderClosed;
     public IBrush PreviewBrush => (SelectedColor ?? IconCatalog.FolderDefault).Brush;
-    public IBrush PreviewTint => (SelectedColor ?? IconCatalog.FolderDefault).Tint;
-    public IBrush? PreviewFill => SelectedIcon?.IsDefault != false ? PreviewTint : null;
 
     public bool IsNew { get; }
     public override string Title => IsNew ? "Neuer Ordner" : "Ordner bearbeiten";
@@ -383,7 +381,7 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
         try
         {
             IconChoices = IconCatalog.ChoicesWithDefault(Icons.ForType(Type), $"{ConnectionTypeInfo.DisplayName(Type)} (Standard)");
-            ColorChoices = IconCatalog.ColorsWithDefault(IconCatalog.DefaultFor(Type));
+            ColorChoices = IconCatalog.ColorsWithDefault(IconCatalog.EntryDefault);
             SelectedIcon = IconChoices.FirstOrDefault(c => c.Key == _iconKey) ?? IconChoices[0];
             SelectedColor = ColorChoices.FirstOrDefault(c => c.Key == _colorKey) ?? ColorChoices[0];
         }
@@ -391,8 +389,9 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
     }
 
     public Geometry PreviewIcon => SelectedIcon?.Geometry ?? Icons.ForType(Type);
-    public IBrush PreviewBrush => (SelectedColor ?? IconCatalog.DefaultFor(Type)).Brush;
-    public IBrush PreviewTint => (SelectedColor ?? IconCatalog.DefaultFor(Type)).Tint;
+    /// <summary>null = Textfarbe (Standard ohne eigene Farbe).</summary>
+    public IBrush? PreviewBrush => SelectedColor is { IsDefault: false } c ? c.Brush : null;
+    public IBrush PreviewTint => (SelectedColor ?? IconCatalog.EntryDefault).Tint;
 
     [ObservableProperty]
     public partial bool IsFavorite { get; set; }
@@ -503,9 +502,9 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
 
     public bool IsSsh => Type == ConnectionType.Ssh;
     public bool UsesRemoteId => ConnectionTypeInfo.UsesRemoteId(Type);
-    public bool ShowPort => ConnectionTypeInfo.HasPort(Type);
+    public bool ShowPort => PluginHas(ITDesk.Protocols.Remote.Plugins.PluginFieldKind.Port) ?? ConnectionTypeInfo.HasPort(Type);
     /// <summary>TeamViewer/AnyDesk kennen keinen Benutzernamen, nur ein Passwort.</summary>
-    public bool ShowUsername => ConnectionTypeInfo.HasUsername(Type);
+    public bool ShowUsername => PluginHas(ITDesk.Protocols.Remote.Plugins.PluginFieldKind.Username) ?? ConnectionTypeInfo.HasUsername(Type);
     public string HostLabel => Type switch
     {
         ConnectionType.TeamViewer => "TeamViewer-ID *",
@@ -637,7 +636,8 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
     public bool IsWeb => Type == ConnectionType.Web;
     public bool IsNotWeb => !IsWeb;
     public bool IsRdp => Type == ConnectionType.Rdp;
-    public string PortPlaceholder => ConnectionTypeInfo.DefaultPort(Type) is { } p ? $"Standard ({p})" : "";
+    public string PortPlaceholder => PluginPortDefault is { } pd ? $"Standard ({pd})"
+        : ConnectionTypeInfo.DefaultPort(Type) is { } p ? $"Standard ({p})" : "";
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(FolderPath))] public partial FolderOption SelectedFolder { get; set; }
     [ObservableProperty] public partial string Name { get; set; }
@@ -745,7 +745,7 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
         else if (UsesRemoteId && RemoteId.Normalize(Type, Host) is null)
             err = Type == ConnectionType.AnyDesk ? "Bitte eine gültige AnyDesk-ID eingeben (Ziffern oder Alias wie name@ad)."
                 : Type == ConnectionType.RustDesk ? "Bitte eine gültige RustDesk-ID eingeben (Ziffern)." : "Bitte eine gültige TeamViewer-ID eingeben (9–10 Ziffern).";
-        else if (ConnectionTypeInfo.RequiresHost(Type) && !UsesRemoteId && HostIsAddress && string.IsNullOrWhiteSpace(Host)) err = "Bitte Host oder IP-Adresse eingeben.";
+        else if (RequiresHostHere && !UsesRemoteId && HostIsAddress && string.IsNullOrWhiteSpace(Host)) err = "Bitte Host oder IP-Adresse eingeben.";
         else if (ShowHost && !UsesRemoteId && HostIsAddress && Host.Trim().Length > 0 && !LaunchGuard.IsSafeHost(Host.Trim())) err = "Der Host enthält ungültige Zeichen.";
         else if (!RemoveOtp && OtpInput.Trim().Length > 0 && Totp.TryParse(OtpInput, out var otpError) is null) err = $"Einmalcode (OTP): {otpError}";
         else if (!LaunchGuard.IsSafeUser(NullIfEmpty(Username))) err = "Der Benutzername enthält ungültige Zeichen.";
@@ -907,7 +907,7 @@ public sealed partial class WelcomeDialogViewModel : DialogViewModel
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsStart), nameof(IsLocal), nameof(IsServer), nameof(SourceTitle), nameof(SourceIcon), nameof(SourceLogo), nameof(SourceHasLogo),
-        nameof(SourceBrush), nameof(SourceText), nameof(Versions), nameof(GuideUrl), nameof(Kind))]
+        nameof(SourceText), nameof(Versions), nameof(GuideUrl), nameof(Kind))]
     public partial WelcomeSource? Source { get; set; }
 
     public bool IsStart => Source is null;
@@ -928,8 +928,7 @@ public sealed partial class WelcomeDialogViewModel : DialogViewModel
 
     public Avalonia.Media.Geometry SourceIcon => Source switch
     {
-        WelcomeSource.PostgreSql => Controls.Icons.PostgreSqlMark,
-        WelcomeSource.SqlServer => Controls.Icons.SqlServerMark,
+        WelcomeSource.PostgreSql or WelcomeSource.SqlServer => Controls.Icons.Database,
         _ => Controls.Icons.LocalVault,
     };
 
@@ -943,13 +942,6 @@ public sealed partial class WelcomeDialogViewModel : DialogViewModel
     };
 
     public bool SourceHasLogo => SourceLogo is not null;
-
-    public Avalonia.Media.IBrush SourceBrush => Source switch
-    {
-        WelcomeSource.PostgreSql => Controls.Icons.PostgreSqlBrush,
-        WelcomeSource.SqlServer => Controls.Icons.SqlServerBrush,
-        _ => Controls.Icons.LocalSourceBrush,
-    };
 
     public string SourceText => Source switch
     {

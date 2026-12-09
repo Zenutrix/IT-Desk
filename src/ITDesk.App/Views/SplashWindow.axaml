@@ -22,9 +22,14 @@
             <Image x:Name="LogoDark" Source="/Assets/branding/IT-Desk-horizontal-hell-1200.png" Width="560" IsVisible="False"
                    RenderOptions.BitmapInterpolationMode="HighQuality" />
         </Panel>
-        <ProgressBar Grid.Row="1" Width="320" HorizontalAlignment="Center" Margin="0,22,0,0" Minimum="0" Maximum="1"
-                     Value="{Binding Progress}" IsIndeterminate="{Binding IsIndeterminate}" Height="4" MinHeight="4" CornerRadius="2"
-                     Foreground="{DynamicResource AccentBrush}" Background="#33808080" ToolTip.Tip="{Binding StepText}" />
+        <StackPanel Grid.Row="1" Width="320" HorizontalAlignment="Center" Margin="0,18,0,0" Spacing="8">
+            <ProgressBar Minimum="0" Maximum="1" Value="{Binding Progress}" Height="4" MinHeight="4" CornerRadius="2"
+                         Foreground="{DynamicResource AccentBrush}" Background="#33808080" ToolTip.Tip="{Binding StepText}" />
+            <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Text="{Binding Version}" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" />
+                <TextBlock Grid.Column="1" Text="by Schoepf-Tirol" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" />
+            </Grid>
+        </StackPanel>
     </Grid>
     </Panel>
 </Window>

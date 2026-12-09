@@ -1,5 +1,6 @@
 using System.Text;
 using ITDesk.Core;
+using ITDesk.Crypto;
 using ITDesk.Data.Server;
 using Microsoft.Data.SqlClient;
 
@@ -167,7 +168,8 @@ public static class SqlSetup
                     if (Convert.ToInt32(await check.ExecuteScalarAsync(ct), System.Globalization.CultureInfo.InvariantCulture) == 1)
                         throw new DataSourceSetupException($"In der Datenbank gibt es bereits ein Konto „{adminLogin}“. Bitte einen anderen Namen wählen.");
                 }
-                await ServerBackend.ExecAsync(conn, tx, AdminUserSql(adminLogin, SqlSchema.Literal(adminPassword!)), ct);
+                var dbPassword = await Task.Run(() => DbCredential.Derive(adminPassword!, adminLogin), ct);
+                await ServerBackend.ExecAsync(conn, tx, AdminUserSql(adminLogin, SqlSchema.Literal(dbPassword)), ct);
                 await tx.CommitAsync(ct);
             }
             progress?.Report("Einrichtung abgeschlossen.");
@@ -193,8 +195,9 @@ public static class SqlSetup
         var sb = new StringBuilder();
         sb.Append("-- IT-Desk: Einrichtung der SQL-Server-Datenbank ").Append(database).Append(" (Schema-Stand ").Append(SqlSchema.CurrentVersion).Append(")\n");
         sb.Append("-- Ausführen als sysadmin mit sqlcmd (oder in SSMS im SQLCMD-Modus), z. B.:\n");
-        sb.Append("--   sqlcmd -S <server> -U sa -C -i itdesk-setup-sqlserver.sql -v ITDESK_ADMIN_PASSWORD=\"<Passwort>\"\n");
-        sb.Append("-- Das Administrator-Passwort steht nicht in dieser Datei; es darf kein Apostroph (') enthalten.\n\n");
+        sb.Append("--   sqlcmd -S <server> -U sa -C -i itdesk-setup-sqlserver.sql -v ITDESK_ADMIN_PASSWORD=\"<Login-Passwort>\"\n");
+        sb.Append("-- Das Login-Passwort zeigt IT-Desk beim Speichern dieses Skripts an. Es ist aus dem Passwort des Administrators\n");
+        sb.Append("-- abgeleitet; das Passwort selbst bekommt der Server nie zu sehen.\n\n");
         sb.Append(":on error exit\n\n");
         sb.Append("EXEC sp_configure N'contained database authentication', 1;\nRECONFIGURE;\nGO\n");
         sb.Append("IF DB_ID(").Append(SqlSchema.Literal(database)).Append(") IS NULL CREATE DATABASE ").Append(db).Append(" CONTAINMENT = PARTIAL;\nGO\n");

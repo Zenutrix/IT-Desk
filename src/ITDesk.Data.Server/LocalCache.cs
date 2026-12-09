@@ -110,6 +110,8 @@ internal sealed class LocalCache : IDisposable
                 Salt = GetMeta("kdf_salt")!,
                 MemoryKiB = int.Parse(GetText("kdf_mem")!, CultureInfo.InvariantCulture),
                 Passes = int.Parse(GetText("kdf_passes")!, CultureInfo.InvariantCulture),
+                SigningPublicKey = GetMeta("signing_key"),
+                WrappedSigningKey = GetMeta("signing_private"),
             },
             GetMeta("vault_key")!,
             int.Parse(GetText("key_generation")!, CultureInfo.InvariantCulture),
@@ -127,11 +129,61 @@ internal sealed class LocalCache : IDisposable
         SetMeta("kdf_salt", k.Material.Salt, tx);
         SetText("kdf_mem", k.Material.MemoryKiB.ToString(CultureInfo.InvariantCulture), tx);
         SetText("kdf_passes", k.Material.Passes.ToString(CultureInfo.InvariantCulture), tx);
+        SetMeta("signing_key", k.Material.SigningPublicKey, tx);
+        SetMeta("signing_private", k.Material.WrappedSigningKey, tx);
         SetMeta("vault_key", k.VaultKey, tx);
         SetText("key_generation", k.KeyGeneration.ToString(CultureInfo.InvariantCulture), tx);
         SetMeta("vault_check", k.Check, tx);
         SetText("must_change", k.MustChangePassword ? "1" : "0", tx);
         tx.Commit();
+    }
+
+    /// <summary>
+    /// Zuletzt geprüftes Glied der Schlüsselkette (Generation und Hash). Neue Team-Schlüssel werden nur über eine lückenlose
+    /// Kette ab diesem Glied akzeptiert. <c>null</c>: noch nie geprüft (erste Anmeldung oder ältere Datenbank).
+    /// </summary>
+    public (int Generation, byte[] Hash)? ChainHead
+    {
+        get => GetText("chain_gen") is { } g && GetMeta("chain_hash") is { } h ? (int.Parse(g, CultureInfo.InvariantCulture), h) : null;
+        set
+        {
+            using var tx = _db.BeginTransaction();
+            SetText("chain_gen", value?.Generation.ToString(CultureInfo.InvariantCulture), tx);
+            SetMeta("chain_hash", value?.Hash, tx);
+            tx.Commit();
+        }
+    }
+
+    /// <summary>
+    /// Zuletzt geprüfter Stand des Administrator-Logs (Nummer und Hash des letzten Eintrags). Spätere Logs müssen ihn
+    /// unverändert enthalten, neue Kettenglieder mindestens auf ihm stehen. <c>null</c>: noch nie geprüft.
+    /// </summary>
+    public (int Seq, byte[] Hash)? AdminHead
+    {
+        get => GetText("admin_seq") is { } s && GetMeta("admin_hash") is { } h ? (int.Parse(s, CultureInfo.InvariantCulture), h) : null;
+        set
+        {
+            using var tx = _db.BeginTransaction();
+            SetText("admin_seq", value?.Seq.ToString(CultureInfo.InvariantCulture), tx);
+            SetMeta("admin_hash", value?.Hash, tx);
+            tx.Commit();
+        }
+    }
+
+    /// <summary>
+    /// Das Konto hat sich auf diesem Rechner schon mit dem abgeleiteten Login-Passwort angemeldet. Danach geht das eigentliche
+    /// Passwort nie mehr an den Datenbankserver – auch nicht, wenn er die Anmeldung ablehnt. Bleibt bei <see cref="Clear"/> erhalten.
+    /// </summary>
+    public bool LoginMigrated
+    {
+        get => GetText("login_derived") == "1";
+        set => SetText("login_derived", value ? "1" : null);
+    }
+
+    /// <summary>Vertrauen in Schlüsselkette und Administratoren verwerfen (nur auf ausdrücklichen Wunsch, z. B. Datenbank neu eingerichtet).</summary>
+    public void ForgetChain()
+    {
+        Exec(_db, "DELETE FROM meta WHERE key IN ('chain_gen', 'chain_pub', 'chain_hash', 'admin_seq', 'admin_hash')");
     }
 
     // ───────────── Zeilen ─────────────
@@ -222,7 +274,8 @@ internal sealed class LocalCache : IDisposable
     public void Clear()
     {
         using var tx = _db.BeginTransaction();
-        Exec(_db, "DELETE FROM outbox; DELETE FROM rows; DELETE FROM meta;", tx);
+        // Gemerkte Kette und Administratoren bleiben: Sonst könnte ein vorgetäuschter Entzug das Vertrauen zurücksetzen.
+        Exec(_db, "DELETE FROM outbox; DELETE FROM rows; DELETE FROM meta WHERE key NOT IN ('chain_gen', 'chain_hash', 'admin_seq', 'admin_hash', 'login_derived');", tx);
         tx.Commit();
         Exec(_db, "VACUUM");
     }

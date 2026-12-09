@@ -69,14 +69,14 @@ public sealed class PgBackend : ServerBackend
     {
         "folders" => "SELECT id, parent_id, NULL::text, version, updated_at, deleted, data, NULL::bytea, NULL::bytea FROM itdesk.folders",
         "entries" => "SELECT id, folder_id, NULL::text, version, updated_at, deleted, data, secret, otp FROM itdesk.entries",
-        _ => "SELECT id, NULL::uuid, kind, version, updated_at, deleted, data, secret, NULL::bytea FROM itdesk.objects",
+        _ => "SELECT id, folder_id, kind, version, updated_at, deleted, data, secret, NULL::bytea FROM itdesk.objects",
     };
 
     public override string InsertRowSql(string table) => table switch
     {
         "folders" => "INSERT INTO itdesk.folders(id, parent_id, version, updated_at, deleted, data) VALUES (@id, @parent, @ver, @ts, @del, @data) ON CONFLICT (id) DO NOTHING",
         "entries" => "INSERT INTO itdesk.entries(id, folder_id, version, updated_at, deleted, data, secret, otp) VALUES (@id, @parent, @ver, @ts, @del, @data, @secret, @otp) ON CONFLICT (id) DO NOTHING",
-        _ => "INSERT INTO itdesk.objects(id, kind, version, updated_at, deleted, data, secret) VALUES (@id, @kind, @ver, @ts, @del, @data, @secret) ON CONFLICT (id) DO NOTHING",
+        _ => "INSERT INTO itdesk.objects(id, folder_id, kind, version, updated_at, deleted, data, secret) VALUES (@id, @parent, @kind, @ver, @ts, @del, @data, @secret) ON CONFLICT (id) DO NOTHING",
     };
 
     public override string ChangedSinceSql => "txid >= @x::xid8";

@@ -165,16 +165,29 @@ public sealed partial class SmbLauncher : IConnectionLauncher
                 };
             }
             if (note is not null && note.StartsWith("Anmeldung", StringComparison.Ordinal)) return Task.FromResult(LaunchResult.Fail(note));
+            // Mit Unterpfad nur Ordner öffnen: Der Explorer würde eine Datei mit ihrem
+            // Standardprogramm starten, und den Pfad kann jedes Team-Mitglied mit Schreibrecht setzen.
+            if (unc.Split('\\').Length > 4) return OpenFolderAsync(unc, note);
             var ok = ProcessHelper.Start(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), [unc]) is not null;
             return Task.FromResult(ok ? new LaunchResult(true, note ?? $"{unc} geöffnet.") : LaunchResult.Fail("Der Explorer konnte nicht gestartet werden."));
         }
 
         var share = entry.Get(EntryOptions.SmbShare)?.Trim('\\', '/').Replace('\\', '/');
         var user2 = entry.Username is null ? "" : Uri.EscapeDataString(entry.Domain is null ? entry.Username : $"{entry.Domain};{entry.Username}") + "@";
-        var url = $"smb://{user2}{entry.Host}/{(share is null ? "" : string.Join('/', share.Split('/').Select(Uri.EscapeDataString)))}";
+        // Abschließender „/“: Der Dateimanager behandelt das Ziel als Ordner und startet keine Datei.
+        var url = $"smb://{user2}{entry.Host}/{(share is null ? "" : string.Join('/', share.Split('/').Select(Uri.EscapeDataString)) + "/")}";
         return Task.FromResult(Installed.OpenUri(url)
             ? new LaunchResult(true, $"{url} geöffnet.", !string.IsNullOrEmpty(password))
             : LaunchResult.Fail("Die Freigabe konnte nicht geöffnet werden."));
+    }
+
+    private static async Task<LaunchResult> OpenFolderAsync(string unc, string? note)
+    {
+        // Netzwerkzugriff nicht im UI-Thread.
+        if (!await Task.Run(() => Directory.Exists(unc)).ConfigureAwait(false))
+            return LaunchResult.Fail($"{unc} ist kein erreichbarer Ordner. SMB-Einträge öffnen nur Ordner, keine Dateien.");
+        var ok = ProcessHelper.Start(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), [unc + "\\"]) is not null;
+        return ok ? new LaunchResult(true, note ?? $"{unc} geöffnet.") : LaunchResult.Fail("Der Explorer konnte nicht gestartet werden.");
     }
 
     [SupportedOSPlatform("windows")]

@@ -21,7 +21,6 @@ public sealed partial class DocumentTabViewModel : TabViewModel
 
     public Guid EntryId { get; }
     public override Geometry Icon => Icons.Document;
-    public override IBrush IconBrush => Icons.BrushForType(ConnectionType.Document);
 
     [ObservableProperty] public partial string Text { get; set; }
     [ObservableProperty] public partial string Draft { get; set; }

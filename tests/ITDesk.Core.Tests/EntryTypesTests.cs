@@ -21,6 +21,20 @@ public sealed class EntryTypesTests : IDisposable
         _codec.DecodeEntry(id, null, 1, DateTimeOffset.UtcNow, _vault.Encrypt(Encoding.UTF8.GetBytes(json), RecordCodec.EntryPurpose(id)), false, false);
 
     [Fact]
+    public void Extern_starten_gilt_nur_fuer_Terminal_Typen()
+    {
+        Assert.True(EntryOptions.SupportsLaunchExternal(ConnectionType.Ssh));
+        Assert.True(EntryOptions.SupportsLaunchExternal(ConnectionType.Database));
+        Assert.False(EntryOptions.SupportsLaunchExternal(ConnectionType.Rdp));   // eigener Schalter
+        Assert.False(EntryOptions.SupportsLaunchExternal(ConnectionType.Web));   // eigener Schalter
+        Assert.False(EntryOptions.SupportsLaunchExternal(ConnectionType.Telnet)); // nur im Tab
+
+        var e = new Entry { Name = "x", Type = ConnectionType.Ssh };
+        e.SetBool(EntryOptions.LaunchExternal, true);
+        Assert.True(e.GetBool(EntryOptions.LaunchExternal));
+    }
+
+    [Fact]
     public void Legacy_types_are_written_as_name_new_types_as_number()
     {
         Assert.Contains("\"Type\":\"Rdp\"", Json(new Entry { Name = "a", Type = ConnectionType.Rdp, Host = "h" }));

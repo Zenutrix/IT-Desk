@@ -4,27 +4,25 @@ namespace ITDesk.App.Controls;
 
 /// <summary>
 /// Zentrale Farbpalette. Alle Akzentfarben sind gedämpft und auf das Markenblau (#247BCC)
-/// abgestimmt: ähnliche Sättigung und Helligkeit, damit nichts „knallt“ – auf hellem und dunklem Hintergrund lesbar.
+/// abgestimmt: gleiche wahrgenommene Helligkeit und Sättigung (OKLCH L 0,67 / C 0,12, nur der Farbton wechselt),
+/// damit nichts „knallt“ oder absäuft – auf hellem und dunklem Hintergrund lesbar.
 /// </summary>
 public static class Palette
 {
     // Grundtöne (auch für die frei wählbaren Farben)
-    public static readonly Color Blue = Color.Parse("#4A8BD0");
-    public static readonly Color Teal = Color.Parse("#3B9AAA");
-    public static readonly Color Green = Color.Parse("#3E9E7E");
-    public static readonly Color Amber = Color.Parse("#C99A45");
-    public static readonly Color Orange = Color.Parse("#CC8146");
-    public static readonly Color Red = Color.Parse("#C95A52");
-    public static readonly Color Rose = Color.Parse("#B96A8A");
-    public static readonly Color Violet = Color.Parse("#8279C4");
-    public static readonly Color Slate = Color.Parse("#8593A6");
+    public static readonly Color Blue = Color.Parse("#579ADC");
+    public static readonly Color Teal = Color.Parse("#2FA6B3");
+    public static readonly Color Green = Color.Parse("#45AC7B");
+    public static readonly Color Amber = Color.Parse("#BC8C30");
+    public static readonly Color Orange = Color.Parse("#CD8047");
+    public static readonly Color Red = Color.Parse("#D5766F");
+    public static readonly Color Rose = Color.Parse("#CE7499");
+    public static readonly Color Violet = Color.Parse("#9588DA");
+    public static readonly Color Slate = Color.Parse("#8897A7");
 
-    // Bedeutungen
-    public static readonly Color Rdp = Blue;
-    public static readonly Color Ssh = Green;
-    public static readonly Color Web = Violet;
-    public static readonly Color Folder = Amber;
-    public static readonly Color Favorite = Color.Parse("#D6A93B");
+    // Bedeutungen. Ordner: derselbe Gelbton wie Ocker, nur heller, damit sie im Baum als Gliederung auffallen.
+    public static readonly Color Folder = Color.Parse("#EBB34B");
+    public static readonly Color Favorite = Folder;
 
     public static readonly IBrush Success = Brush(Green);
     public static readonly IBrush Warning = Brush(Orange);

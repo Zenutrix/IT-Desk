@@ -5,6 +5,13 @@ Kurzfassung und Screenshots: [README](../README.md).
 
 **Neu in diesem Stand**
 
+- **Import aus Remote Desktop Manager** (Datei → Importieren → „Aus Remote Desktop Manager (.rdm) …“):
+  - Liest eine RDM-Exportdatei ohne Hauptschlüssel. Nichts wird geschrieben, bevor du „Übernehmen“ klickst.
+  - Die Vorschau zeigt jeden Eintrag mit Ampel (vollständig, teilweise, übersprungen) und allen Problemen im Klartext: nicht unterstützte Typen, ungültige Hosts, nicht übernommene Einstellungen, mögliche Duplikate (gleicher Name und Host).
+  - Übernommen wird in einen neuen Ordner „RDM-Import <Datum>“ mit der Ordnerstruktur aus RDM. Bestehende Einträge werden nie überschrieben.
+  - Sicherheit: Befehle, Skripte, Makros und Ereignisse werden nie übernommen. Von RDM verschlüsselte Passwörter („SafePassword“) werden nicht entschlüsselt. Werte nicht übernommener Felder erscheinen nicht im Bericht, nur ihre Namen. Keine DTDs, keine externen Verweise, höchstens 50 MB.
+  - „Bericht kopieren“ legt alle Probleme als Text in die Zwischenablage, ohne Passwörter.
+- **Plugins, Stufe 1** (Extras → Plugins …): neue Sitzungstypen als JSON-Manifest, also Felder plus Programmaufruf ohne Shell. Ein Plugin wirkt erst nach Aktivierung und ist wieder aus, sobald sich die Datei ändert. Aufbau und Regeln: [PLUGINS.md](PLUGINS.md).
 - **Startfenster** mit Logo und Ladebalken: zeigt die echten Schritte (Einstellungen, Verbinden, Einträge laden), bis das Hauptfenster bereit ist.
 - **Rechtsklick-Menü im Baum** neu aufgebaut, mit Symbolen und Tastenkürzeln:
   - Neu: „Ordner öffnen (N Sitzungen)“ (ab 10 mit Rückfrage), „Mit anderen Zugangsdaten …“, Duplizieren, Umbenennen, „Verschieben nach …“, Alle erweitern/reduzieren (Strg+Plus/Minus).
@@ -35,7 +42,9 @@ Kurzfassung und Screenshots: [README](../README.md).
 - **Team-Server – PostgreSQL oder Microsoft SQL Server** mit lokaler Kopie für den Offline-Betrieb:
   - Unterstützt: PostgreSQL 14 bis 18 sowie SQL Server 2016 SP1 bis 2025 (auch Express), jeweils unter Windows, Linux oder in Docker.
   - Datei → Team-Server hinzufügen … / Team-Server einrichten …; der Assistent richtet eine leere Datenbank ein (Schema, Rollen, erster Administrator) oder erzeugt ein SQL-Skript für den DBA.
-  - Ende-zu-Ende-verschlüsselt: eigenes Schlüsselpaar pro Benutzer, gemeinsamer Team-Schlüssel; der Server sieht keine Inhalte.
+  - Ende-zu-Ende-verschlüsselt: eigenes Schlüsselpaar pro Benutzer, gemeinsamer Team-Schlüssel; der Server sieht keine Inhalte und auch nicht das Passwort (das Datenbank-Login bekommt ein daraus abgeleitetes).
+  - Schutz vor untergeschobenen Schlüsseln: Administratoren unterschreiben Schlüsselkette und öffentliche Schlüssel mit ihrem persönlichen Signaturschlüssel; ein ausgetauschter Team-Schlüssel wird erkannt und abgelehnt, auch wenn ein entfernter Benutzer mithilft.
+  - Neue Administratoren werden per Fingerabdruck bestätigt (Extras → Passwort ändern → Mein Konto zeigt den eigenen).
   - Eigenes Datenbank-Konto pro Benutzer, Rollen Nur lesen / Bearbeiten / Administrator, serverseitig über Row-Level-Security durchgesetzt (Extras → Benutzer & Rechte oder Werkzeugleiste → Administration → Benutzer).
   - Änderungen anderer erscheinen sofort; gleichzeitige Änderungen werden erkannt.
   - Entfernen eines Benutzers erneuert den Team-Schlüssel; ältere Programmversionen werden serverseitig ausgesperrt.
@@ -49,6 +58,7 @@ Kurzfassung und Screenshots: [README](../README.md).
 - **Einmalcodes (OTP/TOTP)** pro Sitzung:
   - Geheimnis als `otpauth://`-Link oder Base32 eingeben; wird getrennt verschlüsselt gespeichert.
   - „Einmalcode kopieren“ in Befehlsleiste und Kontextmenü.
+  - In der Übersicht als eigenes Feld: verborgen wie das Passwort, aufgedeckt mit aktuellem Code und Restzeit.
   - SSH-Rückfragen nach dem Code werden automatisch beantwortet.
 - **VNC, TeamViewer, AnyDesk** als Sitzungstypen. Sie starten die installierten Clients, Passwörter nie über die Kommandozeile.
 - **Weitere Eintragstypen** (Übersicht: [docs/SITZUNGSTYPEN.md](SITZUNGSTYPEN.md)):
@@ -59,7 +69,7 @@ Kurzfassung und Screenshots: [README](../README.md).
   - Extern: PowerShell-Remoting, Mosh, Datenbank-Clients (SSMS, psql, DBeaver …), Windows-Freigaben, RustDesk, Splashtop, Chrome Remote Desktop, X2Go, NoMachine, Citrix, WinBox (MikroTik).
   - Pro Sitzung „vorher VPN verbinden“ (rasdial, WireGuard, OpenVPN).
 - **SSH für Fortgeschrittene**:
-  - Schlüsselbibliothek in der Datenquelle für alle Benutzer (Extras → SSH-Schlüssel: importieren, einfügen, Ed25519 erzeugen, öffentlichen Schlüssel kopieren).
+  - Schlüsselbibliothek in der Datenquelle für alle Benutzer (Extras → SSH-Schlüssel: importieren, einfügen, Ed25519 erzeugen, öffentlichen Schlüssel kopieren). Auf Team-Servern lässt sich ein Schlüssel einem Ordner zuordnen; dann gelten dessen Berechtigungen.
   - Pro Sitzung zusätzlich eine Schlüsseldatei auf dem Rechner (OpenSSH, PEM, PuTTY-PPK; Ed25519, ECDSA, RSA). Die Passphrase wird beim Verbinden abgefragt und nur bis zum Programmende gemerkt.
   - SSH-Agent: unter Windows OpenSSH-Agent und Pageant (oder eine Named Pipe aus `SSH_AUTH_SOCK`), unter macOS/Linux `SSH_AUTH_SOCK`.
   - Jump-Hosts: einer oder mehrere hintereinander (wie ProxyJump), als Verweis auf eine andere SSH-Sitzung oder direkt als `benutzer@host:port`. Jump-Hosts der gewählten Sitzungen werden mitgenommen.
@@ -90,7 +100,7 @@ Kurzfassung und Screenshots: [README](../README.md).
 - Wake-on-LAN und „Netzwerk prüfen“ (Ping, Port, Traceroute) im Kontextmenü; Eintragstyp „Zertifikat“ mit Ablaufdatum
 - Übersichtsseite mit Kennzahlen, Verteilung nach Typ und zuletzt geänderten Einträgen (Datenquelle oder Ordner); Detailansicht mit Kopieren-Buttons; Passwort anzeigen/kopieren (Zwischenablage wird nach 30 s geleert)
 - **SSH eingebettet in Tabs**: eigenes xterm-kompatibles Terminal (256 Farben/Truecolor, UTF-8, vim/top/htop, Maus, Scrollback, Markieren & Kopieren), Host-Schlüssel-Prüfung mit Warnung bei Änderung, Anmeldung per Passwort, Rückfrage (z. B. Einmalcode) oder Schlüssel aus `~/.ssh`
-- RDP extern über mstsc bzw. FreeRDP mit hinterlegten Zugangsdaten (jetzt optional, siehe oben), Web im Standardbrowser, SSH optional im System-Terminal
+- RDP extern über mstsc bzw. FreeRDP mit hinterlegten Zugangsdaten (jetzt optional, siehe oben), Web im Standardbrowser, SSH optional im System-Terminal. Pro Eintrag festlegbar unter Optionen („Extern im Terminalfenster starten statt im Tab“ für SSH, Container, Cloud-Shell und Datenbank-Clients)
 - Mehrere Datenquellen (lokale Dateien, PostgreSQL- und SQL-Server) unter Datei → Datenquellen einrichten und oben in der Navigation umschalten; beim Start öffnet die zuletzt verwendete
 - Einrichtungsassistent beim ersten Start: Datenquelle wählen (Lokal, PostgreSQL, SQL Server), dann Datei anlegen/öffnen bzw. Datenbank einrichten oder verbinden – mit unterstützten Versionen und Link zur Anleitung
 - Passwort auf Wunsch auf dem Gerät merken (Windows: mit dem Windows-Konto verschlüsselt, DPAPI) – dann öffnet die Datenquelle ohne Eingabe; „Sperren“ fragt trotzdem

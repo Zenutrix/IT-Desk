@@ -146,8 +146,10 @@ Wenn ein Datenbank-Administrator selbst einspielen soll:
    - SQL Server nimmt für Datenbankbenutzer keine Passwort-Hashes an. Das Skript enthält deshalb **kein Passwort**. Es wird beim Ausführen als Variable übergeben.
 3. Der DBA spielt das Skript als sysadmin ein:
    ```powershell
-   sqlcmd -S db01,1433 -U sa -C -i itdesk-setup-sqlserver.sql -v ITDESK_ADMIN_PASSWORD="<Passwort des IT-Desk-Administrators>"
+   sqlcmd -S db01,1433 -U sa -C -i itdesk-setup-sqlserver.sql -v ITDESK_ADMIN_PASSWORD="<Login-Passwort>"
    ```
+   - `<Login-Passwort>` ist **nicht** das IT-Desk-Passwort des Administrators, sondern das daraus abgeleitete Login-Passwort
+     (beginnt mit `Itd1-`). IT-Desk zeigt es nach dem Speichern des Skripts im Assistenten an.
    - In SSMS geht es im **SQLCMD-Modus** (Menü Abfrage), mit `:setvar ITDESK_ADMIN_PASSWORD "…"` am Anfang.
    - `-C` vertraut dem Serverzertifikat. Mit geprüftem Zertifikat weglassen.
 4. Danach in IT-Desk mit **Datei → Team-Server hinzufügen …** als Administrator anmelden. Dabei entsteht der Team-Schlüssel.
@@ -167,6 +169,14 @@ Benutzer verwaltet ein IT-Desk-Administrator in **Extras → Benutzer & Rechte �
 - Neue Benutzer bekommen ein Startpasswort und legen bei der ersten Anmeldung ein eigenes fest.
 - Entfernt ein Administrator einen Benutzer, wird der Team-Schlüssel erneuert. Alte Kopien sind dann nicht mehr lesbar.
 - Ein vergessenes Passwort setzt ein Administrator zurück. Der Benutzer bekommt dabei einen neuen persönlichen Schlüssel.
+- Der SQL Server bekommt das IT-Desk-Passwort nie zu sehen. Für das Datenbank-Login leitet IT-Desk daraus ein eigenes Passwort ab
+  (Argon2id, Präfix `Itd1-`, Salt aus dem Login). Mit dem IT-Desk-Passwort kann man sich deshalb nicht direkt
+  mit SSMS oder sqlcmd anmelden. Konten aus älteren Versionen werden nach Rückfrage einmal umgestellt, wie in der
+  [PostgreSQL-Anleitung](SERVER-SETUP.md#benutzer-und-schlüssel) beschrieben.
+- Gegen untergeschobene Team-Schlüssel und ausgetauschte öffentliche Schlüssel schützen Administrator-Log (`itdesk.admin_log`),
+  Schlüsselkette (`itdesk.key_chain`) und von Administratoren bestätigte Schlüssel (`users.key_proof`), wie in der
+  [PostgreSQL-Anleitung](SERVER-SETUP.md#schutz-vor-untergeschobenen-schlüsseln) beschrieben.
+- Neue Administratoren werden per Fingerabdruck bestätigt; erst danach dürfen sie Benutzer verwalten und Schlüssel wechseln.
 
 Die Rechte werden **auf dem Server** durchgesetzt: Rollen, Row-Level-Security und Prozeduren mit geprüften Rechten.
 Eine manipulierte IT-Desk-Version kann sie nicht umgehen.
@@ -183,6 +193,8 @@ Rechtsklick auf den Ordner → **Berechtigungen …**.
 - Wer einen Ordner nicht sehen darf, bekommt ihn vom Server gar nicht geliefert; er verschwindet auch aus seiner lokalen Kopie.
 - Einen Ordner, in dem etwas liegt, das der Benutzer nicht ändern darf, kann er nicht löschen.
 - Wird ein Benutzer entfernt, verschwindet er aus allen Berechtigungen. Der Ordner bleibt eingeschränkt und wird nicht plötzlich für alle sichtbar.
+- **SSH-Schlüssel der Bibliothek** lassen sich unter **Extras → SSH-Schlüssel …** bei „Sichtbar für“ einem Ordner zuordnen.
+  Dann gelten dessen Berechtigungen (Schema-Stand 4: dieselben Prädikate wie für Sitzungen, jetzt auch auf `objects`).
 
 **Wichtig zur Verschlüsselung:** Alle Benutzer einer Datenquelle teilen sich einen Team-Schlüssel. Die Ordnerberechtigung wird vom
 **Server** durchgesetzt, nicht durch eigene Schlüssel pro Ordner. Ein Benutzer, der zusätzlich direkten Zugriff auf die Datenbank

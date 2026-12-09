@@ -16,6 +16,9 @@ public sealed class TerminalEmulator
 
     private const int MaxParams = 32;
     private const int MaxOscLength = 4096;
+    // Echte Sequenzen haben höchstens zwei Zwischenzeichen. Ohne Grenze könnte ein
+    // Server die Zeichenkette beliebig wachsen lassen (quadratischer Aufwand).
+    private const int MaxIntermediates = 2;
 
     private TerminalLine[] _main;
     private TerminalLine[] _alt;
@@ -30,6 +33,7 @@ public sealed class TerminalEmulator
     private int _paramCount;
     private char _private;
     private string _intermediates = "";
+    private bool _intermediatesOverflow;
     private readonly StringBuilder _osc = new();
     private int _utf8Need;
     private int _utf8Cp;
@@ -173,15 +177,15 @@ public sealed class TerminalEmulator
                 else if (cp == '[') { ClearParams(); _state = State.Csi; }
                 else if (cp == ']') { _osc.Clear(); _state = State.Osc; }
                 else if (cp is 'P' or 'X' or '^' or '_') _state = State.StringIgnore;
-                else if (cp is >= 0x20 and <= 0x2F) { _intermediates += (char)cp; _state = State.EscapeIntermediate; }
+                else if (cp is >= 0x20 and <= 0x2F) { AddIntermediate(cp); _state = State.EscapeIntermediate; }
                 else { _state = State.Ground; EscDispatch(cp); }
                 break;
 
             case State.EscapeIntermediate:
                 if (cp == 0x1B) BeginEscape();
                 else if (cp < 0x20) Execute(cp);
-                else if (cp is >= 0x20 and <= 0x2F) _intermediates += (char)cp;
-                else { _state = State.Ground; EscDispatch(cp); }
+                else if (cp is >= 0x20 and <= 0x2F) AddIntermediate(cp);
+                else { _state = State.Ground; if (!_intermediatesOverflow) EscDispatch(cp); }
                 break;
 
             case State.Csi:
@@ -209,7 +213,7 @@ public sealed class TerminalEmulator
                     if (_paramCount == 0 && _private == '\0' && _intermediates.Length == 0) _private = (char)cp;
                     else _state = State.CsiIgnore;
                 }
-                else if (cp is >= 0x20 and <= 0x2F) _intermediates += (char)cp;
+                else if (cp is >= 0x20 and <= 0x2F) { if (!AddIntermediate(cp)) _state = State.CsiIgnore; }
                 else if (cp is >= 0x40 and <= 0x7E)
                 {
                     var ignore = _state == State.CsiIgnore;
@@ -241,9 +245,22 @@ public sealed class TerminalEmulator
         }
     }
 
+    /// <summary>Hängt ein Zwischenzeichen an; false, wenn die Grenze überschritten ist.</summary>
+    private bool AddIntermediate(int cp)
+    {
+        if (_intermediates.Length >= MaxIntermediates)
+        {
+            _intermediatesOverflow = true;
+            return false;
+        }
+        _intermediates += (char)cp;
+        return true;
+    }
+
     private void BeginEscape()
     {
         _intermediates = "";
+        _intermediatesOverflow = false;
         _state = State.Escape;
     }
 
@@ -253,6 +270,7 @@ public sealed class TerminalEmulator
         _subParams = 0;
         _private = '\0';
         _intermediates = "";
+        _intermediatesOverflow = false;
         Array.Fill(_params, -1);
     }
 

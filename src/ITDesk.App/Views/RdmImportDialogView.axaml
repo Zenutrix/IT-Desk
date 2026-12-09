@@ -1,0 +1,93 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ITDesk.App.ViewModels"
+             xmlns:c="using:ITDesk.App.Controls"
+             x:Class="ITDesk.App.Views.RdmImportDialogView"
+             x:DataType="vm:RdmImportDialogViewModel"
+             Width="980" Height="660">
+    <!-- Vorschau: nichts ist geschrieben, bis „Übernehmen“ geklickt wird. -->
+    <Grid RowDefinitions="Auto,Auto,*,Auto">
+        <!-- Kopf -->
+        <Border Padding="20,16" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1">
+            <StackPanel Spacing="4">
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <c:IconPath Data="{x:Static c:Icons.Open}" Brush="{DynamicResource AccentTextBrush}" Width="22" Height="22" />
+                    <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
+                </StackPanel>
+                <TextBlock Classes="muted" FontSize="12" Margin="32,0,0,0" TextWrapping="Wrap"
+                           Text="{Binding FileName, StringFormat='Vorschau für „{0}“. Noch ist nichts übernommen.'}" />
+                <TextBlock FontSize="12" Margin="32,0,0,0" Text="{Binding SummaryText}" FontWeight="SemiBold" IsVisible="{Binding !HasFileIssues}" />
+            </StackPanel>
+        </Border>
+
+        <!-- Probleme mit der Datei, sonst Ziel und Auswahl -->
+        <Border Grid.Row="1" Padding="20,10" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1">
+            <Panel>
+                <ItemsControl ItemsSource="{Binding FileIssues}" IsVisible="{Binding HasFileIssues}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="x:String">
+                            <TextBlock Text="{Binding}" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Grid ColumnDefinitions="Auto,280,*,Auto,Auto" IsVisible="{Binding !HasFileIssues}">
+                    <TextBlock Text="Neuer Ordner" VerticalAlignment="Center" Margin="0,0,10,0" />
+                    <TextBox Grid.Column="1" Text="{Binding TargetFolderName}" />
+                    <TextBlock Grid.Column="2" Classes="muted" FontSize="12" Text="{Binding SelectedText}" VerticalAlignment="Center" Margin="16,0" />
+                    <Button Grid.Column="3" Content="Nur vollständige" Command="{Binding SelectOnlyCompleteCommand}" CornerRadius="6" Padding="10,5" Margin="0,0,8,0"
+                            ToolTip.Tip="Nur Einträge ohne Probleme und ohne mögliche Duplikate auswählen" />
+                    <Button Grid.Column="4" Content="Alle" Command="{Binding SelectAllCommand}" CornerRadius="6" Padding="10,5" />
+                </Grid>
+            </Panel>
+        </Border>
+
+        <!-- Einträge mit Ampel und Problemen -->
+        <ScrollViewer Grid.Row="2" IsVisible="{Binding !HasFileIssues}">
+            <ItemsControl ItemsSource="{Binding Rows}" Margin="12,6">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:RdmImportRow">
+                        <Border Padding="8,8" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1">
+                            <Grid ColumnDefinitions="Auto,Auto,*,Auto">
+                                <CheckBox IsChecked="{Binding Include}" IsEnabled="{Binding CanInclude}" VerticalAlignment="Top" Margin="0,-4,4,0" />
+                                <Ellipse Grid.Column="1" Width="10" Height="10" Fill="{Binding StatusBrush}" VerticalAlignment="Top" Margin="2,5,10,0"
+                                         ToolTip.Tip="{Binding StatusText}" />
+                                <StackPanel Grid.Column="2" Spacing="2">
+                                    <StackPanel Orientation="Horizontal" Spacing="10">
+                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                        <TextBlock Classes="muted" FontSize="12" Text="{Binding TypeText}" VerticalAlignment="Center" />
+                                        <TextBlock Classes="muted" FontSize="12" Text="{Binding AddressText}" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                    <TextBlock Classes="muted" FontSize="12" Text="{Binding FolderText, StringFormat='Ordner: {0}'}" />
+                                    <ItemsControl ItemsSource="{Binding Issues}" IsVisible="{Binding HasIssues}" Margin="0,2,0,0">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="x:String">
+                                                <TextBlock Text="{Binding StringFormat='• {0}'}" FontSize="12" TextWrapping="Wrap" />
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                                <TextBlock Grid.Column="3" Classes="muted" FontSize="12" Text="{Binding PasswordText}" VerticalAlignment="Top" Margin="12,0,0,0" />
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+
+        <!-- Fuß -->
+        <Border Grid.Row="3" Padding="20,12" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,0">
+            <Grid ColumnDefinitions="*,Auto,Auto,Auto">
+                <StackPanel VerticalAlignment="Center" Margin="0,0,12,0" Spacing="2">
+                    <TextBlock Text="{Binding Error}" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" FontSize="12"
+                               IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                    <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap"
+                               Text="Übernommen wird in einen neuen Ordner; nichts wird überschrieben. Befehle, Skripte und von RDM verschlüsselte Passwörter werden nie übernommen. Lösche die Exportdatei danach." />
+                </StackPanel>
+                <Button Grid.Column="1" Content="Bericht kopieren" Command="{Binding CopyReportCommand}" CornerRadius="6" Padding="12,6" Margin="0,0,8,0"
+                        ToolTip.Tip="Alle Probleme als Text in die Zwischenablage (ohne Passwörter)" />
+                <Button Grid.Column="2" Content="Abbrechen" Command="{Binding CancelCommand}" CornerRadius="6" Padding="12,6" Margin="0,0,8,0" />
+                <Button Grid.Column="3" Classes="primary" Content="{Binding ConfirmText}" Command="{Binding ConfirmCommand}" IsEnabled="{Binding CanImport}" />
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

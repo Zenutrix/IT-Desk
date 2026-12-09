@@ -15,10 +15,10 @@ namespace ITDesk.Data.SqlServer;
 public static partial class SqlSchema
 {
     /// <summary>Schema-Stand, den dieses Programm erwartet und anlegen kann.</summary>
-    public const int CurrentVersion = 3;
+    public const int CurrentVersion = 4;
 
     /// <summary>Schema-Stand, den dieser Client dem Server meldet (Versionssperre per Row-Level-Security).</summary>
-    public const int ClientSchema = 2;
+    public const int ClientSchema = 3;
 
     /// <summary>Mindestversion des Programms für Datenbanken mit diesem Schema.</summary>
     public const string MinAppVersion = "0.1.0";
@@ -41,7 +41,7 @@ public static partial class SqlSchema
     [GeneratedRegex(@"^\s*GO\s*$", RegexOptions.Multiline)]
     private static partial Regex GoRegex();
 
-    internal static readonly Migration[] Migrations = [new(1, Migration1.Replace("{{MIN_APP_VERSION}}", MinAppVersion)), new(2, Migration2), new(3, Migration3)];
+    internal static readonly Migration[] Migrations = [new(1, Migration1.Replace("{{MIN_APP_VERSION}}", MinAppVersion)), new(2, Migration2), new(3, Migration3), new(4, Migration4)];
 
     /// <summary>Spielt fehlende Migrationen ein (mit Sperre, damit zwei Clients nicht gleichzeitig migrieren).</summary>
     internal static async Task MigrateAsync(SqlConnection conn, IProgress<string>? progress, CancellationToken ct)
@@ -674,5 +674,79 @@ public static partial class SqlSchema
           CLOSE c;
           DEALLOCATE c;
         END
+        """;
+
+    // ───────────────────────────── Migration 4 ─────────────────────────────
+    // Wie PostgreSQL-Migration 5 (ersetzt die unveröffentlichte erste Fassung): Administrator-Log, von Administratoren
+    // unterschriebene Schlüsselkette, persönlicher Signaturschlüssel und Bestätigung der öffentlichen Benutzerschlüssel
+    // (users.key_proof, key_proof_by) sowie optionale Ordnerbindung für Objekte (SSH-Schlüsselbibliothek), durchgesetzt mit
+    // denselben Prädikaten wie bei Sitzungen.
+
+    private const string Migration4 = """
+        CREATE TABLE itdesk.admin_log(
+          seq int NOT NULL CONSTRAINT pk_admin_log PRIMARY KEY CONSTRAINT ck_admin_log_seq CHECK (seq >= 1),
+          action nvarchar(8) NOT NULL CONSTRAINT ck_admin_log_action CHECK (action IN (N'add', N'remove')),
+          login nvarchar(64) NOT NULL,
+          signing_key varbinary(32) NULL CONSTRAINT ck_admin_log_key CHECK (DATALENGTH(signing_key) = 32),
+          prev_hash varbinary(32) NOT NULL CONSTRAINT ck_admin_log_prev CHECK (DATALENGTH(prev_hash) = 32),
+          signer nvarchar(64) NOT NULL,
+          signature varbinary(64) NOT NULL CONSTRAINT ck_admin_log_sig CHECK (DATALENGTH(signature) = 64),
+          created_at datetimeoffset NOT NULL DEFAULT SYSDATETIMEOFFSET(),
+          created_by nvarchar(128) NOT NULL DEFAULT USER_NAME(),
+          CONSTRAINT ck_admin_log_add CHECK ((action = N'add' AND signing_key IS NOT NULL) OR (action = N'remove' AND signing_key IS NULL)));
+        CREATE TABLE itdesk.key_chain(
+          generation int NOT NULL CONSTRAINT pk_key_chain PRIMARY KEY,
+          commitment varbinary(32) NOT NULL CONSTRAINT ck_key_chain_commit CHECK (DATALENGTH(commitment) = 32),
+          admin_seq int NOT NULL,
+          signer nvarchar(64) NOT NULL,
+          signature varbinary(64) NOT NULL CONSTRAINT ck_key_chain_sig CHECK (DATALENGTH(signature) = 64),
+          created_at datetimeoffset NOT NULL DEFAULT SYSDATETIMEOFFSET(),
+          created_by nvarchar(128) NOT NULL DEFAULT USER_NAME());
+
+        ALTER TABLE itdesk.users ADD
+          signing_key varbinary(32) NULL CONSTRAINT ck_users_signing_key CHECK (DATALENGTH(signing_key) = 32),
+          signing_private varbinary(max) NULL,
+          key_proof varbinary(max) NULL,
+          key_proof_by nvarchar(64) NULL;
+        ALTER TABLE itdesk.objects ADD folder_id uniqueidentifier NULL;
+        GO
+        CREATE INDEX ix_objects_folder ON itdesk.objects(folder_id);
+        GO
+        ALTER SECURITY POLICY itdesk.p_client
+          ADD FILTER PREDICATE itdesk.fn_client_ok() ON itdesk.admin_log,
+          ADD BLOCK PREDICATE itdesk.fn_client_ok() ON itdesk.admin_log AFTER INSERT,
+          ADD FILTER PREDICATE itdesk.fn_client_ok() ON itdesk.key_chain,
+          ADD BLOCK PREDICATE itdesk.fn_client_ok() ON itdesk.key_chain AFTER INSERT,
+          ALTER FILTER PREDICATE itdesk.fn_entry_read(folder_id) ON itdesk.objects,
+          ALTER BLOCK PREDICATE itdesk.fn_entry_write(folder_id) ON itdesk.objects AFTER INSERT,
+          ALTER BLOCK PREDICATE itdesk.fn_entry_write(folder_id) ON itdesk.objects AFTER UPDATE,
+          ADD BLOCK PREDICATE itdesk.fn_entry_write(folder_id) ON itdesk.objects BEFORE UPDATE,
+          ADD BLOCK PREDICATE itdesk.fn_entry_write(folder_id) ON itdesk.objects BEFORE DELETE;
+        GO
+        CREATE TRIGGER itdesk.trg_objects_move ON itdesk.objects AFTER UPDATE AS
+        BEGIN
+          SET NOCOUNT ON;
+          IF UPDATE(folder_id) AND EXISTS (SELECT 1 FROM itdesk.acl_folders) AND EXISTS (
+              SELECT 1 FROM inserted i JOIN deleted d ON d.id = i.id
+              WHERE i.folder_id <> d.folder_id OR (i.folder_id IS NULL AND d.folder_id IS NOT NULL) OR (i.folder_id IS NOT NULL AND d.folder_id IS NULL))
+            UPDATE itdesk.acl_state SET stamp = stamp + 1 WHERE id = 1;
+        END
+        GO
+        -- Den eigenen Signaturschlüssel setzt ein Benutzer nur einmal; ändern oder löschen dürfen ihn nur Administratoren
+        -- (Passwort zurücksetzen). Schützt vor Versehen; gegen den Datenbankbetreiber hilft der Fingerabdruck-Vergleich.
+        CREATE TRIGGER itdesk.trg_users_signing ON itdesk.users AFTER UPDATE AS
+        BEGIN
+          SET NOCOUNT ON;
+          IF UPDATE(signing_key) AND ISNULL(IS_MEMBER(N'itdesk_admin'), 0) = 0 AND EXISTS (
+              SELECT 1 FROM inserted i JOIN deleted d ON d.login = i.login
+              WHERE d.signing_key IS NOT NULL AND (i.signing_key IS NULL OR i.signing_key <> d.signing_key))
+            THROW 50030, N'Der Signaturschlüssel kann nur von einem Administrator geändert werden.', 1;
+        END
+        GO
+        GRANT SELECT ON itdesk.admin_log, itdesk.key_chain TO itdesk_readonly;
+        GRANT INSERT ON itdesk.admin_log, itdesk.key_chain TO itdesk_admin;
+        GRANT UPDATE (signing_key, signing_private) ON itdesk.users TO itdesk_readonly;
+        -- Ältere Clients prüfen die Schlüsselkette nicht und kennen die Ordnerbindung nicht.
+        UPDATE itdesk.schema_info SET min_client_schema = 3 WHERE id = 1;
         """;
 }

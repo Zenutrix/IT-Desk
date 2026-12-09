@@ -84,7 +84,7 @@
             <Grid ColumnDefinitions="Auto,*">
                 <Border Classes="logo" Margin="0,0,14,0" VerticalAlignment="Top">
                     <Panel>
-                        <c:IconPath Data="{Binding SourceIcon}" Stroke="{Binding SourceBrush}" Width="30" Height="30" IsVisible="{Binding !SourceHasLogo}" />
+                        <c:IconPath Data="{Binding SourceIcon}" Width="30" Height="30" IsVisible="{Binding !SourceHasLogo}" />
                         <Image Source="{Binding SourceLogo}" Width="30" Height="30" IsVisible="{Binding SourceHasLogo}" />
                     </Panel>
                 </Border>
@@ -98,7 +98,7 @@
             <StackPanel IsVisible="{Binding IsLocal}" Margin="0,14,0,0">
                 <Button Classes="choice" Command="{Binding ChooseCommand}" CommandParameter="{x:Static vm:WelcomeChoice.NewFile}">
                     <Grid ColumnDefinitions="Auto,*">
-                        <c:IconPath Data="{x:Static c:Icons.FileNew}" Stroke="{DynamicResource AccentTextBrush}" Width="22" Height="22" Margin="0,0,14,0" />
+                        <c:IconPath Data="{x:Static c:Icons.FileNew}" Brush="{DynamicResource AccentTextBrush}" Width="22" Height="22" Margin="0,0,14,0" />
                         <StackPanel Grid.Column="1">
                             <TextBlock Text="Neue Datei anlegen" FontWeight="SemiBold" />
                             <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Text="Speicherort wählen und ein Master-Passwort festlegen (mind. 12 Zeichen)." />
@@ -107,7 +107,7 @@
                 </Button>
                 <Button Classes="choice" Command="{Binding ChooseCommand}" CommandParameter="{x:Static vm:WelcomeChoice.OpenFile}">
                     <Grid ColumnDefinitions="Auto,*">
-                        <c:IconPath Data="{x:Static c:Icons.Open}" Stroke="{DynamicResource AccentTextBrush}" Width="22" Height="22" Margin="0,0,14,0" />
+                        <c:IconPath Data="{x:Static c:Icons.Open}" Brush="{DynamicResource AccentTextBrush}" Width="22" Height="22" Margin="0,0,14,0" />
                         <StackPanel Grid.Column="1">
                             <TextBlock Text="Vorhandene Datei öffnen" FontWeight="SemiBold" />
                             <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Text="Du hast schon eine .itdesk-Datei, z. B. von einem anderen Rechner." />
@@ -120,7 +120,7 @@
             <StackPanel IsVisible="{Binding IsServer}" Margin="0,14,0,0">
                 <Button Classes="choice" Command="{Binding ChooseCommand}" CommandParameter="{x:Static vm:WelcomeChoice.SetupServer}">
                     <Grid ColumnDefinitions="Auto,*">
-                        <c:IconPath Data="{x:Static c:Icons.Database}" Stroke="{DynamicResource AccentTextBrush}" Width="22" Height="22" Margin="0,0,14,0" />
+                        <c:IconPath Data="{x:Static c:Icons.Database}" Brush="{DynamicResource AccentTextBrush}" Width="22" Height="22" Margin="0,0,14,0" />
                         <StackPanel Grid.Column="1">
                             <TextBlock Text="Neue Team-Datenbank einrichten" FontWeight="SemiBold" />
                             <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Text="Server-Adresse und Einrichtungskonto angeben – Datenbank, Schema, Rechte und dein Administrator-Zugang entstehen in einem Schritt. Alternativ ein SQL-Skript für den DBA." />
@@ -129,7 +129,7 @@
                 </Button>
                 <Button Classes="choice" Command="{Binding ChooseCommand}" CommandParameter="{x:Static vm:WelcomeChoice.ConnectServer}">
                     <Grid ColumnDefinitions="Auto,*">
-                        <c:IconPath Data="{x:Static c:Icons.Users}" Stroke="{DynamicResource AccentTextBrush}" Width="22" Height="22" Margin="0,0,14,0" />
+                        <c:IconPath Data="{x:Static c:Icons.Users}" Brush="{DynamicResource AccentTextBrush}" Width="22" Height="22" Margin="0,0,14,0" />
                         <StackPanel Grid.Column="1">
                             <TextBlock Text="Mit vorhandener Team-Datenbank verbinden" FontWeight="SemiBold" />
                             <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Text="Dein Administrator hat dir Benutzername und Startpasswort gegeben." />

@@ -10,12 +10,12 @@
         <Border Padding="20,16" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1">
             <Grid ColumnDefinitions="Auto,*,Auto">
                 <Border Width="40" Height="40" CornerRadius="8" Background="{DynamicResource CardHoverBrush}">
-                    <c:IconPath Data="{x:Static c:Icons.Plus}" Stroke="{DynamicResource AccentTextBrush}" Width="20" Height="20" StrokeThickness="2" />
+                    <c:IconPath Data="{x:Static c:Icons.Plus}" Brush="{DynamicResource AccentTextBrush}" Width="20" Height="20" />
                 </Border>
                 <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
                     <TextBlock Text="Neuer Eintrag" FontSize="18" FontWeight="SemiBold" />
                     <StackPanel Orientation="Horizontal" Spacing="6">
-                        <c:IconPath Data="{x:Static c:Icons.Folder}" Stroke="{DynamicResource MutedTextBrush}" Width="12" Height="12" />
+                        <c:IconPath Data="{x:Static c:Icons.Folder}" Brush="{DynamicResource MutedTextBrush}" Width="12" Height="12" />
                         <TextBlock Classes="muted" FontSize="12" Text="{Binding TargetFolder, StringFormat='Wird angelegt in: {0}'}" />
                     </StackPanel>
                 </StackPanel>
@@ -38,7 +38,7 @@
                     <ListBox.ItemTemplate>
                         <DataTemplate x:DataType="vm:NewItemCategory">
                             <Grid ColumnDefinitions="Auto,*,Auto">
-                                <c:IconPath Data="{Binding Icon}" Width="16" Height="16" Stroke="{DynamicResource AccentTextBrush}" />
+                                <c:IconPath Data="{Binding Icon}" Width="16" Height="16" Brush="{DynamicResource AccentTextBrush}" />
                                 <TextBlock Grid.Column="1" Classes="railText" Text="{Binding Name}" Margin="10,0,0,0" VerticalAlignment="Center" />
                                 <Border Grid.Column="2" Background="{DynamicResource CardHoverBrush}" CornerRadius="8" Padding="7,0" Height="18">
                                     <TextBlock Text="{Binding CountText}" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
@@ -60,7 +60,7 @@
                                 <Grid ColumnDefinitions="Auto,*" Opacity="{Binding ItemOpacity}">
                                     <Border Width="44" Height="44" CornerRadius="11" Background="{Binding Tint}" VerticalAlignment="Top">
                                         <Panel>
-                                            <c:IconPath IsVisible="{Binding !HasLogo}" Data="{Binding Icon}" Stroke="{Binding Brush}" Width="24" Height="24" StrokeThickness="1.6" />
+                                            <c:IconPath IsVisible="{Binding !HasLogo}" Data="{Binding Icon}" Brush="{Binding Brush}" Width="24" Height="24" />
                                             <Image IsVisible="{Binding HasLogo}" Source="{Binding Logo}" Width="28" Height="28" />
                                         </Panel>
                                     </Border>

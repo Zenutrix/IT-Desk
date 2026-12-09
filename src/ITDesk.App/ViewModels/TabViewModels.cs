@@ -23,7 +23,8 @@ public abstract partial class TabViewModel(MainViewModel main) : ViewModelBase, 
     public partial string? ToolTip { get; set; }
 
     public abstract Geometry Icon { get; }
-    public abstract IBrush IconBrush { get; }
+    /// <summary>Symbolfarbe; null = Textfarbe des Themas.</summary>
+    public virtual IBrush? IconBrush => null;
     public virtual bool CanClose => true;
     public virtual bool HasState => false;
     public virtual IBrush? StateBrush => null;
@@ -63,7 +64,6 @@ public sealed class OverviewTabViewModel : TabViewModel
 
     public MainViewModel MainViewModel => Main;
     public override Geometry Icon => Icons.Info;
-    public override IBrush IconBrush => Brushes.Gray;
     public override bool CanClose => false;
 }
 
@@ -145,7 +145,6 @@ public sealed partial class SshTabViewModel : TabViewModel, ITerminalConnection
     }
 
     public override Geometry Icon => Icons.Ssh;
-    public override IBrush IconBrush => Icons.SshBrush;
     public override bool HasState => true;
 
     public override IBrush StateBrush => State switch

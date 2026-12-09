@@ -12,6 +12,9 @@ public interface IUiHost
     /// <summary>Speicherort für eine heruntergeladene Datei (beliebiger Typ).</summary>
     Task<string?> PickDownloadTargetAsync(string suggestedName);
 
+    /// <summary>Datei zum Importieren auswählen (Filter: Name und Muster, z. B. „*.rdm“).</summary>
+    Task<string?> PickImportFileAsync(string title, string filterName, IReadOnlyList<string> patterns) => PickAnyFileAsync(title);
+
     /// <summary>Lokalen Ordner auswählen (z. B. als Ziel für einen Ordner-Download); null = abgebrochen.</summary>
     Task<string?> PickFolderAsync(string title) => Task.FromResult<string?>(null);
 

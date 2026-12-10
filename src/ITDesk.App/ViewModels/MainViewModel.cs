@@ -420,7 +420,17 @@ public partial class MainViewModel : ViewModelBase
     [ObservableProperty]
     public partial string FilterText { get; set; } = "";
 
-    partial void OnFilterTextChanged(string value) => RebuildTree();
+    // Suche erst nach einer kurzen Tipp-Pause: jeder Neuaufbau erzeugt die sichtbaren Baumzeilen neu.
+    private Avalonia.Threading.DispatcherTimer? _filterTimer;
+    private static readonly TimeSpan FilterDelay = TimeSpan.FromMilliseconds(250);
+
+    partial void OnFilterTextChanged(string value)
+    {
+        if (value.Length == 0) { RebuildTree(); return; } // Leeren wirkt sofort
+        _filterTimer ??= new Avalonia.Threading.DispatcherTimer(FilterDelay, Avalonia.Threading.DispatcherPriority.Input, (_, _) => RebuildTree());
+        _filterTimer.Stop();
+        _filterTimer.Start();
+    }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PasswordDisplay), nameof(IsPasswordRevealed))]
@@ -1289,6 +1299,7 @@ public partial class MainViewModel : ViewModelBase
 
     private void RebuildTree()
     {
+        _filterTimer?.Stop();
         // Die Knoten werden neu erzeugt: alte Mehrfachmarkierung verwerfen, der Baum meldet die neue.
         _treeSelection = [];
         RefreshDashboard();
@@ -1310,7 +1321,8 @@ public partial class MainViewModel : ViewModelBase
                 AddChildren(folder.Id, node, node.Children, matched);
                 CountTotals(node);
                 if (filtering && !matched && node.Children.Count == 0) continue;
-                node.IsExpanded = filtering ? node.Children.Count > 0 : _expanded.Contains(folder.Id);
+                // In der Suche klappt erst die Budget-Planung unten auf
+                if (!filtering) node.IsExpanded = _expanded.Contains(folder.Id);
                 target.Add(node);
                 if (node.Id == selectedId) toSelect = node;
             }
@@ -1324,8 +1336,18 @@ public partial class MainViewModel : ViewModelBase
             }
         }
 
+        var roots = new List<NodeViewModel>();
+        AddChildren(null, null, roots, false);
+        if (filtering)
+        {
+            // Nur so viele Treffer aufklappen, wie der Baum ohne Hängen darstellen kann
+            foreach (var folder in TreeSearch.FoldersToExpand(roots.OfType<FolderNodeViewModel>(), roots.Count,
+                         f => f.Children.Count, f => f.Children.OfType<FolderNodeViewModel>()))
+                folder.IsExpanded = true;
+        }
+
         Nodes.Clear();
-        AddChildren(null, null, Nodes, false);
+        foreach (var node in roots) Nodes.Add(node);
         EntryCount = _entries.Count;
         OnPropertyChanged(nameof(IsTreeEmpty));
         SelectedNode = toSelect;

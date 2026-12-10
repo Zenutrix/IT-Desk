@@ -15,6 +15,41 @@ public sealed class ItDeskFileTests : IDisposable
     }
 
     [Fact]
+    public async Task Batch_speichert_viele_Eintraege_in_einem_Schreibvorgang()
+    {
+        await using (var file = await ItDeskFile.CreateAsync(_path, Pw))
+        {
+            var folder = new Folder { Name = "Import" };
+            using (var batch = ((IBatchWrites)file).BeginBatch())
+            {
+                await file.SaveFolderAsync(folder);
+                for (var i = 0; i < 1000; i++)
+                    await file.SaveEntryAsync(new Entry { Name = $"E{i}", Type = ConnectionType.Ssh, Host = "h.test", FolderId = folder.Id },
+                        PasswordChange.Set($"pw{i}"));
+                batch.Commit();
+            }
+        }
+        await using (var file = await ItDeskFile.OpenAsync(_path, Pw))
+        {
+            var entries = await file.GetEntriesAsync();
+            Assert.Equal(1000, entries.Count);
+            Assert.Equal("pw7", await file.GetPasswordAsync(entries.Single(e => e.Name == "E7").Id));
+        }
+    }
+
+    [Fact]
+    public async Task Batch_ohne_Commit_wird_verworfen()
+    {
+        await using var file = await ItDeskFile.CreateAsync(_path, Pw);
+        using (((IBatchWrites)file).BeginBatch())
+            await file.SaveEntryAsync(new Entry { Name = "weg", Type = ConnectionType.Ssh, Host = "h.test" }, PasswordChange.Keep);
+        Assert.Empty(await file.GetEntriesAsync());
+        // Danach geht normales Speichern wieder.
+        await file.SaveEntryAsync(new Entry { Name = "da", Type = ConnectionType.Ssh, Host = "h.test" }, PasswordChange.Keep);
+        Assert.Single(await file.GetEntriesAsync());
+    }
+
+    [Fact]
     public async Task Create_save_reopen_roundtrip()
     {
         var folder = new Folder { Name = "Kunden" };

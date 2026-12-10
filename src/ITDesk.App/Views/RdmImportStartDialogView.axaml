@@ -1,0 +1,52 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ITDesk.App.ViewModels"
+             xmlns:c="using:ITDesk.App.Controls"
+             x:Class="ITDesk.App.Views.RdmImportStartDialogView"
+             x:DataType="vm:RdmImportStartDialogViewModel"
+             Width="560">
+    <StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="10">
+            <c:IconPath Data="{x:Static c:Icons.Open}" Brush="{DynamicResource AccentTextBrush}" Width="22" Height="22" />
+            <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
+        </StackPanel>
+        <TextBlock Classes="muted" Margin="32,2,0,0" TextWrapping="Wrap"
+                   Text="Wähle die Dateien aus deinem RDM-Export. Danach siehst du eine Vorschau, noch wird nichts übernommen." />
+
+        <!-- 1. Die .rdm: Ordner, Einträge, Einstellungen -->
+        <TextBlock Classes="formLabel" Text="1. RDM-Export (.rdm) – Pflicht" FontWeight="SemiBold" Margin="0,18,0,4" />
+        <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,6"
+                   Text="Enthält Ordner, Einträge und Einstellungen. In RDM: Datei → Exportieren → Export vault (.rdm), ohne Hauptschlüssel." />
+        <Grid ColumnDefinitions="*,Auto">
+            <Border Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1" CornerRadius="6" Padding="10,7">
+                <TextBlock Text="{Binding RdmName}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding RdmPath}"
+                           Classes.muted="{Binding !HasRdm}" />
+            </Border>
+            <Button Grid.Column="1" Content="Durchsuchen …" Command="{Binding BrowseRdmCommand}" CornerRadius="6" Padding="12,6" Margin="8,0,0,0" />
+        </Grid>
+
+        <!-- 2. Die CSV: nur für Passwörter -->
+        <TextBlock Classes="formLabel" Text="2. Passwörter (.csv) – optional" FontWeight="SemiBold" Margin="0,18,0,4" />
+        <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,6"
+                   Text="Nur nötig, wenn du auch die Passwörter übernehmen willst – in der .rdm stehen sie nur verschlüsselt. In RDM: Datei → Exportieren → Export vault (.csv), die ZIP mit 7-Zip entpacken. Die Passwörter landen nur in IT-Desks eigener Verschlüsselung. Lösche die CSV danach." />
+        <Grid ColumnDefinitions="*,Auto,Auto">
+            <Border Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1" CornerRadius="6" Padding="10,7">
+                <TextBlock Text="{Binding CsvName}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding CsvPath}"
+                           Classes.muted="{Binding !HasCsv}" />
+            </Border>
+            <Button Grid.Column="1" Content="Durchsuchen …" Command="{Binding BrowseCsvCommand}" CornerRadius="6" Padding="12,6" Margin="8,0,0,0" />
+            <Button Grid.Column="2" Classes="icon" Command="{Binding ClearCsvCommand}" IsVisible="{Binding HasCsv}" Margin="4,0,0,0"
+                    ToolTip.Tip="CSV wieder entfernen">
+                <c:IconPath Data="{x:Static c:Icons.Close}" Width="12" Height="12" />
+            </Button>
+        </Grid>
+
+        <TextBlock Text="{Binding Error}" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" Margin="0,12,0,0"
+                   IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,20,0,0">
+            <Button Content="Abbrechen" Command="{Binding CancelCommand}" CornerRadius="6" Padding="14,7" />
+            <Button Classes="primary" Content="{Binding ConfirmText}" Command="{Binding ConfirmCommand}" IsEnabled="{Binding HasRdm}" />
+        </StackPanel>
+    </StackPanel>
+</UserControl>

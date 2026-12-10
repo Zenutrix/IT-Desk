@@ -42,6 +42,8 @@ public partial class MainViewModel : ViewModelBase
         Tabs.Add(Overview);
         SelectedTab = Overview;
         Tabs.CollectionChanged += (_, _) => OnPropertyChanged(nameof(StatOpenSessions));
+        // Externes SSH-Terminal: Jump-Hosts, die auf andere Sitzungen verweisen, auflösen.
+        ((ExternalSshLauncher)_launchers[ConnectionType.Ssh]).Lookup = id => _entries.GetValueOrDefault(id);
         RefreshSources();
         ApplyTheme(_settings.Theme);
         ITDesk.Protocols.Remote.WinBoxLauncher.ProgramPath = _settings.WinBoxPath;
@@ -105,7 +107,40 @@ public partial class MainViewModel : ViewModelBase
         UpdateSplit();
     }
 
-    private IEnumerable<SshTabViewModel> SessionTabs => Tabs.OfType<SshTabViewModel>();
+    private IEnumerable<SshTabViewModel> SessionTabs => AllTabs.OfType<SshTabViewModel>();
+
+    // ---- Abgedockte Sitzungen: eigene Fenster, z. B. auf einem zweiten Bildschirm ----
+
+    /// <summary>Sitzungen in eigenen Fenstern. Sie stehen nicht in <see cref="Tabs"/>, damit sie nie doppelt angezeigt werden.</summary>
+    public ObservableCollection<TabViewModel> DetachedTabs { get; } = [];
+
+    /// <summary>Alle offenen Tabs, eingedockt und abgedockt.</summary>
+    public IEnumerable<TabViewModel> AllTabs => Tabs.Concat(DetachedTabs);
+
+    /// <summary>Tab in ein eigenes Fenster holen; <paramref name="screenPosition"/> = wohin (beim Herausziehen), sonst neben das Hauptfenster.</summary>
+    public void DetachTab(TabViewModel tab, Avalonia.PixelPoint? screenPosition = null)
+    {
+        if (!tab.CanDetach || Host is null) return;
+        var index = Tabs.IndexOf(tab);
+        if (index < 0) return;
+        Tabs.RemoveAt(index);
+        if (SelectedTab is null || SelectedTab == tab) SelectedTab = Tabs[Math.Min(index, Tabs.Count - 1)];
+        UpdateSplit();
+        DetachedTabs.Add(tab);
+        tab.IsDetached = true;
+        Host.ShowDetachedTab(tab, screenPosition);
+        StatusText = $"„{tab.Title}“ läuft jetzt in einem eigenen Fenster.";
+    }
+
+    /// <summary>Abgedockten Tab zurück ins Hauptfenster holen.</summary>
+    public void DockTab(TabViewModel tab)
+    {
+        if (!DetachedTabs.Remove(tab)) return;
+        tab.IsDetached = false;
+        Host?.CloseDetachedTab(tab);
+        Tabs.Add(tab);
+        SelectedTab = tab;
+    }
 
     [RelayCommand]
     private void SetToolbar(string mode)
@@ -244,6 +279,7 @@ public partial class MainViewModel : ViewModelBase
     public void OnExit()
     {
         _probeTimer?.Stop();
+        CleanAttachmentTemp(); // entschlüsselte Kopien geöffneter Anhänge
         _updates.ApplyOnExit();
     }
 
@@ -304,7 +340,10 @@ public partial class MainViewModel : ViewModelBase
     [NotifyPropertyChangedFor(nameof(SourceStateText), nameof(SourceStateToolTip))]
     public partial int PendingChanges { get; set; }
 
-    public string SourceStateText => SourceState switch
+    /// <summary>Team-Datenbank verlangt eine neuere Version: lokale Kopie ist nur lesbar geöffnet.</summary>
+    public bool IsOutdatedCopy => _source is ServerDataSource { OutdatedClient: not null };
+
+    public string SourceStateText => IsOutdatedCopy ? "Nur lesen · Update nötig" : SourceState switch
     {
         DataSourceState.Online => PendingChanges > 0 ? $"Online · synchronisiere {PendingChanges}" : "Online",
         DataSourceState.Offline => PendingChanges > 0 ? $"Offline · {PendingChanges} ausstehend" : "Offline",
@@ -330,7 +369,9 @@ public partial class MainViewModel : ViewModelBase
 
     public Avalonia.Media.Geometry SourceStateIcon => SourceState == DataSourceState.Local ? Controls.Icons.File : Controls.Icons.Database;
 
-    public string SourceStateToolTip => SourceState switch
+    public string SourceStateToolTip => IsOutdatedCopy
+        ? "Die Datenbank verlangt eine neuere IT-Desk-Version. Bis zum Update ist die lokale Kopie nur lesbar: Du kannst Sitzungen öffnen, aber nichts ändern."
+        : SourceState switch
     {
         DataSourceState.Online => "Mit der Datenbank verbunden – Änderungen werden sofort gespeichert.",
         DataSourceState.Offline => PendingChanges > 0
@@ -348,6 +389,9 @@ public partial class MainViewModel : ViewModelBase
         SourceState = _source.State;
         PendingChanges = _source.PendingChanges;
         if (_source is ServerDataSource pg) DataSourceLocation = ServerLocationText(pg);
+        OnPropertyChanged(nameof(IsOutdatedCopy));
+        OnPropertyChanged(nameof(SourceStateText));
+        OnPropertyChanged(nameof(SourceStateToolTip));
         NotifyServerProperties();
     }
 
@@ -355,7 +399,7 @@ public partial class MainViewModel : ViewModelBase
     [NotifyPropertyChangedFor(nameof(SelectedEntry), nameof(SelectedFolder), nameof(HasSelection), nameof(NothingSelected))]
     [NotifyCanExecuteChangedFor(nameof(EditCommand), nameof(DeleteCommand), nameof(ConnectCommand), nameof(CopyHostCommand),
         nameof(CopyUsernameCommand), nameof(CopyPasswordCommand), nameof(CopyOtpCommand), nameof(ToggleOtpCommand), nameof(CopyDomainCommand), nameof(TogglePasswordCommand), nameof(ToggleFavoriteCommand),
-        nameof(ConnectExternalCommand), nameof(CopyNameCommand), nameof(CopyUrlCommand), nameof(CopyCredentialsCommand))]
+        nameof(ConnectExternalCommand), nameof(CopyNameCommand), nameof(CopyUrlCommand), nameof(CopyCredentialsCommand), nameof(AddAttachmentCommand))]
     public partial NodeViewModel? SelectedNode { get; set; }
 
     public EntryNodeViewModel? SelectedEntry => SelectedNode as EntryNodeViewModel;
@@ -370,6 +414,7 @@ public partial class MainViewModel : ViewModelBase
         CredentialsStep = 0;
         NotifyTeamCommands();
         NotifyTreeActionProperties();
+        _ = LoadAttachmentsAsync();
     }
 
     [ObservableProperty]
@@ -1152,6 +1197,11 @@ public partial class MainViewModel : ViewModelBase
                 ? $"{source.Profile.Host} nicht erreichbar – lokale Kopie von {source.DisplayName} geöffnet. Änderungen werden übertragen, sobald der Server wieder da ist."
                 : $"Verbunden mit {source.DisplayName} als {source.Login} ({source.Role.Display()}).";
             if (source.TakeNotices() is { Count: > 0 } notices) StatusText = notices[^1];
+            if (source.OutdatedClient is { } tooOld)
+            {
+                await OfferUpdateAsync(tooOld);
+                StatusText = $"{tooOld.Message} Bis dahin ist die lokale Kopie von {source.DisplayName} nur lesbar geöffnet.";
+            }
         }
         catch (Exception ex)
         {
@@ -1382,64 +1432,121 @@ public partial class MainViewModel : ViewModelBase
     private async Task ImportRdm()
     {
         if (_source is null || Host is null) return;
-        var path = await Host.PickImportFileAsync("RDM-Export auswählen", "RDM-Export (.rdm, .xml)", ["*.rdm", "*.xml"]);
-        if (path is null) return;
+        var host = Host;
+        // Schritt 1: Dateien wählen – die .rdm (Pflicht) und die CSV (nur für Passwörter).
+        var start = new RdmImportStartDialogViewModel(
+            () => host.PickImportFileAsync("RDM-Export (.rdm) auswählen", "RDM-Export (.rdm, .xml)", ["*.rdm", "*.xml"]),
+            () => host.PickImportFileAsync("CSV-Export aus RDM auswählen", "RDM-CSV-Export (.csv)", ["*.csv"]));
+        if (!await ShowDialogAsync(start) || start.RdmPath is not { } path) return;
+        var csvPath = start.CsvPath;
 
         ITDesk.Core.Import.RdmImportResult result;
+        StatusText = "RDM-Export wird gelesen …";
         try { result = await Task.Run(() => ITDesk.Core.Import.RdmImport.ReadFile(path)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             StatusText = $"Die Datei lässt sich nicht lesen: {ex.Message}";
             return;
         }
-        var dlg = new RdmImportDialogViewModel(Path.GetFileName(path), result, _entries.Values, Host.SetClipboardTextAsync);
-        if (!await ShowDialogAsync(dlg)) return;
+        var dlg = new RdmImportDialogViewModel(Path.GetFileName(path), result, _entries.Values, host.SetClipboardTextAsync,
+            () => host.PickImportFileAsync("CSV-Export aus RDM auswählen", "RDM-CSV-Export (.csv)", ["*.csv"]));
+        StatusText = "";
+        // CSV im offenen Dialog laden, damit die Ladeanzeige zu sehen ist.
+        if (csvPath is not null) _ = dlg.LoadCsvFromAsync(csvPath);
+        // Übernommen wird im offenen Dialog (mit Fortschritt), damit bei tausenden Einträgen sichtbar ist, dass es läuft.
+        dlg.Commit = progress => CommitRdmImportAsync(dlg, result, progress);
+        await ShowDialogAsync(dlg);
+    }
 
-        var source = _source;
+    /// <summary>Wie viele Ordner bzw. Einträge zusammen geschrieben werden, bevor die Oberfläche wieder zeichnen darf.</summary>
+    private const int ImportChunk = 200;
+
+    /// <summary>
+    /// RDM-Import schreiben: in Paketen (bei der lokalen Datei je eine Transaktion statt eines Plattenzugriffs pro Eintrag),
+    /// zwischen den Paketen bekommt die Oberfläche Zeit – so meldet Windows nicht „Keine Rückmeldung“.
+    /// </summary>
+    private async Task CommitRdmImportAsync(RdmImportDialogViewModel dlg, ITDesk.Core.Import.RdmImportResult result, IProgress<(int Done, int Total)> progress)
+    {
+        if (_source is not { } source) return;
         var root = new Folder { Name = dlg.TargetFolderName.Trim() };
         var created = 0;
         var failed = new List<string>();
+        var folderPaths = dlg.KeepFolderStructure ? result.FolderPaths : [];
+        var selected = dlg.Rows.Where(r => r.Include && r.Item.Entry is not null).ToList();
+        var total = 1 + folderPaths.Count + selected.Count;
+        var done = 0;
         try
         {
-            await source.SaveFolderAsync(root);
-            _folders[root.Id] = root;
-            // Ordnerstruktur aus RDM unter dem Importordner nachbauen (Eltern stehen vor Kindern).
+            // Ordnerstruktur aus RDM unter dem Importordner nachbauen (Eltern stehen vor Kindern) – nur, wenn gewünscht.
             var folderIds = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase) { [""] = root.Id };
-            foreach (var folderPath in result.FolderPaths)
+            var folders = new List<Folder> { root };
+            foreach (var folderPath in folderPaths)
             {
                 var cut = folderPath.LastIndexOf('\\');
                 var parent = cut < 0 ? "" : folderPath[..cut];
                 var folder = new Folder { Name = folderPath[(cut + 1)..], ParentId = folderIds[parent] };
-                await source.SaveFolderAsync(folder);
-                _folders[folder.Id] = folder;
+                folders.Add(folder);
                 folderIds[folderPath] = folder.Id;
             }
-            foreach (var row in dlg.Rows.Where(r => r.Include && r.Item.Entry is not null))
+            foreach (var chunk in folders.Chunk(ImportChunk))
             {
-                var entry = row.Item.Entry!;
-                entry.FolderId = folderIds.GetValueOrDefault(row.Item.FolderPath, root.Id);
-                try
+                using (var batch = (source as IBatchWrites)?.BeginBatch())
                 {
-                    await source.SaveEntryAsync(entry, row.Item.Password is { } pw ? PasswordChange.Set(pw) : PasswordChange.Keep);
-                    _entries[entry.Id] = entry;
-                    created++;
+                    foreach (var folder in chunk) await source.SaveFolderAsync(folder);
+                    batch?.Commit();
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                foreach (var folder in chunk) _folders[folder.Id] = folder;
+                done += chunk.Length;
+                await ReportAndYield(progress, done, total);
+            }
+
+            foreach (var chunk in selected.Chunk(ImportChunk))
+            {
+                var saved = new List<Entry>();
+                using (var batch = (source as IBatchWrites)?.BeginBatch())
                 {
-                    failed.Add($"{row.Name}: {ex.Message}");
+                    foreach (var row in chunk)
+                    {
+                        var entry = row.Item.Entry!;
+                        entry.FolderId = folderIds.GetValueOrDefault(row.Item.FolderPath, root.Id);
+                        try
+                        {
+                            await source.SaveEntryAsync(entry, row.Item.Password is { } pw ? PasswordChange.Set(pw) : PasswordChange.Keep);
+                            saved.Add(entry);
+                        }
+                        catch (Exception ex) when (ex is not OperationCanceledException)
+                        {
+                            failed.Add($"{row.Name}: {ex.Message}");
+                        }
+                    }
+                    batch?.Commit();
                 }
+                foreach (var entry in saved) _entries[entry.Id] = entry;
+                created += saved.Count;
+                done += chunk.Length;
+                await ReportAndYield(progress, done, total);
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             failed.Add(ex.Message);
         }
-        ExpandPathTo(root.Id);
-        RebuildTree();
-        SelectById(root.Id);
+        if (_folders.ContainsKey(root.Id))
+        {
+            ExpandPathTo(root.Id);
+            RebuildTree();
+            SelectById(root.Id);
+        }
         StatusText = failed.Count == 0
             ? $"RDM-Import: {created} Einträge in „{root.Name}“ übernommen."
             : $"RDM-Import: {created} übernommen, {failed.Count} fehlgeschlagen – {failed[0]}";
+
+        static async Task ReportAndYield(IProgress<(int, int)> progress, int done, int total)
+        {
+            progress.Report((done, total));
+            // Niedrige Priorität: Zeichnen und Eingaben kommen vorher dran.
+            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { }, Avalonia.Threading.DispatcherPriority.Background);
+        }
     }
 
     [RelayCommand(CanExecute = nameof(CanUseSource))]
@@ -1657,6 +1764,8 @@ public partial class MainViewModel : ViewModelBase
     {
         // Pro Eintrag festgelegt: Terminal-Sitzungen im eigenen Fenster statt im Tab.
         external |= EntryOptions.SupportsLaunchExternal(entry.Type) && entry.GetBool(EntryOptions.LaunchExternal);
+        // Agent-Weiterleitung kann nur OpenSSH (SSH.NET hat dafür keine Schnittstelle).
+        external |= entry.Type == ConnectionType.Ssh && entry.GetBool(EntryOptions.SshAgentForwarding);
         try
         {
             var password = hasOverride ? passwordOverride
@@ -1764,6 +1873,13 @@ public partial class MainViewModel : ViewModelBase
     public void CloseTab(TabViewModel tab)
     {
         if (!tab.CanClose) return;
+        if (DetachedTabs.Remove(tab))
+        {
+            tab.IsDetached = false;
+            Host?.CloseDetachedTab(tab);
+            tab.Dispose();
+            return;
+        }
         var index = Tabs.IndexOf(tab);
         if (index < 0) return;
         tab.Dispose();
@@ -1793,6 +1909,7 @@ public partial class MainViewModel : ViewModelBase
             tab.Dispose();
             Tabs.Remove(tab);
         }
+        foreach (var tab in DetachedTabs.ToList()) CloseTab(tab);
         SelectedTab = Overview;
         UpdateSplit();
     }
@@ -1800,7 +1917,7 @@ public partial class MainViewModel : ViewModelBase
     private async Task<bool> ConfirmCloseSessionsAsync(string action)
     {
         var active = SessionTabs.Count(t => t.State is SessionState.Connected or SessionState.Connecting)
-            + Tabs.OfType<RdpTabViewModel>().Count(t => t.State is SessionState.Connected or SessionState.Connecting)
+            + AllTabs.OfType<RdpTabViewModel>().Count(t => t.State is SessionState.Connected or SessionState.Connecting)
             + ActiveExtendedSessions();
         if (active == 0) return true;
         var text = active == 1 ? "Eine Sitzung ist noch verbunden und wird getrennt." : $"{active} Sitzungen sind noch verbunden und werden getrennt.";

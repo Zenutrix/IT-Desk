@@ -12,7 +12,7 @@ namespace ITDesk.Data.Sqlite;
 /// Im Klartext stehen nur IDs, Ordnerstruktur, Versionen und Zeitstempel; Namen, Hosts,
 /// Benutzer, Notizen usw. liegen verschlüsselt in <c>data</c>, Passwörter getrennt in <c>secret</c>.
 /// </summary>
-public sealed class ItDeskFile : IDataSource
+public sealed class ItDeskFile : IDataSource, IBatchWrites
 {
     public const string Extension = ".itdesk";
     private const int ApplicationId = 0x49544453; // "ITDS"
@@ -33,6 +33,7 @@ public sealed class ItDeskFile : IDataSource
 
     private const string KindSshKey = RecordCodec.KindSshKey;
     private const string KindHighlight = RecordCodec.KindHighlight;
+    private const string KindAttachment = RecordCodec.KindAttachment;
 
     private readonly SqliteConnection _db;
     private readonly Vault _vault;
@@ -185,6 +186,18 @@ public sealed class ItDeskFile : IDataSource
         return Task.FromResult<IReadOnlyList<Entry>>(list);
     }
 
+    /// <summary>
+    /// Viele Änderungen in einer SQLite-Transaktion: statt eines Plattenzugriffs pro Eintrag nur einer pro Bündel.
+    /// Befehle, die währenddessen über <c>_db.CreateCommand()</c> entstehen, laufen automatisch in dieser Transaktion.
+    /// </summary>
+    public IWriteBatch BeginBatch() => new SqliteBatch(_db.BeginTransaction());
+
+    private sealed class SqliteBatch(SqliteTransaction tx) : IWriteBatch
+    {
+        public void Commit() => tx.Commit();
+        public void Dispose() => tx.Dispose(); // ohne Commit: Rollback
+    }
+
     public Task SaveFolderAsync(Folder folder, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(folder.Name)) throw new ArgumentException("Der Ordner braucht einen Namen.");
@@ -227,6 +240,7 @@ public sealed class ItDeskFile : IDataSource
         cmd.Parameters.AddWithValue("$ts", FormatTime(DateTimeOffset.UtcNow));
         cmd.ExecuteNonQuery();
         tx.Commit();
+        DeleteOrphanAttachments();
         return Task.CompletedTask;
     }
 
@@ -312,6 +326,58 @@ public sealed class ItDeskFile : IDataSource
         cmd.Parameters.AddWithValue("$kind", KindSshKey);
         if (cmd.ExecuteScalar() is not byte[] blob) return Task.FromResult<SshKeySecret?>(null);
         return Task.FromResult<SshKeySecret?>(_codec.DecodeSshKeySecret(keyId, blob));
+    }
+
+    // ---- Anhänge ----------------------------------------------------------------------
+
+    public Task<IReadOnlyList<Attachment>> GetAttachmentsAsync(Guid entryId, CancellationToken ct = default)
+    {
+        var list = ReadObjects(KindAttachment)
+            .Select(o => _codec.DecodeAttachment(o.Id, o.Version, o.Updated, o.Data))
+            .Where(a => a.EntryId == entryId)
+            .OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+        return Task.FromResult<IReadOnlyList<Attachment>>(list);
+    }
+
+    public Task SaveAttachmentAsync(Attachment attachment, byte[]? content, CancellationToken ct = default)
+    {
+        RecordCodec.ValidateAttachment(attachment, content, ObjectExists(KindAttachment, attachment.Id));
+        if (!EntryExists(attachment.EntryId)) throw new ArgumentException("Die Sitzung zu diesem Anhang gibt es nicht (mehr).");
+        _codec.Touch(attachment);
+        var blob = content is null ? null : _codec.EncodeAttachmentContent(attachment.Id, content);
+        WriteObject(KindAttachment, attachment, _codec.EncodeAttachment(attachment), blob, updateSecret: content is not null);
+        return Task.CompletedTask;
+    }
+
+    public Task<byte[]?> GetAttachmentContentAsync(Guid attachmentId, CancellationToken ct = default)
+    {
+        using var cmd = _db.CreateCommand();
+        cmd.CommandText = "SELECT secret FROM objects WHERE id = $id AND kind = $kind AND deleted = 0";
+        cmd.Parameters.AddWithValue("$id", attachmentId.ToString());
+        cmd.Parameters.AddWithValue("$kind", KindAttachment);
+        return Task.FromResult(cmd.ExecuteScalar() is byte[] blob ? _codec.DecodeAttachmentContent(attachmentId, blob) : null);
+    }
+
+    public Task DeleteAttachmentAsync(Guid attachmentId, CancellationToken ct = default)
+    {
+        DeleteObject(KindAttachment, attachmentId);
+        return Task.CompletedTask;
+    }
+
+    private bool EntryExists(Guid entryId)
+    {
+        using var cmd = _db.CreateCommand();
+        cmd.CommandText = "SELECT 1 FROM entries WHERE id = $id AND deleted = 0";
+        cmd.Parameters.AddWithValue("$id", entryId.ToString());
+        return cmd.ExecuteScalar() is not null;
+    }
+
+    /// <summary>Anhänge gelöschter Sitzungen mitlöschen (nach dem Löschen von Sitzungen oder Ordnern).</summary>
+    private void DeleteOrphanAttachments()
+    {
+        foreach (var o in ReadObjects(KindAttachment))
+            if (!EntryExists(_codec.DecodeAttachment(o.Id, o.Version, o.Updated, o.Data).EntryId)) DeleteObject(KindAttachment, o.Id);
     }
 
     // ---- Gemeinsame Bibliothek: Hervorhebungsregeln ------------------------------------
@@ -465,6 +531,7 @@ public sealed class ItDeskFile : IDataSource
         cmd.Parameters.AddWithValue("$id", entryId.ToString());
         cmd.Parameters.AddWithValue("$ts", FormatTime(DateTimeOffset.UtcNow));
         cmd.ExecuteNonQuery();
+        DeleteOrphanAttachments();
         return Task.CompletedTask;
     }
 

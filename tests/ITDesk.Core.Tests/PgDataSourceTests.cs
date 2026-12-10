@@ -30,7 +30,13 @@ public sealed class PgTestServer : ITestServer
     public string Id => Database[8..];
     public string SuperPassword { get; } = ServerTestEnvironment.ReadEnv("dev-postgres", "POSTGRES_PASSWORD");
     public ServerProfile Setup => new(Host, Port, Database, "postgres", TlsMode.Disable);
-    public string Login(string name) => $"t{Id}{name}";
+    private readonly System.Collections.Concurrent.ConcurrentBag<string> _logins = [];
+    public string Login(string name)
+    {
+        var login = $"t{Id}{name}";
+        _logins.Add(login);
+        return login;
+    }
 
     public async Task<NpgsqlConnection> SuperAsync(string database)
     {
@@ -82,7 +88,7 @@ public sealed class PgTestServer : ITestServer
             await using var cmd = new NpgsqlCommand($"DROP ROLE IF EXISTS \"{role}\"", conn);
             await cmd.ExecuteNonQueryAsync();
         }
-        ServerTestEnvironment.CleanCache();
+        ServerTestEnvironment.CleanCache(this, _logins);
     }
 }
 
@@ -97,6 +103,8 @@ public class PgDataSourceTests
     [PgFact] public Task Old_Client_Sees_Nothing() => ServerScenarios.Old_Client_Sees_Nothing(Create);
     [PgFact] public Task Changes_From_Others_Raise_RemoteChanged() => ServerScenarios.Changes_From_Others_Raise_RemoteChanged(Create);
     [PgFact] public Task Offline_Copy_Writes_And_Reconnect() => ServerScenarios.Offline_Copy_Writes_And_Reconnect(Create);
+    [PgFact] public Task Outdated_Client_Opens_Copy_ReadOnly() => ServerScenarios.Outdated_Client_Opens_Copy_ReadOnly(Create);
+    [PgFact] public Task Attachments_Roundtrip() => ServerScenarios.Attachments_Roundtrip(Create);
     [PgFact] public Task Offline_Conflict_Keeps_Copy() => ServerScenarios.Offline_Conflict_Keeps_Copy(Create);
     [PgFact] public Task Folder_Acl_Restricts_Inherits_And_Is_Enforced_By_Server() => ServerScenarios.Folder_Acl_Restricts_Inherits_And_Is_Enforced_By_Server(Create);
     [PgFact] public Task Audit_Log_Filter_And_Paging() => ServerScenarios.Audit_Log_Filter_And_Paging(Create);

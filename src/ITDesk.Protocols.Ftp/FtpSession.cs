@@ -258,12 +258,18 @@ public sealed class FtpSession(string host, int port, FtpSecurity security) : IR
     }
 
     /// <summary>Datenübertragung: Befehl senden, Datenkanal nutzen, Abschluss (226/250) abwarten.</summary>
-    private async Task TransferAsync(string command, Func<Stream, Task> work, CancellationToken ct)
+    private async Task TransferAsync(string command, Func<Stream, Task> work, CancellationToken ct, long restart = 0)
     {
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             await using var data = await OpenDataAsync(ct).ConfigureAwait(false);
+            if (restart > 0)
+            {
+                // REST gilt nur für den unmittelbar folgenden Befehl – deshalb unter derselben Sperre.
+                var rest = await CommandAsync($"REST {restart.ToString(CultureInfo.InvariantCulture)}", ct).ConfigureAwait(false);
+                if (rest.Code != 350) throw new FtpException($"Der Server kann Downloads nicht fortsetzen: {rest.Text} ({rest.Code})", rest.Code);
+            }
             var start = await CommandAsync(command, ct).ConfigureAwait(false);
             if (start.Code is not (125 or 150)) throw new FtpException($"{start.Text} ({start.Code})", start.Code);
             await work(data).ConfigureAwait(false);
@@ -308,40 +314,46 @@ public sealed class FtpSession(string host, int port, FtpSecurity security) : IR
         return ParsePwd((await SimpleAsync("PWD", ct).ConfigureAwait(false)).Text) ?? p;
     }
 
-    public async Task DownloadAsync(string remotePath, string localPath, IProgress<long>? progress, CancellationToken ct)
+    public async Task DownloadAsync(string remotePath, string localPath, IProgress<long>? progress, CancellationToken ct, bool resume = false)
     {
-        var tmp = localPath + ".itdesk-part";
-        try
-        {
-            await using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true))
-                await TransferAsync($"RETR {Arg(remotePath)}", s => CopyAsync(s, fs, progress, ct), ct).ConfigureAwait(false);
-            File.Move(tmp, localPath, overwrite: true);
-        }
-        catch
-        {
-            try { File.Delete(tmp); } catch (IOException) { /* Reste egal */ }
-            throw;
-        }
+        var offset = resume ? PartialTransfer.DownloadOffset(localPath, await GetSizeAsync(remotePath, ct).ConfigureAwait(false)) : 0;
+        await using (var fs = PartialTransfer.OpenPart(localPath, offset))
+            await TransferAsync($"RETR {Arg(remotePath)}", s => PartialTransfer.CopyAsync(s, fs, progress, offset, ct), ct, offset).ConfigureAwait(false);
+        PartialTransfer.Complete(localPath); // bei Abbruch bleibt die Teildatei zum Fortsetzen liegen
     }
 
-    public async Task UploadAsync(string localPath, string remotePath, IProgress<long>? progress, CancellationToken ct)
+    public async Task UploadAsync(string localPath, string remotePath, IProgress<long>? progress, CancellationToken ct, bool resume = false)
     {
         await using var fs = new FileStream(localPath, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, true);
-        await TransferAsync($"STOR {Arg(remotePath)}", s => CopyAsync(fs, s, progress, ct), ct).ConfigureAwait(false);
+        var offset = resume ? PartialTransfer.UploadOffset(fs.Length, await GetSizeAsync(remotePath, ct).ConfigureAwait(false)) : 0;
+        if (offset > 0 && offset == fs.Length) { progress?.Report(offset); return; } // schon vollständig
+        fs.Seek(offset, SeekOrigin.Begin);
+        // Fortsetzen über APPE (anhängen) – verbreiteter als REST+STOR.
+        await TransferAsync($"{(offset > 0 ? "APPE" : "STOR")} {Arg(remotePath)}", s => PartialTransfer.CopyAsync(fs, s, progress, offset, ct), ct).ConfigureAwait(false);
     }
 
-    private static async Task CopyAsync(Stream from, Stream to, IProgress<long>? progress, CancellationToken ct)
+    /// <summary>Größe über SIZE (RFC 3659); null, wenn der Server es nicht kann oder die Datei fehlt.</summary>
+    public async Task<long?> GetSizeAsync(string path, CancellationToken ct = default)
     {
-        var buffer = new byte[64 * 1024];
-        long total = 0;
-        int n;
-        while ((n = await from.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
         {
-            await to.WriteAsync(buffer.AsMemory(0, n), ct).ConfigureAwait(false);
-            total += n;
-            progress?.Report(total);
+            var r = await CommandAsync($"SIZE {Arg(path)}", ct).ConfigureAwait(false);
+            return r.Code == 213 && long.TryParse(r.Text.Trim().Split(' ')[^1], NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : null;
         }
-        await to.FlushAsync(ct).ConfigureAwait(false);
+        finally { _gate.Release(); }
+    }
+
+    /// <summary>Rechte über SITE CHMOD (von den meisten Unix-FTP-Servern unterstützt).</summary>
+    public static string ChmodCommand(string path, short mode) => $"SITE CHMOD {Convert.ToString(mode, 8)} {Arg(path)}";
+
+    public async Task ChangePermissionsAsync(string path, short mode, CancellationToken ct = default)
+    {
+        try { await SimpleAsync(ChmodCommand(path, mode), ct).ConfigureAwait(false); }
+        catch (FtpException ex) when (ex.Code is 500 or 501 or 502 or 504)
+        {
+            throw new FtpException("Der FTP-Server unterstützt das Ändern von Rechten nicht (SITE CHMOD).", ex.Code, ex);
+        }
     }
 
     public Task CreateDirectoryAsync(string path, CancellationToken ct = default) => SimpleAsync($"MKD {Arg(path)}", ct);

@@ -139,42 +139,36 @@ public sealed class SftpSession : SshConnectionBase, IRemoteFileSystem
         return Client.WorkingDirectory;
     }, ct);
 
-    public async Task DownloadAsync(string remotePath, string localPath, IProgress<long>? progress, CancellationToken ct)
+    public async Task DownloadAsync(string remotePath, string localPath, IProgress<long>? progress, CancellationToken ct, bool resume = false)
     {
-        var tmp = localPath + ".itdesk-part";
-        try
+        var offset = resume ? PartialTransfer.DownloadOffset(localPath, await GetSizeAsync(remotePath, ct).ConfigureAwait(false)) : 0;
+        await using (var fs = PartialTransfer.OpenPart(localPath, offset))
+        await using (var rs = await Client.OpenAsync(remotePath, FileMode.Open, FileAccess.Read, ct).ConfigureAwait(false))
         {
-            await using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true))
-            await using (var rs = await Client.OpenAsync(remotePath, FileMode.Open, FileAccess.Read, ct).ConfigureAwait(false))
-                await CopyAsync(rs, fs, progress, ct).ConfigureAwait(false);
-            File.Move(tmp, localPath, overwrite: true);
+            if (offset > 0) rs.Seek(offset, SeekOrigin.Begin);
+            await PartialTransfer.CopyAsync(rs, fs, progress, offset, ct).ConfigureAwait(false);
         }
-        catch
-        {
-            try { File.Delete(tmp); } catch (IOException) { /* Reste egal */ }
-            throw;
-        }
+        PartialTransfer.Complete(localPath); // bei Abbruch bleibt die Teildatei zum Fortsetzen liegen
     }
 
-    public async Task UploadAsync(string localPath, string remotePath, IProgress<long>? progress, CancellationToken ct)
+    public async Task UploadAsync(string localPath, string remotePath, IProgress<long>? progress, CancellationToken ct, bool resume = false)
     {
         await using var fs = new FileStream(localPath, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, true);
-        await using var rs = await Client.OpenAsync(remotePath, FileMode.Create, FileAccess.Write, ct).ConfigureAwait(false);
-        await CopyAsync(fs, rs, progress, ct).ConfigureAwait(false);
+        var offset = resume ? PartialTransfer.UploadOffset(fs.Length, await GetSizeAsync(remotePath, ct).ConfigureAwait(false)) : 0;
+        if (offset > 0 && offset == fs.Length) { progress?.Report(offset); return; } // schon vollständig
+        fs.Seek(offset, SeekOrigin.Begin);
+        await using var rs = await Client.OpenAsync(remotePath, offset > 0 ? FileMode.Append : FileMode.Create, FileAccess.Write, ct).ConfigureAwait(false);
+        await PartialTransfer.CopyAsync(fs, rs, progress, offset, ct).ConfigureAwait(false);
     }
 
-    private static async Task CopyAsync(Stream from, Stream to, IProgress<long>? progress, CancellationToken ct)
+    public async Task<long?> GetSizeAsync(string path, CancellationToken ct = default)
     {
-        var buffer = new byte[64 * 1024];
-        long total = 0;
-        int n;
-        while ((n = await from.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+        try
         {
-            await to.WriteAsync(buffer.AsMemory(0, n), ct).ConfigureAwait(false);
-            total += n;
-            progress?.Report(total);
+            var attrs = await Client.GetAttributesAsync(path, ct).ConfigureAwait(false);
+            return attrs.IsRegularFile ? attrs.Size : null;
         }
-        await to.FlushAsync(ct).ConfigureAwait(false);
+        catch (Renci.SshNet.Common.SftpPathNotFoundException) { return null; }
     }
 
     public Task CreateDirectoryAsync(string path, CancellationToken ct = default) => Client.CreateDirectoryAsync(path, ct);

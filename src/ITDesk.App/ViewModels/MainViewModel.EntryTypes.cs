@@ -15,7 +15,7 @@ namespace ITDesk.App.ViewModels;
 /// </summary>
 public partial class MainViewModel
 {
-    private IEnumerable<ConsoleTabViewModel> ConsoleTabs => Tabs.OfType<ConsoleTabViewModel>();
+    private IEnumerable<ConsoleTabViewModel> ConsoleTabs => AllTabs.OfType<ConsoleTabViewModel>();
 
     /// <summary>
     /// Vor dem Start: VPN verbinden (alle Typen), danach die neuen Typen starten.
@@ -234,7 +234,7 @@ public partial class MainViewModel
     /// <summary>Offene Dokument-Tabs nach dem Bearbeiten im Editor aktualisieren.</summary>
     private void RefreshDocumentTabs()
     {
-        foreach (var tab in Tabs.OfType<DocumentTabViewModel>())
+        foreach (var tab in AllTabs.OfType<DocumentTabViewModel>())
             if (_entries.TryGetValue(tab.EntryId, out var e)) tab.Refresh(e);
     }
 
@@ -319,7 +319,7 @@ public partial class MainViewModel
 
     private int ActiveExtendedSessions() =>
         ConsoleTabs.Count(t => t.State is SessionState.Connected or SessionState.Connecting)
-        + Tabs.OfType<SftpTabViewModel>().Count(t => t.State is SessionState.Connected or SessionState.Connecting);
+        + AllTabs.OfType<SftpTabViewModel>().Count(t => t.State is SessionState.Connected or SessionState.Connecting);
 
     // ───────────────────────────── Web, FTP ─────────────────────────────
 

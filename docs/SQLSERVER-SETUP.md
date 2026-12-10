@@ -248,6 +248,11 @@ BACKUP DATABASE [itdesk] TO DISK = N'D:\Backup\itdesk.bak' WITH COMPRESSION, CHE
 - Die Sicherung enthält die Benutzer (Contained Database). Sie lässt sich auf einem anderen Server wiederherstellen, ohne Logins nachzuziehen.
 - Auf dem Zielserver muss `contained database authentication` aktiv sein (Assistent einmal ausführen oder `sp_configure`).
 - Inhalte sind Ende-zu-Ende verschlüsselt. Die Sicherung ist ohne die Passwörter der Benutzer nicht lesbar.
+- Schema-Stand 5 bringt die quantensicheren Verfahren (Ablauf wie bei PostgreSQL, siehe
+  [SERVER-SETUP.md](SERVER-SETUP.md#quantensichere-verfahren); ältere IT-Desk-Versionen werden ausgesperrt).
+  **Sicherungen aus der Zeit davor** enthalten den Team-Schlüssel nur klassisch (X25519) verpackt. Wer eine solche Sicherung
+  hat und künftig X25519 brechen kann, liest alles, was bis zum automatischen Schlüsselwechsel gespeichert war.
+  Solche Sicherungen nach dem Umstieg löschen oder sehr sicher verwahren.
 
 ---
 

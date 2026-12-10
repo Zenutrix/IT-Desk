@@ -33,16 +33,17 @@
             <ProgressBar IsIndeterminate="True" MinHeight="2" Height="2" Background="Transparent" />
         </Border>
 
-        <Panel>
-            <c:RdpView x:Name="Display" Host="{Binding}" />
-            <!-- Aktionen oben rechts (dezent) -->
-            <StackPanel Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,8,0"
-                        IsVisible="{Binding IsConnected}" Opacity="0.6">
-                <Button Padding="8,3" FontSize="11" CornerRadius="5" Command="{Binding SendCtrlAltDelCommand}" Focusable="False"
-                        ToolTip.Tip="Strg+Alt+Entf an den Server senden (Tastenkürzel: Strg+Alt+Ende)" Content="Strg+Alt+Entf" />
-                <Button Padding="8,3" FontSize="11" CornerRadius="5" Command="{Binding CloseCommand}" Focusable="False"
-                        ToolTip.Tip="Verbindung trennen und Tab schließen (die Windows-Sitzung bleibt angemeldet)" Content="Trennen" />
+        <!-- Sitzungsleiste: eigene Zeile über dem Bild, damit nichts die Fensterknöpfe des entfernten Windows verdeckt -->
+        <Border DockPanel.Dock="Top" Background="#0E1A2B" BorderBrush="#1E3048" BorderThickness="0,0,0,1" Padding="8,2"
+                IsVisible="{Binding IsConnected}">
+            <StackPanel Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right">
+                <Button Padding="8,2" FontSize="11" CornerRadius="5" Command="{Binding SendCtrlAltDelCommand}" Focusable="False"
+                        ToolTip.Placement="Left" ToolTip.Tip="Strg+Alt+Entf an den Server senden (Tastenkürzel: Strg+Alt+Ende)" Content="Strg+Alt+Entf" />
+                <Button Padding="8,2" FontSize="11" CornerRadius="5" Command="{Binding CloseCommand}" Focusable="False"
+                        ToolTip.Placement="Left" ToolTip.Tip="Verbindung trennen und Tab schließen (die Windows-Sitzung bleibt angemeldet)" Content="Trennen" />
             </StackPanel>
-        </Panel>
+        </Border>
+
+        <c:RdpView x:Name="Display" Host="{Binding}" />
     </DockPanel>
 </UserControl>

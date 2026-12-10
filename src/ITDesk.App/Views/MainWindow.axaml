@@ -66,6 +66,7 @@
         <DataTemplate DataType="vm:FolderAclDialogViewModel"><v:FolderAclDialogView /></DataTemplate>
         <DataTemplate DataType="vm:AuditLogDialogViewModel"><v:AuditLogDialogView /></DataTemplate>
         <DataTemplate DataType="vm:RdmImportDialogViewModel"><v:RdmImportDialogView /></DataTemplate>
+        <DataTemplate DataType="vm:RdmImportStartDialogViewModel"><v:RdmImportStartDialogView /></DataTemplate>
         <DataTemplate DataType="vm:PluginsDialogViewModel"><v:PluginsDialogView /></DataTemplate>
         <DataTemplate DataType="vm:WelcomeDialogViewModel"><v:WelcomeDialogView /></DataTemplate>
         <DataTemplate DataType="vm:DataSourcesDialogViewModel"><v:DataSourcesDialogView /></DataTemplate>
@@ -545,12 +546,12 @@
 
                         <Panel>
                             <TreeView x:Name="NavTree" ItemsSource="{Binding Nodes}" SelectedItem="{Binding SelectedNode}" SelectionMode="Multiple"
-                                      SelectionChanged="OnTreeSelectionChanged" DragDrop.AllowDrop="True"
+                                      SelectionChanged="OnTreeSelectionChanged" DragDrop.AllowDrop="True" ScrollViewer.AllowAutoHide="False"
                                       Margin="4,6,4,4" DoubleTapped="OnTreeDoubleTapped" KeyDown="OnTreeKeyDown">
-                                <!-- Gut lesbare Zeilen mit großen Symbolen, ähnlich üblichen Verbindungsmanagern -->
+                                <!-- Kompakte Zeilen wie in RDM: viele Einträge auf einen Blick -->
                                 <TreeView.Resources>
-                                    <x:Double x:Key="TreeViewItemMinHeight">32</x:Double>
-                                    <x:Double x:Key="TreeViewItemIndent">20</x:Double>
+                                    <x:Double x:Key="TreeViewItemMinHeight">24</x:Double>
+                                    <x:Double x:Key="TreeViewItemIndent">16</x:Double>
                                     <Thickness x:Key="TreeViewItemExpandCollapseChevronMargin">0</Thickness>
                                 </TreeView.Resources>
                                 <TreeView.Styles>
@@ -561,8 +562,8 @@
                                     </Style>
                                     <Style Selector="TreeViewItem" x:DataType="vm:NodeViewModel">
                                         <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
-                                        <Setter Property="MinHeight" Value="32" />
-                                        <Setter Property="FontSize" Value="14.5" />
+                                        <Setter Property="MinHeight" Value="24" />
+                                        <Setter Property="FontSize" Value="13" />
                                     </Style>
                                 </TreeView.Styles>
                                 <TreeView.ItemTemplate>
@@ -570,15 +571,15 @@
                                         <Panel Tag="row">
                                         <Border Classes.dropTarget="{Binding IsDropTarget}" BorderThickness="1" BorderBrush="Transparent" CornerRadius="3"
                                                 Padding="2,0" Margin="-3,0,0,0">
-                                        <StackPanel Orientation="Horizontal" Spacing="7">
-                                            <Panel Width="17" Height="17" VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <Panel Width="16" Height="16" VerticalAlignment="Center">
                                                 <!-- Sitzung: Symbol auf getönter Kachel -->
                                                 <c:IconPath IsVisible="{Binding ShowEntryGlyph}" Data="{Binding Icon}" Brush="{Binding IconBrush}" Width="16" Height="16" />
                                                 <Image IsVisible="{Binding HasImage}" Source="{Binding IconImage}" Width="16" Height="16"
                                                        RenderOptions.BitmapInterpolationMode="HighQuality" />
                                                 <!-- Ordner: gefülltes Ordnersymbol (offen/zu) oder gewähltes Symbol -->
                                                 <c:IconPath IsVisible="{Binding IsFolder}" Data="{Binding Icon}" Brush="{Binding IconBrush}"
-                                                            Width="17" Height="17" />
+                                                            Width="16" Height="16" />
                                             </Panel>
                                             <TextBlock Text="{Binding Name}" VerticalAlignment="Center"
                                                        FontWeight="{Binding IsFolder, Converter={x:Static c:Converters.FolderWeight}}" />
@@ -756,7 +757,7 @@
                 <!-- Inhalt: Übersicht und eingebettete Sitzungen -->
                 <Grid Grid.Column="2" RowDefinitions="Auto,*">
                 <!-- Die Tab-Leiste zeigt nur die Reiter; den Inhalt zeigen die Bereiche darunter (links + optional rechts). -->
-                <TabControl Padding="0" Margin="0" ItemsSource="{Binding Tabs}" SelectedItem="{Binding SelectedTab}">
+                <TabControl x:Name="SessionTabStrip" Padding="0" Margin="0" ItemsSource="{Binding Tabs}" SelectedItem="{Binding SelectedTab}">
                     <TabControl.ContentTemplate>
                         <DataTemplate><Panel /></DataTemplate>
                     </TabControl.ContentTemplate>
@@ -777,6 +778,10 @@
                                         </MenuItem>
                                         <MenuItem Header="Teilung aufheben" Command="{Binding UnsplitCommand}" IsVisible="{Binding IsSplitRight}">
                                             <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.SplitRight}" Width="16" Height="16" /></MenuItem.Icon>
+                                        </MenuItem>
+                                        <MenuItem Header="In eigenem Fenster öffnen" Command="{Binding DetachCommand}" IsVisible="{Binding CanDetach}"
+                                                  ToolTip.Tip="Sitzung abdocken, z. B. auf einen zweiten Bildschirm. Tipp: Tab einfach aus dem Fenster ziehen.">
+                                            <MenuItem.Icon><c:IconPath Data="{x:Static c:Icons.External}" Width="16" Height="16" /></MenuItem.Icon>
                                         </MenuItem>
                                         <Separator IsVisible="{Binding CanClose}" />
                                         <MenuItem Header="Schließen" Command="{Binding CloseCommand}" IsVisible="{Binding CanClose}">

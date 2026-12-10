@@ -20,7 +20,7 @@ public partial class MainViewModel
     public string StatEntries => _stats.Entries.ToString(CultureInfo.CurrentCulture);
     public string StatFolders => _stats.Folders.ToString(CultureInfo.CurrentCulture);
     public string StatFavorites => _stats.Favorites.ToString(CultureInfo.CurrentCulture);
-    public string StatOpenSessions => Tabs.Count(t => t.CanClose).ToString(CultureInfo.CurrentCulture);
+    public string StatOpenSessions => AllTabs.Count(t => t.CanClose).ToString(CultureInfo.CurrentCulture);
     public string StatEntriesLabel => _stats.Entries == 1 ? "Eintrag" : "Einträge";
     public string StatFoldersLabel => DashboardIsFolder ? "Unterordner" : "Ordner";
     public string StatOpenSessionsLabel => "Offene Sitzungen";

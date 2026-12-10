@@ -14,6 +14,7 @@ public sealed class RecordCodec(Vault vault, string user)
 {
     public const string KindSshKey = "sshkey";
     public const string KindHighlight = "highlight";
+    public const string KindAttachment = "attachment";
     public const int MaxRules = 200;
     public const int MaxPatternLength = 500;
 
@@ -228,6 +229,54 @@ public sealed class RecordCodec(Vault vault, string user)
     {
         var p = Deserialize(Vault.Decrypt(blob, ObjectSecretPurpose(KindSshKey, keyId)), PayloadJsonContext.Default.SshKeySecretPayload);
         return new SshKeySecret(p.PrivateKey, p.Passphrase);
+    }
+
+    // ───────────── Anhänge ─────────────
+
+    /// <summary>Name prüfen und säubern (nur Dateiname, keine Pfade oder Steuerzeichen).</summary>
+    public static string CleanAttachmentName(string? name)
+    {
+        var n = Path.GetFileName((name ?? "").Replace('\\', '/').Split('/')[^1]).Trim();
+        n = new string(n.Where(c => !char.IsControl(c)).ToArray());
+        if (n.Length == 0 || n is "." or "..") throw new ArgumentException("Der Anhang braucht einen Dateinamen.");
+        return n.Length > 200 ? n[..200] : n;
+    }
+
+    public byte[] EncodeAttachment(Attachment a) =>
+        Serialize(new AttachmentPayload
+        {
+            Extra = Unknown(a.UnknownFields, PayloadJsonContext.Default.AttachmentPayload),
+            Name = CleanAttachmentName(a.Name), EntryId = a.EntryId, Size = a.Size,
+            CreatedAt = a.CreatedAt, CreatedBy = a.CreatedBy, UpdatedBy = a.UpdatedBy,
+        }, PayloadJsonContext.Default.AttachmentPayload, ObjectPurpose(KindAttachment, a.Id));
+
+    public Attachment DecodeAttachment(Guid id, long version, DateTimeOffset updatedAt, byte[] data)
+    {
+        var p = Deserialize(Vault.Decrypt(data, ObjectPurpose(KindAttachment, id)), PayloadJsonContext.Default.AttachmentPayload);
+        return new Attachment
+        {
+            UnknownFields = p.Extra,
+            Id = id, Version = version, UpdatedAt = updatedAt,
+            Name = p.Name, EntryId = p.EntryId, Size = p.Size,
+            CreatedAt = p.CreatedAt, CreatedBy = p.CreatedBy, UpdatedBy = p.UpdatedBy,
+        };
+    }
+
+    public byte[] EncodeAttachmentContent(Guid id, ReadOnlySpan<byte> content) => Vault.Encrypt(content, ObjectSecretPurpose(KindAttachment, id));
+
+    public byte[] DecodeAttachmentContent(Guid id, byte[] blob) => Vault.Decrypt(blob, ObjectSecretPurpose(KindAttachment, id));
+
+    /// <summary>Gemeinsame Prüfung vor dem Speichern (Datei und Server).</summary>
+    public static void ValidateAttachment(Attachment a, byte[]? content, bool exists)
+    {
+        a.Name = CleanAttachmentName(a.Name);
+        if (content is null && !exists) throw new ArgumentException("Für einen neuen Anhang fehlt der Inhalt.");
+        if (content is not null)
+        {
+            if (content.Length > Attachment.MaxBytes)
+                throw new ArgumentException($"Der Anhang ist zu groß ({content.Length / 1024 / 1024} MB). Erlaubt sind höchstens {Attachment.MaxBytes / 1024 / 1024} MB.");
+            a.Size = content.Length;
+        }
     }
 
     // ───────────── Hervorhebungsregeln ─────────────

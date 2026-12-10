@@ -17,6 +17,8 @@
                 <TextBlock Classes="muted" FontSize="12" Margin="32,0,0,0" TextWrapping="Wrap"
                            Text="{Binding FileName, StringFormat='Vorschau für „{0}“. Noch ist nichts übernommen.'}" />
                 <TextBlock FontSize="12" Margin="32,0,0,0" Text="{Binding SummaryText}" FontWeight="SemiBold" IsVisible="{Binding !HasFileIssues}" />
+                <TextBlock FontSize="12" Margin="32,4,0,0" Text="{Binding FileNoteText}" TextWrapping="Wrap" FontWeight="SemiBold"
+                           Foreground="#E0A030" IsVisible="{Binding HasFileNotes}" />
             </StackPanel>
         </Border>
 
@@ -30,20 +32,32 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
-                <Grid ColumnDefinitions="Auto,280,*,Auto,Auto" IsVisible="{Binding !HasFileIssues}">
+                <Grid ColumnDefinitions="Auto,280,*,Auto,Auto,Auto" RowDefinitions="Auto,Auto" IsVisible="{Binding !HasFileIssues}">
                     <TextBlock Text="Neuer Ordner" VerticalAlignment="Center" Margin="0,0,10,0" />
                     <TextBox Grid.Column="1" Text="{Binding TargetFolderName}" />
-                    <TextBlock Grid.Column="2" Classes="muted" FontSize="12" Text="{Binding SelectedText}" VerticalAlignment="Center" Margin="16,0" />
+                    <TextBlock Grid.Column="2" Classes="muted" FontSize="12" Text="{Binding SelectedText}" VerticalAlignment="Center" Margin="16,0" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding SelectedText}" />
                     <Button Grid.Column="3" Content="Nur vollständige" Command="{Binding SelectOnlyCompleteCommand}" CornerRadius="6" Padding="10,5" Margin="0,0,8,0"
                             ToolTip.Tip="Nur Einträge ohne Probleme und ohne mögliche Duplikate auswählen" />
                     <Button Grid.Column="4" Content="Alle" Command="{Binding SelectAllCommand}" CornerRadius="6" Padding="10,5" />
+                    <ToggleButton Grid.Column="5" Content="{Binding ProblemFilterText}" IsChecked="{Binding ShowOnlyProblems}" CornerRadius="6" Padding="10,5" Margin="8,0,0,0"
+                                  ToolTip.Tip="Nur Einträge anzeigen, die übersprungen werden, nur teilweise übernommen werden oder schon vorhanden sein könnten" />
+                    <StackPanel Grid.Row="1" Grid.ColumnSpan="6" Orientation="Horizontal" Spacing="12" Margin="0,10,0,0">
+                        <CheckBox IsChecked="{Binding KeepFolderStructure}" Content="Ordnerstruktur aus RDM übernehmen"
+                                  ToolTip.Tip="Aus: Alle Einträge landen direkt im neuen Ordner, ohne die Unterordner aus RDM." />
+                        <Button Content="Passwörter aus CSV laden …" Command="{Binding LoadCsvCommand}" CornerRadius="6" Padding="10,5"
+                                ToolTip.Tip="In RDM: Datei → Exportieren → Export vault (.csv). Die ZIP mit 7-Zip entpacken und die CSV hier wählen. Passwörter werden nur in IT-Desks eigener Verschlüsselung gespeichert." />
+                        <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsLoadingCsv}" Width="120" VerticalAlignment="Center" />
+                        <TextBlock Classes="muted" FontSize="12" Text="{Binding CsvText}" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="520" />
+                    </StackPanel>
                 </Grid>
             </Panel>
         </Border>
 
         <!-- Einträge mit Ampel und Problemen -->
+        <TextBlock Grid.Row="2" Classes="muted" Text="Keine Probleme – alle Einträge lassen sich vollständig übernehmen." Margin="20,16"
+                   IsVisible="{Binding HasNoVisibleRows}" />
         <ScrollViewer Grid.Row="2" IsVisible="{Binding !HasFileIssues}">
-            <ItemsControl ItemsSource="{Binding Rows}" Margin="12,6">
+            <ItemsControl ItemsSource="{Binding VisibleRows}" Margin="12,6">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:RdmImportRow">
                         <Border Padding="8,8" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1">
@@ -80,12 +94,17 @@
                 <StackPanel VerticalAlignment="Center" Margin="0,0,12,0" Spacing="2">
                     <TextBlock Text="{Binding Error}" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" FontSize="12"
                                IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                    <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap"
-                               Text="Übernommen wird in einen neuen Ordner; nichts wird überschrieben. Befehle, Skripte und von RDM verschlüsselte Passwörter werden nie übernommen. Lösche die Exportdatei danach." />
+                    <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap" IsVisible="{Binding !IsCommitting}"
+                               Text="Übernommen wird in einen neuen Ordner; nichts wird überschrieben. Befehle und Skripte werden nie übernommen, Passwörter nur aus der CSV. Lösche die Exportdateien danach." />
+                    <StackPanel IsVisible="{Binding IsCommitting}" Spacing="4">
+                        <TextBlock FontSize="12" FontWeight="SemiBold" Text="{Binding CommitText}" />
+                        <ProgressBar Minimum="0" Maximum="{Binding CommitTotal}" Value="{Binding CommitDone}" Height="6" />
+                    </StackPanel>
                 </StackPanel>
-                <Button Grid.Column="1" Content="Bericht kopieren" Command="{Binding CopyReportCommand}" CornerRadius="6" Padding="12,6" Margin="0,0,8,0"
+                <Button Grid.Column="1" Content="Bericht kopieren" Command="{Binding CopyReportCommand}" CornerRadius="6" Padding="12,6" Margin="0,0,8,0" IsEnabled="{Binding !IsCommitting}"
                         ToolTip.Tip="Alle Probleme als Text in die Zwischenablage (ohne Passwörter)" />
-                <Button Grid.Column="2" Content="Abbrechen" Command="{Binding CancelCommand}" CornerRadius="6" Padding="12,6" Margin="0,0,8,0" />
+                <Button Grid.Column="2" Content="Abbrechen" Command="{Binding CancelCommand}" CornerRadius="6" Padding="12,6" Margin="0,0,8,0"
+                        IsEnabled="{Binding !IsCommitting}" />
                 <Button Grid.Column="3" Classes="primary" Content="{Binding ConfirmText}" Command="{Binding ConfirmCommand}" IsEnabled="{Binding CanImport}" />
             </Grid>
         </Border>

@@ -3,6 +3,12 @@ namespace ITDesk.App.Services;
 /// <summary>Dinge, die das ViewModel vom Fenster braucht (Dateidialoge, Zwischenablage, Fokus).</summary>
 public interface IUiHost
 {
+    /// <summary>Tab in einem eigenen Fenster zeigen (abdocken).</summary>
+    void ShowDetachedTab(ITDesk.App.ViewModels.TabViewModel tab, Avalonia.PixelPoint? screenPosition);
+
+    /// <summary>Eigenes Fenster eines Tabs schließen, ohne die Sitzung zu beenden.</summary>
+    void CloseDetachedTab(ITDesk.App.ViewModels.TabViewModel tab);
+
     Task<string?> PickOpenFileAsync();
     Task<string?> PickSaveFileAsync(string suggestedName);
 

@@ -26,6 +26,17 @@ public sealed class ServerDataSource : IDataSource
     /// <summary>Version des laufenden Programms; wird von der App beim Start gesetzt (für die Versionssperre).</summary>
     public static string? ClientVersion { get; set; }
 
+    /// <summary>
+    /// Nur für Tests: verhält sich wie eine IT-Desk-Version vor den quantensicheren Verfahren (klassische Schlüssel, kein
+    /// Aufrüsten). Gilt nur im aktuellen asynchronen Ablauf, damit parallel laufende Tests sich nicht beeinflussen.
+    /// </summary>
+    internal static readonly AsyncLocal<bool> LegacyClientForTests = new();
+
+    private static bool Legacy => LegacyClientForTests.Value;
+
+    private static UserKeyMaterial NewUserKeys(string password) =>
+        Legacy ? TeamCrypto.CreateLegacyUserKeys(password) : TeamCrypto.CreateUserKeys(password);
+
     private const string CheckText = "itdesk-team-vault-check";
     private static string CheckPurpose(int generation) => $"vault-check:{generation}";
 
@@ -52,6 +63,7 @@ public sealed class ServerDataSource : IDataSource
     private string? _lastNotice;
     private bool _disposed;
     private AdminHistory? _admins;           // zuletzt geprüftes Administrator-Log (null: offline oder noch keines)
+    private volatile ClientTooOldException? _outdated; // Programm für die Datenbank zu alt: lokale Kopie nur lesbar
     private AdminHistory? _pendingAdmins;    // in der laufenden Transaktion geändert; gilt erst nach dem Commit
 
     private ServerDataSource(ServerBackend db, LocalCache cache, UserPrivateKey userKey, Vault vault, CachedKeys keys, AdminHistory? admins, DataSourceState state)
@@ -84,7 +96,13 @@ public sealed class ServerDataSource : IDataSource
 
     /// <summary>Rolle des angemeldeten Benutzers (wird bei jedem Abgleich aktualisiert, falls ein Admin sie ändert).</summary>
     public ServerRole Role { get; private set; }
-    public bool CanEdit => Role != ServerRole.ReadOnly;
+    public bool CanEdit => Role != ServerRole.ReadOnly && _outdated is null;
+
+    /// <summary>
+    /// Gesetzt, wenn die Datenbank eine neuere IT-Desk-Version verlangt. Dann ist die lokale Kopie geöffnet, aber nur lesbar:
+    /// Nichts wird geändert oder übertragen, bis IT-Desk aktualisiert ist. Vorgemerkte Änderungen bleiben für danach erhalten.
+    /// </summary>
+    public ClientTooOldException? OutdatedClient => _outdated;
     public bool IsAdmin => Role == ServerRole.Admin;
 
     /// <summary>
@@ -165,6 +183,7 @@ public sealed class ServerDataSource : IDataSource
             AdminHistory? admins = null;
             var state = DataSourceState.Online;
             string? migrationFailed = null;
+            ClientTooOldException? outdated = null;
             try
             {
                 try
@@ -201,8 +220,16 @@ public sealed class ServerDataSource : IDataSource
                 (userKey, vault, keys, admins) = await UnlockOfflineAsync(cache, profile, password, ct);
                 state = DataSourceState.Offline;
             }
+            catch (ClientTooOldException tooOld) when (cache.ReadKeys() is not null)
+            {
+                // Datenbank verlangt eine neuere Version: Statt gar nichts zu zeigen, die lokale Kopie nur lesbar öffnen.
+                // Das Passwort prüft UnlockOfflineAsync wie im Offline-Fall.
+                (userKey, vault, keys, admins) = await UnlockOfflineAsync(cache, profile, password, ct);
+                state = DataSourceState.Offline;
+                outdated = tooOld;
+            }
 
-            source = new ServerDataSource(db, cache, userKey, vault, keys, admins, state);
+            source = new ServerDataSource(db, cache, userKey, vault, keys, admins, state) { _outdated = outdated };
             if (migrationFailed is not null)
                 source.RaiseNotice("Dein Konto konnte nicht auf das neue Anmeldeverfahren umgestellt werden: " + migrationFailed +
                     " Bis zur Umstellung meldet sich IT-Desk weiter mit deinem Passwort am Datenbankserver an. Beim nächsten Verbinden wird erneut gefragt.");
@@ -210,8 +237,16 @@ public sealed class ServerDataSource : IDataSource
             {
                 try { await source.SyncLockedAsync(raise: false, ct); }
                 catch (DataSourceException) when (source.State == DataSourceState.Offline) { /* Verbindung gerade weg: mit lokaler Kopie weiter */ }
+                // Umstieg auf die quantensicheren Verfahren (nur bestätigte Administratoren). Scheitert er, bleibt die Sitzung nutzbar;
+                // die nächste Anmeldung versucht es erneut.
+                try { await source.MaintainPostQuantumAsync(ct); }
+                catch (DataSourceException ex) when (ex is not TeamKeyChangedException)
+                {
+                    source.RaiseNotice("Die Umstellung auf quantensichere Schlüssel ist noch nicht abgeschlossen: " + ex.Message +
+                        " Bei der nächsten Anmeldung wird es erneut versucht.");
+                }
             }
-            source._listener = Task.Run(() => source.ListenLoopAsync(source._cts.Token));
+            if (outdated is null) source._listener = Task.Run(() => source.ListenLoopAsync(source._cts.Token));
             return source;
         }
         catch (Exception ex)
@@ -264,9 +299,17 @@ public sealed class ServerDataSource : IDataSource
         }
         row ??= await BootstrapAsync(db, conn, profile.Username, password, ct);
 
-        // Eigener Signaturschlüssel: entsteht nur hier, auf dem Rechner des Benutzers, mit seinem Passwort.
-        if (row.Material.SigningPublicKey is null)
+        // Eigener Signaturschlüssel: entsteht nur hier, auf dem Rechner des Benutzers, mit seinem Passwort. Quantensichere
+        // Schlüssel (hybrider Signaturschlüssel, ML-KEM) kommen weiter unten dazu, sobald der Team-Schlüssel offen ist.
+        if (Legacy && row.Material.SigningPublicKey is null)
             row = await AddOwnSigningKeyAsync(db, conn, row, password, ct);
+
+        // Downgrade-Schutz: Wer auf diesem Rechner schon einen ML-KEM-Schlüssel hatte, verliert ihn nicht still (das kann
+        // nur ein Zurücksetzen durch einen Administrator, und das erzeugt wieder einen).
+        if (!Legacy && cache.ReadKeys() is { Material.HasKem: true } && !row.Material.HasKem)
+            throw new TeamKeyChangedException("Dein quantensicherer Schlüssel fehlt in der Datenbank, obwohl dieser Rechner ihn schon kannte. " +
+                "Das passiert, wenn die Datenbank aus einer alten Sicherung zurückgespielt wurde – oder wenn jemand sie verändert hat. " +
+                "IT-Desk verbindet sich deshalb nicht.");
 
         // Eigene Zeile, Team-Schlüssel, Log und Kette in einem Schnappschuss (geteilte Sperre): Ein gleichzeitiger
         // Schlüsselwechsel ist entweder ganz oder gar nicht zu sehen.
@@ -283,6 +326,17 @@ public sealed class ServerDataSource : IDataSource
             try
             {
                 VerifyCheck(vault, check, generation);
+                if (!Legacy)
+                {
+                    var upgraded = await UpgradeOwnKeysAsync(db, conn, row, password, vault, generation, ct);
+                    if (upgraded is not null)
+                    {
+                        row = upgraded;
+                        var previous = userKey;
+                        userKey = await Task.Run(() => TeamCrypto.Unlock(row.Material, password), ct);
+                        previous.Dispose();
+                    }
+                }
                 var pinnedAdmins = cache.AdminHead;
                 var admins = CheckAdmins(log, pinnedAdmins);
                 if (cache.ChainHead is null && row.Role == ServerRole.Admin)
@@ -295,6 +349,7 @@ public sealed class ServerDataSource : IDataSource
                         chain = await StartChainAsync(db, conn, admins, userKey, profile.Username, vault, generation, ct);
                 }
                 var head = CheckChain(chain, admins, cache.ChainHead, pinnedAdmins?.Seq ?? 0, generation, vault);
+                RequireHybridWrap(chain, generation, row.VaultKey);
                 var keys = new CachedKeys(row.DisplayName, row.Role, row.Material, row.VaultKey, generation, check, row.MustChangePassword);
                 await Task.Run(() => ReconcileCache(cache, keys, password, vault, profile.Username), ct);
                 cache.WriteKeys(keys);
@@ -384,7 +439,7 @@ public sealed class ServerDataSource : IDataSource
     {
         await using var cmd = ServerBackend.Command(conn, tx, $"""
             SELECT display_name, role, public_key, private_key, kdf_salt, kdf_mem, kdf_passes, vault_key, key_generation, must_change_password,
-              signing_key, signing_private
+              signing_key, signing_private, kem_key, kem_private
             FROM itdesk.users WHERE login = {db.CurrentUser}
             """);
         await using var r = await cmd.ExecuteReaderAsync(ct);
@@ -401,6 +456,8 @@ public sealed class ServerDataSource : IDataSource
                 Passes = r.GetInt32(6),
                 SigningPublicKey = r.IsDBNull(10) ? null : r.GetFieldValue<byte[]>(10),
                 WrappedSigningKey = r.IsDBNull(11) ? null : r.GetFieldValue<byte[]>(11),
+                KemPublicKey = r.IsDBNull(12) ? null : r.GetFieldValue<byte[]>(12),
+                WrappedKemKey = r.IsDBNull(13) ? null : r.GetFieldValue<byte[]>(13),
             },
             r.GetFieldValue<byte[]>(7),
             r.GetInt32(8),
@@ -428,7 +485,7 @@ public sealed class ServerDataSource : IDataSource
     /// </summary>
     private static async Task<OwnRow> AddOwnSigningKeyAsync(ServerBackend db, DbConnection conn, OwnRow row, string password, CancellationToken ct)
     {
-        var material = await Task.Run(() => TeamCrypto.AddSigningKey(row.Material, password), ct);
+        var material = await Task.Run(() => TeamCrypto.AddClassicSigningKey(row.Material, password), ct);
         await using (var cmd = ServerBackend.Command(conn, null, $"""
             UPDATE itdesk.users SET signing_key = @k, signing_private = @p
             WHERE login = {db.CurrentUser} AND signing_key IS NULL AND public_key = @pub
@@ -467,6 +524,7 @@ public sealed class ServerDataSource : IDataSource
             {
                 "add" => AdminAction.Add,
                 "remove" => AdminAction.Remove,
+                "rekey" => AdminAction.Rekey,
                 _ => throw TeamKeyChangedException.AdminsChanged(),
             };
             list.Add(new AdminLogEntry(r.GetInt32(0), action, r.GetString(2), r.IsDBNull(3) ? null : r.GetFieldValue<byte[]>(3),
@@ -480,7 +538,7 @@ public sealed class ServerDataSource : IDataSource
         await using var cmd = ServerBackend.Command(conn, tx,
             "INSERT INTO itdesk.admin_log(seq, action, login, signing_key, prev_hash, signer, signature) VALUES (@s, @a, @l, @k, @p, @n, @sig)");
         ServerBackend.Add(cmd, "s", e.Seq, DbType.Int32);
-        ServerBackend.Add(cmd, "a", e.Action == AdminAction.Add ? "add" : "remove", DbType.String);
+        ServerBackend.Add(cmd, "a", e.Action switch { AdminAction.Add => "add", AdminAction.Rekey => "rekey", _ => "remove" }, DbType.String);
         ServerBackend.Add(cmd, "l", e.Login, DbType.String);
         ServerBackend.Add(cmd, "k", e.SigningKey, DbType.Binary);
         ServerBackend.Add(cmd, "p", e.PrevHash, DbType.Binary);
@@ -492,17 +550,18 @@ public sealed class ServerDataSource : IDataSource
     private static async Task<List<KeyChainLink>> ReadChainAsync(DbConnection conn, DbTransaction? tx, CancellationToken ct)
     {
         var list = new List<KeyChainLink>();
-        await using var cmd = ServerBackend.Command(conn, tx, "SELECT generation, commitment, admin_seq, signer, signature FROM itdesk.key_chain ORDER BY generation");
+        await using var cmd = ServerBackend.Command(conn, tx, "SELECT generation, commitment, admin_seq, signer, signature, flags FROM itdesk.key_chain ORDER BY generation");
         await using var r = await cmd.ExecuteReaderAsync(ct);
         while (await r.ReadAsync(ct))
-            list.Add(new KeyChainLink(r.GetInt32(0), r.GetFieldValue<byte[]>(1), r.GetInt32(2), r.GetString(3), r.GetFieldValue<byte[]>(4)));
+            list.Add(new KeyChainLink(r.GetInt32(0), r.GetFieldValue<byte[]>(1), r.GetInt32(2), r.GetString(3), r.GetFieldValue<byte[]>(4), r.GetInt32(5)));
         return list;
     }
 
     private static async Task InsertChainAsync(DbConnection conn, DbTransaction tx, KeyChainLink link, CancellationToken ct)
     {
         await using var cmd = ServerBackend.Command(conn, tx,
-            "INSERT INTO itdesk.key_chain(generation, commitment, admin_seq, signer, signature) VALUES (@g, @c, @s, @n, @sig)");
+            "INSERT INTO itdesk.key_chain(generation, commitment, admin_seq, signer, signature, flags) VALUES (@g, @c, @s, @n, @sig, @f)");
+        ServerBackend.Add(cmd, "f", link.Flags, DbType.Int32);
         ServerBackend.Add(cmd, "g", link.Generation, DbType.Int32);
         ServerBackend.Add(cmd, "c", link.Commitment, DbType.Binary);
         ServerBackend.Add(cmd, "s", link.AdminSeq, DbType.Int32);
@@ -636,7 +695,9 @@ public sealed class ServerDataSource : IDataSource
         if (!await ServerBackend.ScalarAsync<bool>(conn, null, db.IsAdminSql, ct))
             throw new DataSourceException($"Für das Konto „{login}“ ist in IT-Desk noch kein Zugang eingerichtet. Ein Administrator kann dich unter Extras → Benutzer & Rechte anlegen.");
 
-        var material = await Task.Run(() => TeamCrypto.AddSigningKey(TeamCrypto.CreateUserKeys(password), password), ct);
+        var material = await Task.Run(() => Legacy
+            ? TeamCrypto.AddClassicSigningKey(TeamCrypto.CreateLegacyUserKeys(password), password)
+            : TeamCrypto.AddSigningKey(TeamCrypto.CreateUserKeys(password), password), ct);
         using var key = await Task.Run(() => TeamCrypto.Unlock(material, password), ct);
         await using var tx = await conn.BeginTransactionAsync(ct);
         await db.LockVaultAsync(conn, tx, exclusive: true, ct);
@@ -654,9 +715,11 @@ public sealed class ServerDataSource : IDataSource
         }
         var first = AdminLog.CreateFirst(login, key);
         await InsertAdminLogAsync(conn, tx, first, ct);
-        await InsertChainAsync(conn, tx, KeyChain.Create(generation, team, AdminLog.Verify([first], null)!.Current, login, key), ct);
-        await InsertUserRowAsync(conn, tx, login, null, ServerRole.Admin, material, TeamCrypto.WrapVaultFor(team, material.PublicKey, login),
-            UserKeyProof.Sign(key, login, material.PublicKey), login, generation, mustChange: false, ct);
+        // Neue Datenquelle: vom ersten Glied an nur hybrid verpackt.
+        await InsertChainAsync(conn, tx, KeyChain.Create(generation, team, AdminLog.Verify([first], null)!.Current, login, key,
+            Legacy ? 0 : KeyChain.PostQuantumRequired), ct);
+        await InsertUserRowAsync(conn, tx, login, null, ServerRole.Admin, material, TeamCrypto.WrapVaultFor(team, material, login),
+            UserKeyProof.Sign(key, login, material.PublicKey, material.KemPublicKey), login, generation, mustChange: false, ct);
         await tx.CommitAsync(ct);
         return (await ReadOwnRowAsync(db, conn, null, ct))!;
     }
@@ -666,9 +729,11 @@ public sealed class ServerDataSource : IDataSource
     {
         await using var cmd = ServerBackend.Command(conn, tx, """
             INSERT INTO itdesk.users(login, display_name, role, public_key, private_key, kdf_salt, kdf_mem, kdf_passes, vault_key,
-              key_proof, key_proof_by, signing_key, signing_private, key_generation, must_change_password)
-            VALUES (@l, @n, @r, @pub, @priv, @salt, @mem, @passes, @vk, @proof, @by, @sk, @sp, @g, @must)
+              key_proof, key_proof_by, signing_key, signing_private, kem_key, kem_private, key_generation, must_change_password)
+            VALUES (@l, @n, @r, @pub, @priv, @salt, @mem, @passes, @vk, @proof, @by, @sk, @sp, @kk, @kp, @g, @must)
             """);
+        ServerBackend.Add(cmd, "kk", material.KemPublicKey, DbType.Binary);
+        ServerBackend.Add(cmd, "kp", material.WrappedKemKey, DbType.Binary);
         ServerBackend.Add(cmd, "by", proofBy, DbType.String);
         ServerBackend.Add(cmd, "sk", material.SigningPublicKey, DbType.Binary);
         ServerBackend.Add(cmd, "sp", material.WrappedSigningKey, DbType.Binary);
@@ -698,6 +763,7 @@ public sealed class ServerDataSource : IDataSource
     private async Task<T> RunAsync<T>(Mode mode, Func<DbConnection, DbTransaction, Task<T>> body, CancellationToken ct)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ThrowIfOutdated();
         await _gate.WaitAsync(ct);
         try
         {
@@ -716,6 +782,11 @@ public sealed class ServerDataSource : IDataSource
             }
             SetState(DataSourceState.Online);
             return result;
+        }
+        catch (ClientTooOldException tooOld)
+        {
+            MarkOutdated(tooOld);
+            throw;
         }
         catch (Exception ex) when (_db.IsConnectionProblem(ex))
         {
@@ -798,6 +869,7 @@ public sealed class ServerDataSource : IDataSource
                 VerifyCheck(vault, check, generation);
                 lock (_cacheLock) head = _cache.ChainHead;
                 head = CheckChain(chain, admins, head, pinnedAdmins?.Seq ?? 0, generation, vault);
+                RequireHybridWrap(chain, generation, wrapped);
             }
             catch
             {
@@ -874,8 +946,25 @@ public sealed class ServerDataSource : IDataSource
         else lock (_noticeBacklog) _noticeBacklog.Add(message);
     }
 
+    private void ThrowIfOutdated()
+    {
+        if (_outdated is { } tooOld)
+            throw new ClientTooOldException(tooOld.Message + " Bis dahin ist die lokale Kopie nur lesbar.", tooOld.RequiredVersion);
+    }
+
+    /// <summary>Datenbank wurde während der Sitzung auf eine neuere Version gehoben: ab jetzt nur lesen.</summary>
+    private void MarkOutdated(ClientTooOldException tooOld)
+    {
+        if (_outdated is not null) return;
+        _outdated = tooOld;
+        SetState(DataSourceState.Offline);
+        StateChanged?.Invoke();
+        RaiseNotice(tooOld.Message + " Bis dahin ist die lokale Kopie nur lesbar.");
+    }
+
     private void RequireEdit()
     {
+        ThrowIfOutdated();
         if (Role == ServerRole.ReadOnly) throw new DataSourceException("Du hast für diese Datenquelle nur Leserechte.");
     }
 
@@ -902,7 +991,11 @@ public sealed class ServerDataSource : IDataSource
     private async Task<AdminRoster> SignableRosterAsync(DbConnection conn, DbTransaction tx, CancellationToken ct)
     {
         var current = CheckAdmins(await ReadAdminLogAsync(conn, tx, ct), _admins?.Head);
-        if (current is null || !current.Current.IsAdmin(Login)) throw NotConfirmed();
+        if (current is null || current.Current.KeyOf(Login) is not { } logged) throw NotConfirmed();
+        // Nach dem Wechsel auf den hybriden Schlüssel, aber vor dessen Eintrag ins Log wäre jede Signatur ungültig.
+        if (_userKey.SigningPublicKey is null || !logged.AsSpan().SequenceEqual(_userKey.SigningPublicKey))
+            throw new DataSourceException("Dein Signaturschlüssel ist im Administrator-Log noch nicht auf dem aktuellen Stand. Melde dich neu an, " +
+                "damit IT-Desk die Umstellung abschließt, und versuch es danach noch einmal.");
         return current.Current;
     }
 
@@ -919,24 +1012,185 @@ public sealed class ServerDataSource : IDataSource
         return _pendingAdmins.Current;
     }
 
-    /// <summary>Bestätigungen, die ein (gerade entfernter) Administrator unterschrieben hatte, mit dem eigenen Schlüssel erneuern.</summary>
+    /// <summary>
+    /// Bestätigungen, die ein (gerade entfernter) Administrator unterschrieben hatte, mit dem eigenen Schlüssel erneuern. Auch nach
+    /// dem eigenen Wechsel auf den hybriden Signaturschlüssel (<paramref name="formerAdmin"/> = eigener Login, alter Stand).
+    /// </summary>
     private async Task ResignProofsAsync(DbConnection conn, DbTransaction tx, AdminRoster oldRoster, string formerAdmin, CancellationToken ct)
     {
-        var rows = new List<(string Login, byte[] PublicKey)>();
-        await using (var cmd = ServerBackend.Command(conn, tx, "SELECT login, public_key, key_proof FROM itdesk.users WHERE key_proof_by = @b"))
+        var rows = new List<(string Login, byte[] PublicKey, byte[]? Kem)>();
+        await using (var cmd = ServerBackend.Command(conn, tx, "SELECT login, public_key, key_proof, kem_key FROM itdesk.users WHERE key_proof_by = @b"))
         {
             ServerBackend.Add(cmd, "b", formerAdmin, DbType.String);
             await using var r = await cmd.ExecuteReaderAsync(ct);
             while (await r.ReadAsync(ct))
             {
+                var login = r.GetString(0);
                 var pub = r.GetFieldValue<byte[]>(1);
-                // Nur Bestätigungen, die wirklich von ihm stammen: Fremdes wird nicht nachträglich gültig gemacht.
-                if (UserKeyProof.Check(oldRoster, formerAdmin, r.IsDBNull(2) ? null : r.GetFieldValue<byte[]>(2), r.GetString(0), pub))
-                    rows.Add((r.GetString(0), pub));
+                var proof = r.IsDBNull(2) ? null : r.GetFieldValue<byte[]>(2);
+                var kem = r.IsDBNull(3) ? null : r.GetFieldValue<byte[]>(3);
+                // Nur Bestätigungen, die wirklich von ihm stammen: Fremdes wird nicht nachträglich gültig gemacht. Im selben Format
+                // erneuern: Eine klassische Bestätigung wird nicht zur hybriden (dafür braucht es die Bestätigung des Benutzers).
+                if (kem is not null && UserKeyProof.Check(oldRoster, formerAdmin, proof, login, pub, kem)) rows.Add((login, pub, kem));
+                else if (UserKeyProof.Check(oldRoster, formerAdmin, proof, login, pub)) rows.Add((login, pub, null));
             }
         }
-        foreach (var (user, pub) in rows)
-            await SetKeyProofAsync(conn, tx, user, UserKeyProof.Sign(_userKey, user, pub), Login, ct);
+        foreach (var (user, pub, kem) in rows)
+            await SetKeyProofAsync(conn, tx, user, UserKeyProof.Sign(_userKey, user, pub, kem), Login, ct);
+    }
+
+    // ───────────────────────────── Quantensichere Verfahren ─────────────────────────────
+
+    /// <summary>
+    /// Ergänzt die eigenen quantensicheren Schlüssel (nur hier, mit dem eigenen Passwort) und bestätigt den ML-KEM-Schlüssel mit
+    /// dem Team-Schlüssel, damit ein Administrator ihn übernehmen kann. Ist der Team-Schlüssel noch klassisch verpackt, wird die
+    /// Bestätigung für die aktuelle Generation erneuert. Liefert die geänderte eigene Zeile oder <c>null</c>.
+    /// </summary>
+    private static async Task<OwnRow?> UpgradeOwnKeysAsync(ServerBackend db, DbConnection conn, OwnRow row, string password, Vault vault, int generation,
+        CancellationToken ct)
+    {
+        var login = db.Profile.Username;
+        if (!TeamCrypto.NeedsUpgrade(row.Material))
+        {
+            if (TeamCrypto.IsHybridWrap(row.VaultKey)) return null;
+            await using var cmd = ServerBackend.Command(conn, null, $"UPDATE itdesk.users SET kem_attest = @a WHERE login = {db.CurrentUser} AND kem_key = @kk");
+            ServerBackend.Add(cmd, "a", TeamCrypto.AttestKem(vault, generation, login, row.Material.PublicKey, row.Material.KemPublicKey!), DbType.Binary);
+            ServerBackend.Add(cmd, "kk", row.Material.KemPublicKey, DbType.Binary);
+            await cmd.ExecuteNonQueryAsync(ct);
+            return null;
+        }
+
+        var material = await Task.Run(() => TeamCrypto.UpgradeKeys(row.Material, password), ct);
+        await using (var cmd = ServerBackend.Command(conn, null, $"""
+            UPDATE itdesk.users SET signing_key = @sk, signing_private = @sp, kem_key = @kk, kem_private = @kp, kem_attest = @a
+            WHERE login = {db.CurrentUser} AND public_key = @pub
+              AND (signing_key = @old OR (signing_key IS NULL AND @old IS NULL))
+              AND (kem_key = @kk OR kem_key IS NULL)
+            """))
+        {
+            ServerBackend.Add(cmd, "sk", material.SigningPublicKey, DbType.Binary);
+            ServerBackend.Add(cmd, "sp", material.WrappedSigningKey, DbType.Binary);
+            ServerBackend.Add(cmd, "kk", material.KemPublicKey, DbType.Binary);
+            ServerBackend.Add(cmd, "kp", material.WrappedKemKey, DbType.Binary);
+            ServerBackend.Add(cmd, "a", TeamCrypto.AttestKem(vault, generation, login, material.PublicKey, material.KemPublicKey!), DbType.Binary);
+            ServerBackend.Add(cmd, "pub", material.PublicKey, DbType.Binary);
+            ServerBackend.Add(cmd, "old", row.Material.SigningPublicKey, DbType.Binary);
+            if (await cmd.ExecuteNonQueryAsync(ct) == 1) return row with { Material = material };
+        }
+        // Ein anderer Rechner desselben Kontos war schneller: dessen Schlüssel gelten.
+        return await ReadOwnRowAsync(db, conn, null, ct) ?? throw new AccessRevokedException();
+    }
+
+    /// <summary>Downgrade-Schutz: Ab einem Glied mit <see cref="KeyChain.PostQuantumRequired"/> nur hybrid verpackte Team-Schlüssel annehmen.</summary>
+    private static void RequireHybridWrap(List<KeyChainLink> chain, int generation, byte[] wrapped)
+    {
+        if (chain.Find(l => l.Generation == generation) is { PostQuantum: true } && !TeamCrypto.IsHybridWrap(wrapped))
+            throw new TeamKeyChangedException("Der Team-Schlüssel ist für dich nur klassisch verpackt, obwohl diese Datenquelle quantensichere " +
+                "Verpackung verlangt. Jemand mit Zugriff auf die Datenbank hat ihn möglicherweise ausgetauscht. IT-Desk verbindet sich deshalb nicht.");
+    }
+
+    private sealed record UserKeyRow(string Login, byte[] PublicKey, byte[]? Kem, byte[]? Proof, string? ProofBy, byte[]? Attest, byte[] VaultKey, int Generation);
+
+    private enum KeyTrust
+    {
+        /// <summary>Keine gültige Bestätigung eines Administrators.</summary>
+        Invalid,
+        /// <summary>Nur der X25519-Schlüssel ist bestätigt (Konto noch nicht umgestellt).</summary>
+        Classic,
+        /// <summary>X25519 bestätigt, ML-KEM vom Benutzer über den Team-Schlüssel bestätigt: hybride Bestätigung fehlt noch.</summary>
+        HybridPending,
+        /// <summary>X25519 und ML-KEM von einem Administrator bestätigt.</summary>
+        Hybrid,
+    }
+
+    private static async Task<List<UserKeyRow>> ReadUserKeysAsync(DbConnection conn, DbTransaction tx, CancellationToken ct)
+    {
+        var list = new List<UserKeyRow>();
+        await using var cmd = ServerBackend.Command(conn, tx,
+            "SELECT login, public_key, kem_key, key_proof, key_proof_by, kem_attest, vault_key, key_generation FROM itdesk.users ORDER BY login");
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct))
+            list.Add(new UserKeyRow(r.GetString(0), r.GetFieldValue<byte[]>(1), r.IsDBNull(2) ? null : r.GetFieldValue<byte[]>(2),
+                r.IsDBNull(3) ? null : r.GetFieldValue<byte[]>(3), r.IsDBNull(4) ? null : r.GetString(4),
+                r.IsDBNull(5) ? null : r.GetFieldValue<byte[]>(5), r.GetFieldValue<byte[]>(6), r.GetInt32(7)));
+        return list;
+    }
+
+    private static KeyTrust Trust(AdminRoster roster, UserKeyRow u, Vault team, int generation)
+    {
+        if (u.Kem is not null && UserKeyProof.Check(roster, u.ProofBy, u.Proof, u.Login, u.PublicKey, u.Kem)) return KeyTrust.Hybrid;
+        if (!UserKeyProof.Check(roster, u.ProofBy, u.Proof, u.Login, u.PublicKey)) return KeyTrust.Invalid;
+        if (u.Kem is null || u.Attest is null) return KeyTrust.Classic;
+        return TeamCrypto.CheckKemAttestation(team, generation, u.Login, u.PublicKey, u.Kem, u.Attest) ? KeyTrust.HybridPending : KeyTrust.Classic;
+    }
+
+    /// <summary>
+    /// Umstieg auf die quantensicheren Verfahren, ausgeführt bei der Anmeldung eines bestätigten Administrators:
+    /// <list type="number">
+    /// <item>Eigenen Wechsel auf den hybriden Signaturschlüssel ins Administrator-Log eintragen (mit dem bisherigen Schlüssel
+    ///   unterschrieben) und die eigenen Bestätigungen hybrid erneuern.</item>
+    /// <item>Benutzer, die ihren ML-KEM-Schlüssel über den Team-Schlüssel bestätigt haben, hybrid bestätigen und ihren
+    ///   Team-Schlüssel hybrid neu verpacken.</item>
+    /// <item>Haben alle Benutzer quantensichere Schlüssel, einmal den Team-Schlüssel wechseln: Die neue Generation ist nur noch
+    ///   hybrid verpackt und mit <see cref="KeyChain.PostQuantumRequired"/> markiert. Erst damit sind alte, klassisch verpackte
+    ///   Kopien des Team-Schlüssels (etwa in Datenbank-Sicherungen) für neue Daten wertlos.</item>
+    /// </list>
+    /// </summary>
+    private async Task MaintainPostQuantumAsync(CancellationToken ct)
+    {
+        if (Legacy || !IsConfirmedAdmin || _userKey.SigningPublicKey is null || _outdated is not null) return;
+        var rotate = await RunAsync(Mode.Exclusive, async (conn, tx) =>
+        {
+            var history = CheckAdmins(await ReadAdminLogAsync(conn, tx, ct), _admins?.Head);
+            if (history is null || history.Current.KeyOf(Login) is not { } logged) return false;
+            var roster = history.Current;
+            if (!logged.AsSpan().SequenceEqual(_userKey.SigningPublicKey))
+            {
+                // Nur der Wechsel klassisch → hybrid mit gleichem Ed25519-Teil; alles andere prüft AdminLog.Append.
+                if (HybridSignature.IsHybridKey(logged) || !HybridSignature.IsHybridKey(_userKey.SigningPublicKey)) return false;
+                var before = roster;
+                roster = await AppendAdminAsync(conn, tx, roster, AdminAction.Rekey, Login, _userKey.SigningPublicKey, ct);
+                await ResignProofsAsync(conn, tx, before, Login, ct);
+            }
+
+            var pending = 0;
+            foreach (var u in await ReadUserKeysAsync(conn, tx, ct))
+            {
+                if (u.Generation != _keyGeneration) { pending++; continue; }
+                switch (Trust(roster, u, _vault, _keyGeneration))
+                {
+                    case KeyTrust.HybridPending:
+                        await SetKeyProofAsync(conn, tx, u.Login, UserKeyProof.Sign(_userKey, u.Login, u.PublicKey, u.Kem), Login, ct);
+                        await SetVaultKeyAsync(conn, tx, u.Login, TeamCrypto.WrapVaultFor(_vault, u.PublicKey, u.Kem, u.Login), ct);
+                        break;
+                    case KeyTrust.Hybrid:
+                        if (!TeamCrypto.IsHybridWrap(u.VaultKey))
+                            await SetVaultKeyAsync(conn, tx, u.Login, TeamCrypto.WrapVaultFor(_vault, u.PublicKey, u.Kem, u.Login), ct);
+                        break;
+                    default:
+                        pending++;
+                        break;
+                }
+            }
+            var link = (await ReadChainAsync(conn, tx, ct)).Find(l => l.Generation == _keyGeneration);
+            return pending == 0 && link is { PostQuantum: false } && roster.AllHybrid;
+        }, ct);
+
+        if (rotate)
+        {
+            await RotateKeyAsync(null, ct);
+            RaiseNotice("Alle Benutzer haben jetzt quantensichere Schlüssel. Der Team-Schlüssel wurde dafür einmal gewechselt und ist ab jetzt " +
+                "nur noch hybrid (X25519 + ML-KEM-768) verpackt. Ältere Datenbank-Sicherungen enthalten weiterhin den alten, klassisch verpackten Schlüssel.");
+        }
+    }
+
+    private async Task SetVaultKeyAsync(DbConnection conn, DbTransaction tx, string login, byte[] wrapped, CancellationToken ct)
+    {
+        await using var cmd = ServerBackend.Command(conn, tx, "UPDATE itdesk.users SET vault_key = @v WHERE login = @l AND key_generation = @g");
+        ServerBackend.Add(cmd, "v", wrapped, DbType.Binary);
+        ServerBackend.Add(cmd, "l", login, DbType.String);
+        ServerBackend.Add(cmd, "g", _keyGeneration, DbType.Int32);
+        await cmd.ExecuteNonQueryAsync(ct);
     }
 
     /// <summary>Entfernt einen Administrator aus dem Log (falls er drinsteht) und erneuert seine Bestätigungen.</summary>
@@ -992,6 +1246,17 @@ public sealed class ServerDataSource : IDataSource
     public Task<SshKeySecret?> GetSshKeySecretAsync(Guid keyId, CancellationToken ct = default) =>
         ReadAsync(() => _cache.Get(LocalCache.Objects, keyId) is { Deleted: false, Kind: RecordCodec.KindSshKey, Secret: { } s }
             ? _codec.DecodeSshKeySecret(keyId, s) : null, ct);
+
+    public Task<IReadOnlyList<Attachment>> GetAttachmentsAsync(Guid entryId, CancellationToken ct = default) =>
+        ReadAsync<IReadOnlyList<Attachment>>(() => _cache.ReadAll(LocalCache.Objects, RecordCodec.KindAttachment)
+            .Select(r => _codec.DecodeAttachment(r.Id, r.Version, r.UpdatedAt, r.Data))
+            .Where(a => a.EntryId == entryId)
+            .OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase)
+            .ToList(), ct);
+
+    public Task<byte[]?> GetAttachmentContentAsync(Guid attachmentId, CancellationToken ct = default) =>
+        ReadAsync(() => _cache.Get(LocalCache.Objects, attachmentId) is { Deleted: false, Kind: RecordCodec.KindAttachment, Secret: { } s }
+            ? _codec.DecodeAttachmentContent(attachmentId, s) : null, ct);
 
     public Task<IReadOnlyList<HighlightSet>> GetHighlightSetsAsync(CancellationToken ct = default) =>
         ReadAsync<IReadOnlyList<HighlightSet>>(() => _cache.ReadAll(LocalCache.Objects, RecordCodec.KindHighlight)
@@ -1107,7 +1372,8 @@ public sealed class ServerDataSource : IDataSource
                 return id == folderId ? -1 : d;
             }
             var list = new List<(CacheRow, long)>();
-            foreach (var row in folders.OrderBy(f => Depth(f.Id)).Concat(entries))
+            var attachments = AttachmentRowsOf(entries.Select(e => e.Id).ToHashSet());
+            foreach (var row in folders.OrderBy(f => Depth(f.Id)).Concat(entries).Concat(attachments))
                 if (Tombstone(row) is { } t) list.Add(t);
             return list;
         }, ct);
@@ -1138,8 +1404,17 @@ public sealed class ServerDataSource : IDataSource
                     PasswordChangeKind.Clear => null,
                     _ => cached?.Otp,
                 };
-                return [(new CacheRow(LocalCache.Entries, entry.Id, entry.FolderId, null, entry.Version, entry.UpdatedAt, false,
-                    _codec.EncodeEntry(entry), secret, otpBlob), prev)];
+                var rows = new List<(CacheRow, long)>
+                {
+                    (new CacheRow(LocalCache.Entries, entry.Id, entry.FolderId, null, entry.Version, entry.UpdatedAt, false,
+                        _codec.EncodeEntry(entry), secret, otpBlob), prev),
+                };
+                // Verschoben: Anhänge wandern mit, damit für sie die Berechtigungen des neuen Ordners gelten.
+                if (cached is not null && cached.Parent != entry.FolderId)
+                    foreach (var a in AttachmentRowsOf([entry.Id]))
+                        rows.Add((a with { Parent = entry.FolderId, Version = a.Version + 1, UpdatedAt = DateTimeOffset.UtcNow },
+                            _cache.BaseVersion(a.Table, a.Id) ?? a.Version));
+                return rows;
             }, ct);
         }
         catch
@@ -1155,8 +1430,46 @@ public sealed class ServerDataSource : IDataSource
         {
             if (_cache.Get(LocalCache.Entries, entryId) is not { Deleted: false } row) return [];
             RequireWritableFolder(row.Parent);
-            return Tombstone(row) is { } t ? [t] : [];
+            var list = new List<(CacheRow, long)>();
+            foreach (var r in AttachmentRowsOf([entryId]).Prepend(row))
+                if (Tombstone(r) is { } t) list.Add(t);
+            return list;
         }, ct);
+
+    /// <summary>Anhänge (Cache-Zeilen) der angegebenen Sitzungen. Aufrufer hält <see cref="_cacheLock"/>.</summary>
+    private List<CacheRow> AttachmentRowsOf(HashSet<Guid> entryIds) =>
+        entryIds.Count == 0 ? [] : _cache.ReadAll(LocalCache.Objects, RecordCodec.KindAttachment)
+            .Where(r => entryIds.Contains(_codec.DecodeAttachment(r.Id, r.Version, r.UpdatedAt, r.Data).EntryId))
+            .ToList();
+
+    public async Task SaveAttachmentAsync(Attachment attachment, byte[]? content, CancellationToken ct = default)
+    {
+        RecordCodec.ValidateAttachment(attachment, content, attachment.Version != 0);
+        var restore = Snapshot(attachment);
+        try
+        {
+            await WriteAsync(() =>
+            {
+                var prev = attachment.Version;
+                var cached = CheckFresh(LocalCache.Objects, attachment.Id, prev, attachment.Name);
+                if (_cache.Get(LocalCache.Entries, attachment.EntryId) is not { Deleted: false } entry)
+                    throw new ArgumentException("Die Sitzung zu diesem Anhang gibt es nicht (mehr).");
+                RequireWritableFolder(entry.Parent);
+                _codec.Touch(attachment);
+                var blob = content is null ? cached?.Secret : _codec.EncodeAttachmentContent(attachment.Id, content);
+                return [(new CacheRow(LocalCache.Objects, attachment.Id, entry.Parent, RecordCodec.KindAttachment, attachment.Version,
+                    attachment.UpdatedAt, false, _codec.EncodeAttachment(attachment), blob, null), prev)];
+            }, ct);
+        }
+        catch
+        {
+            restore();
+            throw;
+        }
+    }
+
+    public Task DeleteAttachmentAsync(Guid attachmentId, CancellationToken ct = default) =>
+        DeleteObjectAsync(attachmentId, RecordCodec.KindAttachment, ct);
 
     public async Task SaveSshKeyAsync(SshKey key, SshKeySecret? secret, CancellationToken ct = default)
     {
@@ -1253,6 +1566,7 @@ public sealed class ServerDataSource : IDataSource
     private async Task<int> SyncLockedAsync(bool raise, CancellationToken ct)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ThrowIfOutdated();
         int changes;
         await _gate.WaitAsync(ct);
         try
@@ -1260,6 +1574,11 @@ public sealed class ServerDataSource : IDataSource
             if (_disposed) return 0;
             Interlocked.Exchange(ref _syncQueued, 0);
             changes = await SyncCoreAsync(null, ct);
+        }
+        catch (ClientTooOldException tooOld)
+        {
+            MarkOutdated(tooOld);
+            throw;
         }
         catch (Exception ex) when (_db.IsConnectionProblem(ex))
         {
@@ -1287,7 +1606,7 @@ public sealed class ServerDataSource : IDataSource
     /// <summary>Abgleich im Hintergrund anstoßen (mehrfache Aufrufe werden zusammengefasst).</summary>
     private void KickSync()
     {
-        if (_disposed || Interlocked.Exchange(ref _syncQueued, 1) == 1) return;
+        if (_disposed || _outdated is not null || Interlocked.Exchange(ref _syncQueued, 1) == 1) return;
         _ = Task.Run(() => BackgroundSyncAsync(_cts.Token));
     }
 
@@ -1566,6 +1885,7 @@ public sealed class ServerDataSource : IDataSource
                 LocalCache.Folders => _codec.DecodeFolder(row.Id, row.Parent, row.Version, row.UpdatedAt, row.Data).Name,
                 LocalCache.Entries => _codec.DecodeEntry(row.Id, row.Parent, row.Version, row.UpdatedAt, row.Data, false, false).Name,
                 _ when row.Kind == RecordCodec.KindSshKey => _codec.DecodeSshKey(row.Id, row.Version, row.UpdatedAt, row.Data, false).Name,
+                _ when row.Kind == RecordCodec.KindAttachment => _codec.DecodeAttachment(row.Id, row.Version, row.UpdatedAt, row.Data).Name,
                 _ => _codec.DecodeHighlightSet(row.Id, row.Version, row.UpdatedAt, row.Data).Name,
             };
         }
@@ -1610,7 +1930,7 @@ public sealed class ServerDataSource : IDataSource
             var list = new List<ServerUser>();
             var roster = _admins?.Current;
             await using var cmd = ServerBackend.Command(conn, tx,
-                "SELECT login, display_name, role, must_change_password, created_at, created_by, signing_key FROM itdesk.users ORDER BY login");
+                "SELECT login, display_name, role, must_change_password, created_at, created_by, signing_key, kem_key, vault_key FROM itdesk.users ORDER BY login");
             await using var r = await cmd.ExecuteReaderAsync(ct);
             while (await r.ReadAsync(ct))
             {
@@ -1620,7 +1940,8 @@ public sealed class ServerDataSource : IDataSource
                 // Bestätigt ist nur, wessen Schlüssel im Log zu dem in der Zeile passt.
                 var confirmed = role == ServerRole.Admin && key is not null && roster?.KeyOf(login) is { } logged && logged.AsSpan().SequenceEqual(key);
                 list.Add(new ServerUser(login, r.IsDBNull(1) ? null : r.GetString(1), role, r.GetBoolean(3), r.GetFieldValue<DateTimeOffset>(4), r.GetString(5),
-                    role == ServerRole.Admin && key is not null ? SigningFingerprint.Of(key) : null, confirmed));
+                    role == ServerRole.Admin && key is not null ? SigningFingerprint.Of(key) : null, confirmed,
+                    PostQuantum: !r.IsDBNull(7) && TeamCrypto.IsHybridWrap(r.GetFieldValue<byte[]>(8))));
             }
             return list;
         }, ct);
@@ -1636,7 +1957,7 @@ public sealed class ServerDataSource : IDataSource
         login = login.Trim();
         if (!ServerProfile.IsValidLogin(login))
             throw new ArgumentException("Der Benutzername darf nur Kleinbuchstaben, Ziffern, Punkt, Bindestrich und Unterstrich enthalten und muss mit einem Buchstaben beginnen (2–63 Zeichen).");
-        var material = await Task.Run(() => TeamCrypto.CreateUserKeys(initialPassword), ct);
+        var material = await Task.Run(() => NewUserKeys(initialPassword), ct);
         var dbPassword = await Task.Run(() => DbCredential.Derive(initialPassword, login), ct);
         await RunAsync(Mode.Exclusive, async (conn, tx) =>
         {
@@ -1644,7 +1965,7 @@ public sealed class ServerDataSource : IDataSource
             // Ohne Signaturschlüssel: den erzeugt der Benutzer bei seiner ersten Anmeldung selbst. Administratoren werden erst
             // danach per Fingerabdruck bestätigt.
             await InsertUserRowAsync(conn, tx, login, displayName, role, material,
-                TeamCrypto.WrapVaultFor(_vault, material.PublicKey, login), UserKeyProof.Sign(_userKey, login, material.PublicKey), Login,
+                TeamCrypto.WrapVaultFor(_vault, material, login), UserKeyProof.Sign(_userKey, login, material.PublicKey, material.KemPublicKey), Login,
                 _keyGeneration, mustChange: true, ct);
             await _db.CreateLoginAsync(conn, tx, login, dbPassword, role, ct);
         }, ct);
@@ -1679,9 +2000,9 @@ public sealed class ServerDataSource : IDataSource
         {
             var roster = await SignableRosterAsync(conn, tx, ct);
             ServerRole role;
-            byte[]? key, pub, proof;
+            byte[]? key, pub, proof, kem;
             string? proofBy;
-            await using (var cmd = ServerBackend.Command(conn, tx, "SELECT role, signing_key, public_key, key_proof, key_proof_by FROM itdesk.users WHERE login = @l"))
+            await using (var cmd = ServerBackend.Command(conn, tx, "SELECT role, signing_key, public_key, key_proof, key_proof_by, kem_key FROM itdesk.users WHERE login = @l"))
             {
                 ServerBackend.Add(cmd, "l", login, DbType.String);
                 await using var r = await cmd.ExecuteReaderAsync(ct);
@@ -1691,12 +2012,14 @@ public sealed class ServerDataSource : IDataSource
                 pub = r.GetFieldValue<byte[]>(2);
                 proof = r.IsDBNull(3) ? null : r.GetFieldValue<byte[]>(3);
                 proofBy = r.IsDBNull(4) ? null : r.GetString(4);
+                kem = r.IsDBNull(5) ? null : r.GetFieldValue<byte[]>(5);
             }
             if (role != ServerRole.Admin) throw new DataSourceException($"„{login}“ hat nicht die Rolle Administrator.");
             if (roster.IsAdmin(login)) throw new DataSourceException($"„{login}“ ist schon als Administrator bestätigt.");
             if (key is null)
                 throw new DataSourceException($"„{login}“ hat noch keinen Fingerabdruck. Er entsteht bei der ersten Anmeldung mit dieser IT-Desk-Version.");
-            if (!UserKeyProof.Check(roster, proofBy, proof, login, pub))
+            // Mit ML-KEM-Schlüssel genügt auch die bisherige Bestätigung des X25519-Schlüssels (die hybride holt die Wartung nach).
+            if (!UserKeyProof.Check(roster, proofBy, proof, login, pub, kem) && !UserKeyProof.Check(roster, proofBy, proof, login, pub))
                 throw new DataSourceException($"Der Schlüssel von „{login}“ ist nicht bestätigt. Setze das Passwort zurück und bestätige danach erneut.");
             if (!SigningFingerprint.Matches(fingerprint, key))
                 throw new DataSourceException($"Der Fingerabdruck passt nicht zu dem, der für „{login}“ auf dem Server liegt. " +
@@ -1726,7 +2049,7 @@ public sealed class ServerDataSource : IDataSource
     {
         RequireSignedAdmin();
         if (login == Login) throw new ArgumentException("Das eigene Passwort bitte über „Passwort ändern“ ändern.");
-        var material = await Task.Run(() => TeamCrypto.CreateUserKeys(newPassword), ct);
+        var material = await Task.Run(() => NewUserKeys(newPassword), ct);
         var dbPassword = await Task.Run(() => DbCredential.Derive(newPassword, login), ct);
         await RunAsync(Mode.Exclusive, async (conn, tx) =>
         {
@@ -1736,6 +2059,7 @@ public sealed class ServerDataSource : IDataSource
             await using (var cmd = ServerBackend.Command(conn, tx, $"""
                 UPDATE itdesk.users SET public_key = @pub, private_key = @priv, kdf_salt = @salt, kdf_mem = @mem, kdf_passes = @passes,
                   vault_key = @vk, key_proof = @proof, key_proof_by = @by, signing_key = NULL, signing_private = NULL,
+                  kem_key = @kk, kem_private = @kp, kem_attest = NULL,
                   key_generation = @g, must_change_password = @must, updated_at = {_db.Now}
                 WHERE login = @l
                 """))
@@ -1745,8 +2069,10 @@ public sealed class ServerDataSource : IDataSource
                 ServerBackend.Add(cmd, "salt", material.Salt, DbType.Binary);
                 ServerBackend.Add(cmd, "mem", material.MemoryKiB, DbType.Int32);
                 ServerBackend.Add(cmd, "passes", material.Passes, DbType.Int32);
-                ServerBackend.Add(cmd, "vk", TeamCrypto.WrapVaultFor(_vault, material.PublicKey, login), DbType.Binary);
-                ServerBackend.Add(cmd, "proof", UserKeyProof.Sign(_userKey, login, material.PublicKey), DbType.Binary);
+                ServerBackend.Add(cmd, "kk", material.KemPublicKey, DbType.Binary);
+                ServerBackend.Add(cmd, "kp", material.WrappedKemKey, DbType.Binary);
+                ServerBackend.Add(cmd, "vk", TeamCrypto.WrapVaultFor(_vault, material, login), DbType.Binary);
+                ServerBackend.Add(cmd, "proof", UserKeyProof.Sign(_userKey, login, material.PublicKey, material.KemPublicKey), DbType.Binary);
                 ServerBackend.Add(cmd, "by", Login, DbType.String);
                 ServerBackend.Add(cmd, "g", _keyGeneration, DbType.Int32);
                 ServerBackend.Add(cmd, "must", true, DbType.Boolean);
@@ -1812,8 +2138,14 @@ public sealed class ServerDataSource : IDataSource
                     }, ct);
                 // Neuen Schlüssel nur für bestätigte öffentliche Schlüssel verpacken: Ein in der Datenbank eingeschleuster
                 // Schlüssel hat keine gültige Bestätigung eines Administrators und bekäme sonst den neuen Team-Schlüssel.
-                await ReencryptAsync(conn, tx, "SELECT login, public_key, key_proof, key_proof_by FROM itdesk.users",
-                    "UPDATE itdesk.users SET vault_key = @p1, key_generation = @p2 WHERE login = @p0",
+                // Hybrid für alle mit bestätigtem ML-KEM-Schlüssel; klassisch nur, solange die Kette das noch erlaubt. Sind alle
+                // hybrid, wird die neue Generation mit „nur noch hybrid“ markiert (danach nie mehr klassisch).
+                var previous = (await ReadChainAsync(conn, tx, ct)).Find(l => l.Generation == generation - 1) ?? throw new TeamKeyChangedException();
+                var allHybrid = !Legacy && roster.AllHybrid;
+                var users = await ReadUserKeysAsync(conn, tx, ct);
+                var trust = users.ToDictionary(u => u.Login, u => Legacy ? KeyTrust.Classic : Trust(roster, u, old, _keyGeneration), StringComparer.Ordinal);
+                await ReencryptAsync(conn, tx, "SELECT login, public_key, key_proof, key_proof_by, kem_key FROM itdesk.users",
+                    "UPDATE itdesk.users SET vault_key = @p1, key_generation = @p2, key_proof = @p3, key_proof_by = @p4 WHERE login = @p0",
                     r =>
                     {
                         var login = r.GetString(0);
@@ -1823,16 +2155,35 @@ public sealed class ServerDataSource : IDataSource
                             throw new DataSourceException($"Der Server liefert den entfernten Benutzer „{login}“ weiterhin aus – die Datenbank verhält sich " +
                                 "nicht wie erwartet. Der Team-Schlüssel wurde nicht gewechselt.");
                         var pub = r.GetFieldValue<byte[]>(1);
-                        if (!UserKeyProof.Check(roster, r.IsDBNull(3) ? null : r.GetString(3), r.IsDBNull(2) ? null : r.GetFieldValue<byte[]>(2), login, pub))
-                            throw new DataSourceException($"Der Schlüssel von „{login}“ ist nicht bestätigt – er wurde möglicherweise direkt in der Datenbank verändert. " +
-                                "Setze das Passwort dieses Benutzers zurück (das erzeugt einen neuen, bestätigten Schlüssel) und wechsle den Team-Schlüssel danach erneut.");
-                        return [login, TeamCrypto.WrapVaultFor(next, pub, login), generation];
+                        var proof = r.IsDBNull(2) ? null : r.GetFieldValue<byte[]>(2);
+                        var proofBy = r.IsDBNull(3) ? null : r.GetString(3);
+                        var kem = r.IsDBNull(4) ? null : r.GetFieldValue<byte[]>(4);
+                        // Bewertung aus derselben Transaktion; Abweichung zwischen den beiden Lesevorgängen gilt als ungültig.
+                        var row = users.Find(u => u.Login == login);
+                        var t = row is not null && row.PublicKey.AsSpan().SequenceEqual(pub) && (row.Kem ?? []).AsSpan().SequenceEqual(kem ?? [])
+                            ? trust[login] : KeyTrust.Invalid;
+                        switch (t)
+                        {
+                            case KeyTrust.Hybrid:
+                                return [login, TeamCrypto.WrapVaultFor(next, pub, kem, login), generation, proof, proofBy];
+                            case KeyTrust.HybridPending:
+                                return [login, TeamCrypto.WrapVaultFor(next, pub, kem, login), generation, UserKeyProof.Sign(_userKey, login, pub, kem), Login];
+                            case KeyTrust.Classic:
+                                if (previous.PostQuantum)
+                                    throw new DataSourceException($"Der Schlüssel von „{login}“ ist nur klassisch bestätigt, diese Datenquelle verlangt aber quantensichere " +
+                                        "Verpackung – möglicherweise wurde er direkt in der Datenbank verändert. Setze das Passwort dieses Benutzers zurück und wechsle " +
+                                        "den Team-Schlüssel danach erneut.");
+                                allHybrid = false;
+                                return [login, TeamCrypto.WrapVaultFor(next, pub, null, login), generation, proof, proofBy];
+                            default:
+                                throw new DataSourceException($"Der Schlüssel von „{login}“ ist nicht bestätigt – er wurde möglicherweise direkt in der Datenbank verändert. " +
+                                    "Setze das Passwort dieses Benutzers zurück (das erzeugt einen neuen, bestätigten Schlüssel) und wechsle den Team-Schlüssel danach erneut.");
+                        }
                     }, ct);
 
                 // Schlüsselkette fortsetzen: Das Glied unterschreibt dieser Administrator mit dem neuesten Log-Stand.
-                var chain = await ReadChainAsync(conn, tx, ct);
-                if (chain.Find(l => l.Generation == generation - 1) is null) throw new TeamKeyChangedException();
-                await InsertChainAsync(conn, tx, KeyChain.Create(generation, next, roster, Login, _userKey), ct);
+                await InsertChainAsync(conn, tx, KeyChain.Create(generation, next, roster, Login, _userKey,
+                    allHybrid || previous.PostQuantum ? KeyChain.PostQuantumRequired : 0), ct);
 
                 await using var cmd = ServerBackend.Command(conn, tx,
                     $"UPDATE itdesk.vault SET key_generation = @g, check_blob = @c, updated_at = {_db.Now}, updated_by = {_db.CurrentUser} WHERE id = 1");
@@ -1892,11 +2243,14 @@ public sealed class ServerDataSource : IDataSource
 
             await using (var cmd = ServerBackend.Command(conn, tx, $"""
                 UPDATE itdesk.users SET private_key = @priv, kdf_salt = @salt, kdf_mem = @mem, kdf_passes = @passes,
-                  signing_private = @sp, must_change_password = @must, updated_at = {_db.Now}
+                  signing_private = @sp, kem_private = @kp, must_change_password = @must, updated_at = {_db.Now}
                 WHERE login = {_db.CurrentUser} AND public_key = @pub
                   AND (signing_key = @sk OR (signing_key IS NULL AND @sk IS NULL))
+                  AND (kem_key = @kk OR (kem_key IS NULL AND @kk IS NULL))
                 """))
             {
+                ServerBackend.Add(cmd, "kp", updated.WrappedKemKey, DbType.Binary);
+                ServerBackend.Add(cmd, "kk", row.Material.KemPublicKey, DbType.Binary);
                 // Hat ein anderer Rechner inzwischen den Signaturschlüssel gesetzt, passt der neu verpackte Teil nicht dazu.
                 ServerBackend.Add(cmd, "sp", updated.WrappedSigningKey, DbType.Binary);
                 ServerBackend.Add(cmd, "pub", row.Material.PublicKey, DbType.Binary);
@@ -2119,7 +2473,7 @@ public sealed class ServerDataSource : IDataSource
     {
         var delay = TimeSpan.FromSeconds(2);
         var loginRejected = false;
-        while (!ct.IsCancellationRequested)
+        while (!ct.IsCancellationRequested && _outdated is null)
         {
             try
             {
@@ -2127,6 +2481,7 @@ public sealed class ServerDataSource : IDataSource
                 delay = TimeSpan.FromSeconds(2);
                 loginRejected = false;
                 await BackgroundSyncAsync(ct); // nach (Wieder-)Verbindung: Ausstehendes senden, Verpasstes holen
+                if (_outdated is not null) return; // Datenbank verlangt neuere Version: nicht weiter verbinden
                 await _db.WatchAsync(conn, ScheduleSync, ct);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)

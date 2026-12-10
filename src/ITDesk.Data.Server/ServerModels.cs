@@ -24,8 +24,9 @@ public static class ServerRoles
 /// <summary>Benutzer einer Server-Datenquelle (Ansicht für die Benutzerverwaltung).</summary>
 /// <param name="Fingerprint">Fingerabdruck des Signaturschlüssels (nur bei Administratoren, sobald sie einen haben).</param>
 /// <param name="ConfirmedAdmin">Steht im geprüften Administrator-Log (darf Schlüssel bestätigen und wechseln).</param>
+/// <param name="PostQuantum">Team-Schlüssel für diesen Benutzer quantensicher (X25519 + ML-KEM-768) verpackt.</param>
 public sealed record ServerUser(string Login, string? DisplayName, ServerRole Role, bool MustChangePassword, DateTimeOffset CreatedAt, string CreatedBy,
-    string? Fingerprint = null, bool ConfirmedAdmin = false);
+    string? Fingerprint = null, bool ConfirmedAdmin = false, bool PostQuantum = false);
 
 /// <summary>Mitglied einer Ordnerberechtigung: darf den Ordner sehen und – mit <see cref="CanEdit"/> und passender Rolle – ändern.</summary>
 public sealed record FolderAclMember(string Login, bool CanEdit);

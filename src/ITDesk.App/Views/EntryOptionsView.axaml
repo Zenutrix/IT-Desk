@@ -23,6 +23,9 @@
                   Content="WinBox als eigenes Fenster öffnen statt im Tab" />
         <CheckBox IsVisible="{Binding ShowLaunchExternal}" IsChecked="{Binding LaunchExternal}"
                   Content="Extern im Terminalfenster starten statt im Tab" />
+        <CheckBox IsVisible="{Binding ShowSshAgentForwarding}" IsChecked="{Binding SshAgentForwarding}"
+                  Content="SSH-Agent weiterreichen (ssh -A, startet immer im externen Terminal)"
+                  ToolTip.Tip="Der Server kann deine Schlüssel aus dem lokalen Agent nutzen, solange die Sitzung offen ist. Nur bei vertrauenswürdigen Servern einschalten." />
 
         <!-- Telnet -->
         <StackPanel IsVisible="{Binding IsTelnet}" Spacing="8">

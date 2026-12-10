@@ -56,12 +56,24 @@ public static class ServerTestEnvironment
         throw new InvalidOperationException($"{key} fehlt in tools/{folder}/.env");
     }
 
-    public static void CleanCache()
+    /// <summary>
+    /// Nur die lokalen Kopien dieses Tests löschen. Server-Tests verschiedener Klassen laufen parallel; das ganze
+    /// Verzeichnis zu löschen, nähme einem laufenden Test seine Kopie weg.
+    /// </summary>
+    public static void CleanCache(ITestServer server, IEnumerable<string> logins)
     {
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-        try { Directory.Delete(CacheDir, recursive: true); }
-        catch (IOException) { /* Tests laufen nacheinander; Rest räumt das Temp-Verzeichnis */ }
-        catch (UnauthorizedAccessException) { }
+        foreach (var login in logins.Distinct(StringComparer.Ordinal))
+        {
+            var path = LocalCache.PathFor(server.As(login));
+            if (Path.GetDirectoryName(path) is not { } dir || !Directory.Exists(dir)) continue;
+            foreach (var file in Directory.EnumerateFiles(dir, Path.GetFileName(path) + "*"))
+            {
+                try { File.Delete(file); }
+                catch (IOException) { /* noch geöffnet: Rest räumt das Temp-Verzeichnis */ }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
     }
 }
 

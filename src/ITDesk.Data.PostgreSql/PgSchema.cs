@@ -13,10 +13,10 @@ namespace ITDesk.Data.PostgreSql;
 public static class PgSchema
 {
     /// <summary>Schema-Stand, den dieses Programm erwartet und anlegen kann.</summary>
-    public const int CurrentVersion = 5;
+    public const int CurrentVersion = 6;
 
     /// <summary>Schema-Stand, den dieser Client dem Server meldet (Versionssperre per Row-Level-Security).</summary>
-    public const int ClientSchema = 4;
+    public const int ClientSchema = 6;
 
     /// <summary>Mindestversion des Programms für Datenbanken mit diesem Schema (Contract-Phase, docs/UPDATES.md).</summary>
     public const string MinAppVersion = "0.1.0";
@@ -52,7 +52,7 @@ public static class PgSchema
         public string Checksum => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Template.ReplaceLineEndings("\n"))))[..16];
     }
 
-    internal static readonly Migration[] Migrations = [new(1, Migration1), new(2, Migration2), new(3, Migration3), new(4, Migration4), new(5, Migration5)];
+    internal static readonly Migration[] Migrations = [new(1, Migration1), new(2, Migration2), new(3, Migration3), new(4, Migration4), new(5, Migration5), new(6, Migration6)];
 
     /// <summary>SQL einer Migration mit eingesetzten Rollen- und Datenbanknamen.</summary>
     internal static string Render(string template, string database, RoleNames roles) => template
@@ -704,5 +704,62 @@ public static class PgSchema
 
         -- Ältere Clients prüfen die Schlüsselkette nicht und kennen die Ordnerbindung nicht.
         UPDATE itdesk.schema_info SET min_client_schema = 4 WHERE id = 1;
+        """;
+
+    // ───────────────────────────── Migration 6 ─────────────────────────────
+    // Quantensichere Hybridverfahren (TeamCrypto, HybridSignature):
+    // - users: ML-KEM-768-Schlüssel (kem_key, verpackt kem_private) und Bestätigung des Benutzers über den Team-Schlüssel
+    //   (kem_attest); Signaturschlüssel klassisch (32 Byte) oder hybrid Ed25519 + ML-DSA-65 (1985 Byte).
+    // - admin_log: hybride Schlüssel und Signaturen (3374 Byte), Aktion 'rekey' (Wechsel klassisch → hybrid).
+    // - key_chain: hybride Signaturen und mit unterschriebene Merkmale (flags, z. B. „nur noch hybrid verpackt“).
+    // Ältere Clients kennen die Formate nicht und würden etwa klassisch neu verpacken: Sie sehen ab jetzt nur ihre lokale Kopie.
+
+    private const string Migration6 = """
+        ALTER TABLE itdesk.admin_log
+          DROP CONSTRAINT admin_log_action_check,
+          DROP CONSTRAINT admin_log_signing_key_check,
+          DROP CONSTRAINT admin_log_signature_check,
+          DROP CONSTRAINT admin_log_check;
+        ALTER TABLE itdesk.admin_log
+          ADD CONSTRAINT admin_log_action_check CHECK (action IN ('add', 'remove', 'rekey')),
+          ADD CONSTRAINT admin_log_signing_key_check CHECK (length(signing_key) IN (32, 1985)),
+          ADD CONSTRAINT admin_log_signature_check CHECK (length(signature) IN (64, 3374)),
+          ADD CONSTRAINT admin_log_check CHECK ((action IN ('add', 'rekey')) = (signing_key IS NOT NULL));
+
+        ALTER TABLE itdesk.key_chain DROP CONSTRAINT key_chain_signature_check;
+        ALTER TABLE itdesk.key_chain
+          ADD CONSTRAINT key_chain_signature_check CHECK (length(signature) IN (64, 3374)),
+          ADD COLUMN flags int NOT NULL DEFAULT 0;
+
+        ALTER TABLE itdesk.users DROP CONSTRAINT users_signing_key_check;
+        ALTER TABLE itdesk.users
+          ADD CONSTRAINT users_signing_key_check CHECK (length(signing_key) IN (32, 1985)),
+          ADD COLUMN kem_key bytea CHECK (length(kem_key) = 1184),
+          ADD COLUMN kem_private bytea,
+          ADD COLUMN kem_attest bytea;
+        GRANT UPDATE (kem_key, kem_private, kem_attest) ON itdesk.users TO {{READONLY}};
+
+        -- Signatur- und ML-KEM-Schlüssel setzt ein Benutzer nur einmal; ändern dürfen ihn nur Administratoren (Passwort
+        -- zurücksetzen). Einzige Ausnahme: der Wechsel vom klassischen auf den hybriden Signaturschlüssel mit gleichem Ed25519-Teil.
+        DROP TRIGGER trg_users_signing ON itdesk.users;
+        CREATE OR REPLACE FUNCTION itdesk.users_signing_guard() RETURNS trigger LANGUAGE plpgsql AS $f$
+        BEGIN
+          IF NOT itdesk.is_admin() THEN
+            IF OLD.signing_key IS NOT NULL AND NEW.signing_key IS DISTINCT FROM OLD.signing_key
+               AND NOT (length(OLD.signing_key) = 32 AND length(NEW.signing_key) = 1985 AND get_byte(NEW.signing_key, 0) = 2
+                        AND substring(NEW.signing_key from 2 for 32) = OLD.signing_key) THEN
+              RAISE EXCEPTION 'Der Signaturschlüssel kann nur von einem Administrator geändert werden.' USING ERRCODE = '42501';
+            END IF;
+            IF OLD.kem_key IS NOT NULL AND NEW.kem_key IS DISTINCT FROM OLD.kem_key THEN
+              RAISE EXCEPTION 'Der ML-KEM-Schlüssel kann nur von einem Administrator geändert werden.' USING ERRCODE = '42501';
+            END IF;
+          END IF;
+          RETURN NEW;
+        END
+        $f$;
+        REVOKE ALL ON FUNCTION itdesk.users_signing_guard() FROM PUBLIC;
+        CREATE TRIGGER trg_users_signing BEFORE UPDATE OF signing_key, kem_key ON itdesk.users FOR EACH ROW EXECUTE FUNCTION itdesk.users_signing_guard();
+
+        UPDATE itdesk.schema_info SET min_client_schema = 6 WHERE id = 1;
         """;
 }

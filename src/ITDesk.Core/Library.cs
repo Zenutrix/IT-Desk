@@ -1,6 +1,21 @@
 namespace ITDesk.Core;
 
 /// <summary>
+/// Dokument an einer Sitzung (Handbuch, Konfiguration, Netzplan …). Name und Größe liegen verschlüsselt in den Metadaten,
+/// der Inhalt getrennt verschlüsselt; er wird erst beim Öffnen oder Speichern entschlüsselt.
+/// </summary>
+public sealed class Attachment : ItemBase
+{
+    /// <summary>Obergrenze je Anhang: Jede lokale Kopie einer Team-Datenbank hält alle Anhänge.</summary>
+    public const int MaxBytes = 10 * 1024 * 1024;
+
+    public Guid EntryId { get; set; }
+
+    /// <summary>Größe des Inhalts in Bytes.</summary>
+    public long Size { get; set; }
+}
+
+/// <summary>
 /// SSH-Schlüssel in der Datenquelle: von allen Benutzern der Datei/Datenbank nutzbar.
 /// Der private Schlüssel und die Passphrase liegen getrennt verschlüsselt und werden erst beim Verbinden entschlüsselt.
 /// </summary>

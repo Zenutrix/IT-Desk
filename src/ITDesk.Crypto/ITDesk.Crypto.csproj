@@ -6,6 +6,8 @@
 
   <ItemGroup>
     <PackageReference Include="NSec.Cryptography" Version="26.4.0" />
+    <!-- ML-KEM-768 und ML-DSA-65 (FIPS 203/204) für die quantensicheren Hybridverfahren -->
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
   </ItemGroup>
 
   <PropertyGroup>

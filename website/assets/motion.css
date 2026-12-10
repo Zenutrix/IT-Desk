@@ -1,0 +1,65 @@
+/* Motion layer: geometry and data flow, without changing layout or logo artwork. */
+.motion-toggle { color:inherit; background:transparent; border:1px solid #526b87; padding:7px 10px; cursor:pointer; font:inherit; }
+.motion-toggle:hover,.motion-toggle:focus-visible { color:#fff; border-color:#9acbff; }
+.motion-toggle[aria-pressed="true"] { color:#c8d7e8; }
+.workspace-bottom { position:relative; }
+.connection-trace { position:absolute; inset:auto 0 0; width:100%; height:12px; pointer-events:none; overflow:hidden; }
+.connection-trace path { fill:none; vector-effect:non-scaling-stroke; }
+.trace-base { stroke:#28415d; stroke-width:1; }
+.trace-packet { stroke:#65b4ff; stroke-width:2; stroke-dasharray:48 952; stroke-dashoffset:0; }
+.top nav a { position:relative; }
+.top nav a:not(.gh)::after { content:''; position:absolute; left:0; right:0; bottom:-7px; height:1px; background:#65b4ff; transform:scaleX(0); transform-origin:left; }
+.text-link { position:relative; }
+.text-link::after { content:''; position:absolute; bottom:-1px; left:0; right:0; height:2px; background:#65b4ff; transform:scaleX(0); transform-origin:left; }
+.vault-boundary i { position:relative; overflow:hidden; }
+.vault-boundary i::after { content:''; position:absolute; inset:0 auto 0 0; width:38%; background:#65b4ff; transform:translateX(-110%); }
+.view-switch button > span:nth-child(2),.expand-view span,.workspace-bottom a > span { transition:transform .35s var(--ease); }
+
+@keyframes itdesk-packet { to { stroke-dashoffset:-1000; } }
+@keyframes itdesk-key-path { 0% { transform:translateX(-110%); } 75%,100% { transform:translateX(375%); } }
+@keyframes itdesk-arrow { 0%,65%,100% { transform:translate(0,0); } 80% { transform:translate(3px,-3px); } }
+@keyframes itdesk-boundary { 0%,60%,100% { transform:translateY(0); } 78% { transform:translateY(4px); } }
+@keyframes itdesk-angle-open { from { opacity:0; clip-path:inset(0 100% 100% 0); } to { opacity:1; clip-path:inset(0); } }
+@keyframes itdesk-view-in { from { opacity:.35; transform:translateY(12px); clip-path:inset(0 8% 0 0); } to { opacity:1; transform:none; clip-path:inset(0); } }
+@keyframes itdesk-value-in { from { opacity:.2; transform:translateY(-8px); } to { opacity:1; transform:none; } }
+@keyframes itdesk-cipher-in { from { opacity:.25; transform:translateY(10px); clip-path:inset(0 0 65% 0); } to { opacity:1; transform:none; clip-path:inset(0); } }
+@keyframes itdesk-dialog-in { from { opacity:0; transform:translateY(18px); } to { opacity:1; transform:none; } }
+@keyframes itdesk-backdrop-in { from { opacity:0; } to { opacity:1; } }
+@keyframes itdesk-answer-in { from { opacity:0; transform:translateY(-6px); } to { opacity:1; transform:none; } }
+
+@media (prefers-reduced-motion:no-preference) {
+  .stagger-item.reveal { transition-delay:var(--stagger,0ms); }
+  .reveal:focus-within { opacity:1; transform:none; transition-delay:0ms; }
+  .top nav a:not(.gh)::after,.text-link::after { transition:transform .4s var(--ease); }
+  .top nav a:hover::after,.top nav a:focus-visible::after,.top nav a[aria-current]::after,.text-link:hover::after,.text-link:focus-visible::after { transform:scaleX(1); }
+  .view-switch button:is(:hover,:focus-visible) > span:nth-child(2) { transform:translateX(4px); }
+  .expand-view:is(:hover,:focus-visible) span,.workspace-bottom a:is(:hover,:focus-visible) > span { display:inline-block; transform:translate(3px,-3px); }
+  .workspace-console::before { animation:itdesk-angle-open 1.2s .35s var(--ease) both; }
+  .workspace-console::after { animation:itdesk-angle-open 1.2s .6s var(--ease) both; }
+  .vault-demo.visible::before { animation:itdesk-angle-open .9s .2s var(--ease) both; }
+  .product-frame.changing img { animation:itdesk-view-in .65s var(--ease) both; }
+  .vault-demo.changing .vault-source strong { animation:itdesk-value-in .45s var(--ease) both; }
+  .vault-demo.changing .vault-destination code { animation:itdesk-cipher-in .7s .08s var(--ease) both; }
+  .image-dialog[open] { animation:itdesk-dialog-in .4s var(--ease) both; }
+  .image-dialog[open]::backdrop { animation:itdesk-backdrop-in .3s ease both; }
+  .faq details[open] > p { animation:itdesk-answer-in .4s var(--ease) both; }
+  .security-details[open] > table { animation:itdesk-answer-in .4s var(--ease) both; }
+  /* Continuous movement is opt-in and runs only while its panel is visible. */
+  html[data-motion="running"] .motion-in-view .trace-packet { animation:itdesk-packet 5s linear infinite; }
+  html[data-motion="running"] .motion-in-view .trace-packet:nth-of-type(3) { animation-delay:-2.5s; }
+  html[data-motion="running"] .motion-in-view .view-switch button[aria-pressed="true"] .view-arrow { animation:itdesk-arrow 4.5s ease-in-out infinite; }
+  html[data-motion="running"] .motion-in-view .vault-boundary i::after { animation:itdesk-key-path 3.8s linear infinite; }
+  html[data-motion="running"] .motion-in-view .vault-boundary i:last-child::after { animation-delay:-1.9s; }
+  html[data-motion="running"] .motion-in-view .vault-boundary > span { animation:itdesk-boundary 3.8s ease-in-out infinite; }
+}
+
+/* A user pause also stops legacy CSS animations. Content stays fully readable. */
+html[data-motion="paused"] *,html[data-motion="paused"] *::before,html[data-motion="paused"] *::after { animation:none !important; transition:none !important; }
+html[data-motion="paused"] .reveal { opacity:1 !important; transform:none !important; }
+html[data-motion="paused"] .hero-heading h1,html[data-motion="paused"] .hero-mark,html[data-motion="paused"] .hero-intro,html[data-motion="paused"] .workspace-console { opacity:1; transform:none; clip-path:none; }
+@media (prefers-reduced-motion:reduce) {
+  *,*::before,*::after { animation:none !important; transition:none !important; scroll-behavior:auto !important; }
+  .reveal { opacity:1 !important; transform:none !important; }
+  .top nav a:not(.gh)::after,.text-link::after { transition:none; }
+  .view-switch button:is(:hover,:focus-visible) > span:nth-child(2),.expand-view:is(:hover,:focus-visible) span,.workspace-bottom a:is(:hover,:focus-visible) > span { transform:none; }
+}

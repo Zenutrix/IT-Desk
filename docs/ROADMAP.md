@@ -81,9 +81,9 @@ Technische Hintergründe stehen in [TECHSTACK.md](TECHSTACK.md), die Sitzungstyp
 | Punkt | Warum offen / nächster Schritt |
 |---|---|
 | **Test der Oberfläche** | RDP gegen echte Server (Kerberos, Gateway, Broker), Ordnerberechtigungen und Protokoll, SSH-Agent und Jump-Hosts, alle neuen Eintragstypen, Web-Tab, Installer-Update von Ende zu Ende. Macht der Benutzer selbst. |
-| **RDM-Import an echten Exporten testen** | Umgesetzt, aber nur mit einer kleinen Testdatei geprüft. Weitere RDM-Typen ergänzen, sobald echte Exporte zeigen, wie sie aussehen. |
+| **RDM-Import an echten Exporten testen** | Mit einem großen echten Export (über 2800 Einträge, Passwörter aus dem CSV-Export) geprüft. Weitere RDM-Typen ergänzen, sobald Exporte sie enthalten. |
 | **Eingebaute Typen als Module** | Plugins bringen neue Typen ohne Codeänderung. Die eingebauten Typen sind noch über mehrere Dateien verteilt; nach und nach in je ein Modul (Felder, Prüfung, Start) zusammenziehen. |
-| **Website neu** | In Arbeit: übersichtlicher, Sicherheit transparent erklärt, Technik dahinter, Plugin-Schnittstelle für die Community. |
+| **Website veröffentlichen** | Inhalt steht (inkl. quantensicherer Verschlüsselung, Abdocken, RDM-Import mit CSV). Hochladen und Search Console macht der Benutzer, siehe `website/VERÖFFENTLICHUNG.txt`. |
 | **Authenticode-Signatur** | Damit Windows SmartScreen den Installer nicht blockiert. Braucht ein Code-Signing-Zertifikat. |
 
 ### Mittlere Priorität
@@ -91,11 +91,9 @@ Technische Hintergründe stehen in [TECHSTACK.md](TECHSTACK.md), die Sitzungstyp
 | Punkt | Warum offen / nächster Schritt |
 |---|---|
 | SQL Server mit Windows-/AD-Anmeldung | Der persönliche Schlüssel jedes Benutzers ist mit seinem Datenbank-Passwort geschützt. Bei Windows-Anmeldung fehlt dieses Passwort. Lösungsweg (eigenes Schlüssel-Passwort oder DPAPI-gebundener Schlüssel) ist in [SQLSERVER-SETUP.md](SQLSERVER-SETUP.md) beschrieben. |
-| Offline-Kopie nur lesend bei zu alter Version | Heute öffnet IT-Desk die Kopie dann gar nicht. |
 | Velopack für macOS und Linux, MSI für Verteilung per Gruppenrichtlinie | Windows-Installer ist fertig. |
-| SSH-Agent-Weiterleitung (`ssh -A`) | SSH.NET hat dafür keine öffentliche Schnittstelle. Braucht einen Beitrag zu SSH.NET oder eine eigene Kanal-Implementierung. |
-| Externes SSH-Terminal mit Jump-Hosts und Weiterleitungen | Heute werden nur Host, Port und Benutzer übergeben. |
-| RDP: Umleitung nur mit Routing-Token | IronRDP kann das Token nicht mitsenden. Diese Fälle starten extern. |
+| SSH-Agent-Weiterleitung im eingebetteten Terminal | SSH.NET hat dafür keine öffentliche Schnittstelle. Sitzungen mit `ssh -A` starten deshalb im externen Terminal. |
+| RDP: Umleitung nur mit Routing-Token | IronRDP 2026.12 kann das Token weiterhin nicht mitsenden (keine Einstellung dafür). Diese Fälle starten automatisch extern über mstsc bzw. FreeRDP. |
 
 ### Niedrige Priorität / bei Bedarf
 
@@ -103,13 +101,10 @@ Technische Hintergründe stehen in [TECHSTACK.md](TECHSTACK.md), die Sitzungstyp
 |---|---|
 | RDP-Zwischenablage auf macOS/Linux | IronRDP liefert nur ein Windows-Backend. Extern über FreeRDP möglich. |
 | RDP-Drucker und mehrere Monitore eingebettet | IronRDP unterstützt es nicht. Extern möglich. |
-| SFTP: abgebrochene Übertragungen fortsetzen, Warteschlange | |
-| Rechte ändern über SCP-Rückfall und FTP | Heute nur über SFTP. |
-| Dokument-Anhänge | Heute nur Text. Braucht ein eigenes Speicherformat in allen Datenquellen. |
 | Web und Konsole eingebettet auf macOS/Linux | WebView2 und ConPTY gibt es nur unter Windows. Dort öffnen Standardbrowser bzw. externes Terminal. |
 | Plugins, Stufe 2: Plugin-Programme | Eigene Programme in beliebiger Sprache, die über ein festes Protokoll (JSON über stdin/stdout) mit IT-Desk reden. Braucht Freigabe- und Signaturkonzept. Native AOT erlaubt keine nachgeladenen .NET-DLLs. |
-| Verschlüsselte RDM-Exporte (Hauptschlüssel) | Format nicht dokumentiert; möglicher Weg über Devolutions-Crypto (neues Paket, vorher abstimmen). |
-| GPU-Rendering mit weniger RAM | Mit GPU 143 MB im Leerlauf, davon ~95 MB Grafiktreiber. Standard bleibt Software-Rendering (47 MB). |
+| Verschlüsselte RDM-Exporte (Hauptschlüssel) | Nicht geplant: Von Devolutions wird nichts übernommen. Passwörter kommen über den CSV-Export von RDM. |
+| GPU-Rendering mit weniger RAM | GPU-Rendering ist Standard (Windows: ANGLE/Direct3D, macOS: Metal, Linux: EGL/GLX; Software nur als Rückfall). Der Grafiktreiber belegt davon ~95 MB, das liegt nicht in unserer Hand. |
 
 ### Leitlinie Größe und Ressourcen
 

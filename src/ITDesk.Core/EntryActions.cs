@@ -24,11 +24,15 @@ public static class EntryActions
     public static bool IsOpenable(ConnectionType type) => type != ConnectionType.Credential;
 
     /// <summary>Alle öffenbaren Einträge im Ordner und seinen Unterordnern, nach Name sortiert.</summary>
-    public static IReadOnlyList<Entry> CollectOpenable(IEnumerable<Entry> entries, IEnumerable<Folder> folders, Guid folderId)
+    public static IReadOnlyList<Entry> CollectOpenable(IEnumerable<Entry> entries, IEnumerable<Folder> folders, Guid folderId) =>
+        CollectOpenable(entries, folders, [folderId]);
+
+    /// <summary>Öffenbare Einträge mehrerer Ordner samt Unterordnern, jeder Eintrag einmal.</summary>
+    public static IReadOnlyList<Entry> CollectOpenable(IEnumerable<Entry> entries, IEnumerable<Folder> folders, IReadOnlyCollection<Guid> folderIds)
     {
         var children = folders.Where(f => f.ParentId is not null).ToLookup(f => f.ParentId!.Value, f => f.Id);
         var inScope = new HashSet<Guid>();
-        var queue = new Queue<Guid>([folderId]);
+        var queue = new Queue<Guid>(folderIds);
         while (queue.Count > 0)
         {
             var id = queue.Dequeue();

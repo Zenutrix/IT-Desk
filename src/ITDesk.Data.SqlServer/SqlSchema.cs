@@ -15,10 +15,10 @@ namespace ITDesk.Data.SqlServer;
 public static partial class SqlSchema
 {
     /// <summary>Schema-Stand, den dieses Programm erwartet und anlegen kann.</summary>
-    public const int CurrentVersion = 4;
+    public const int CurrentVersion = 5;
 
     /// <summary>Schema-Stand, den dieser Client dem Server meldet (Versionssperre per Row-Level-Security).</summary>
-    public const int ClientSchema = 3;
+    public const int ClientSchema = 5;
 
     /// <summary>Mindestversion des Programms für Datenbanken mit diesem Schema.</summary>
     public const string MinAppVersion = "0.1.0";
@@ -41,7 +41,7 @@ public static partial class SqlSchema
     [GeneratedRegex(@"^\s*GO\s*$", RegexOptions.Multiline)]
     private static partial Regex GoRegex();
 
-    internal static readonly Migration[] Migrations = [new(1, Migration1.Replace("{{MIN_APP_VERSION}}", MinAppVersion)), new(2, Migration2), new(3, Migration3), new(4, Migration4)];
+    internal static readonly Migration[] Migrations = [new(1, Migration1.Replace("{{MIN_APP_VERSION}}", MinAppVersion)), new(2, Migration2), new(3, Migration3), new(4, Migration4), new(5, Migration5)];
 
     /// <summary>Spielt fehlende Migrationen ein (mit Sperre, damit zwei Clients nicht gleichzeitig migrieren).</summary>
     internal static async Task MigrateAsync(SqlConnection conn, IProgress<string>? progress, CancellationToken ct)
@@ -743,10 +743,58 @@ public static partial class SqlSchema
             THROW 50030, N'Der Signaturschlüssel kann nur von einem Administrator geändert werden.', 1;
         END
         GO
-        GRANT SELECT ON itdesk.admin_log, itdesk.key_chain TO itdesk_readonly;
-        GRANT INSERT ON itdesk.admin_log, itdesk.key_chain TO itdesk_admin;
+        GRANT SELECT ON itdesk.admin_log TO itdesk_readonly;
+        GRANT SELECT ON itdesk.key_chain TO itdesk_readonly;
+        GRANT INSERT ON itdesk.admin_log TO itdesk_admin;
+        GRANT INSERT ON itdesk.key_chain TO itdesk_admin;
         GRANT UPDATE (signing_key, signing_private) ON itdesk.users TO itdesk_readonly;
         -- Ältere Clients prüfen die Schlüsselkette nicht und kennen die Ordnerbindung nicht.
         UPDATE itdesk.schema_info SET min_client_schema = 3 WHERE id = 1;
+        """;
+
+    // ───────────────────────────── Migration 5 ─────────────────────────────
+    // Wie PostgreSQL-Migration 6: quantensichere Hybridverfahren (ML-KEM-768-Schlüssel der Benutzer, hybride Signaturschlüssel
+    // und Signaturen, Aktion 'rekey' im Administrator-Log, Merkmale in der Schlüsselkette). Ältere Clients sperren.
+
+    private const string Migration5 = """
+        ALTER TABLE itdesk.admin_log DROP CONSTRAINT ck_admin_log_action, ck_admin_log_key, ck_admin_log_sig, ck_admin_log_add;
+        ALTER TABLE itdesk.admin_log ALTER COLUMN signing_key varbinary(2048) NULL;
+        ALTER TABLE itdesk.admin_log ALTER COLUMN signature varbinary(4096) NOT NULL;
+        ALTER TABLE itdesk.key_chain DROP CONSTRAINT ck_key_chain_sig;
+        ALTER TABLE itdesk.key_chain ALTER COLUMN signature varbinary(4096) NOT NULL;
+        ALTER TABLE itdesk.key_chain ADD flags int NOT NULL CONSTRAINT df_key_chain_flags DEFAULT 0;
+        ALTER TABLE itdesk.users DROP CONSTRAINT ck_users_signing_key;
+        ALTER TABLE itdesk.users ALTER COLUMN signing_key varbinary(2048) NULL;
+        ALTER TABLE itdesk.users ADD
+          kem_key varbinary(2048) NULL,
+          kem_private varbinary(max) NULL,
+          kem_attest varbinary(64) NULL;
+        GO
+        ALTER TABLE itdesk.admin_log ADD
+          CONSTRAINT ck_admin_log_action CHECK (action IN (N'add', N'remove', N'rekey')),
+          CONSTRAINT ck_admin_log_key CHECK (DATALENGTH(signing_key) IN (32, 1985)),
+          CONSTRAINT ck_admin_log_sig CHECK (DATALENGTH(signature) IN (64, 3374)),
+          CONSTRAINT ck_admin_log_add CHECK ((action IN (N'add', N'rekey') AND signing_key IS NOT NULL) OR (action = N'remove' AND signing_key IS NULL));
+        ALTER TABLE itdesk.key_chain ADD CONSTRAINT ck_key_chain_sig CHECK (DATALENGTH(signature) IN (64, 3374));
+        ALTER TABLE itdesk.users ADD
+          CONSTRAINT ck_users_signing_key CHECK (DATALENGTH(signing_key) IN (32, 1985)),
+          CONSTRAINT ck_users_kem_key CHECK (DATALENGTH(kem_key) = 1184);
+        GO
+        -- Signatur- und ML-KEM-Schlüssel setzt ein Benutzer nur einmal; ändern dürfen ihn nur Administratoren. Ausnahme: Wechsel
+        -- vom klassischen auf den hybriden Signaturschlüssel mit gleichem Ed25519-Teil.
+        CREATE OR ALTER TRIGGER itdesk.trg_users_signing ON itdesk.users AFTER UPDATE AS
+        BEGIN
+          SET NOCOUNT ON;
+          IF (UPDATE(signing_key) OR UPDATE(kem_key)) AND ISNULL(IS_MEMBER(N'itdesk_admin'), 0) = 0 AND EXISTS (
+              SELECT 1 FROM inserted i JOIN deleted d ON d.login = i.login
+              WHERE (d.signing_key IS NOT NULL AND (i.signing_key IS NULL OR (i.signing_key <> d.signing_key
+                       AND NOT (DATALENGTH(d.signing_key) = 32 AND DATALENGTH(i.signing_key) = 1985
+                                AND SUBSTRING(i.signing_key, 1, 1) = 0x02 AND SUBSTRING(i.signing_key, 2, 32) = d.signing_key))))
+                 OR (d.kem_key IS NOT NULL AND (i.kem_key IS NULL OR i.kem_key <> d.kem_key)))
+            THROW 50030, N'Der Signaturschlüssel kann nur von einem Administrator geändert werden.', 1;
+        END
+        GO
+        GRANT UPDATE (kem_key, kem_private, kem_attest) ON itdesk.users TO itdesk_readonly;
+        UPDATE itdesk.schema_info SET min_client_schema = 5 WHERE id = 1;
         """;
 }

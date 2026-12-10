@@ -52,6 +52,17 @@ public interface IDataSource : IAsyncDisposable
     Task DeleteSshKeyAsync(Guid keyId, CancellationToken ct = default);
     Task<SshKeySecret?> GetSshKeySecretAsync(Guid keyId, CancellationToken ct = default);
 
+    // ---- Anhänge (Dokumente an Sitzungen) ----
+
+    Task<IReadOnlyList<Attachment>> GetAttachmentsAsync(Guid entryId, CancellationToken ct = default);
+
+    /// <param name="content">Inhalt (höchstens <see cref="Attachment.MaxBytes"/>); null = unverändert (nur umbenennen).</param>
+    Task SaveAttachmentAsync(Attachment attachment, byte[]? content, CancellationToken ct = default);
+
+    /// <summary>Entschlüsselt den Inhalt erst bei Bedarf; null, wenn der Anhang nicht (mehr) existiert.</summary>
+    Task<byte[]?> GetAttachmentContentAsync(Guid attachmentId, CancellationToken ct = default);
+    Task DeleteAttachmentAsync(Guid attachmentId, CancellationToken ct = default);
+
     Task<IReadOnlyList<HighlightSet>> GetHighlightSetsAsync(CancellationToken ct = default);
     Task SaveHighlightSetAsync(HighlightSet set, CancellationToken ct = default);
     Task DeleteHighlightSetAsync(Guid setId, CancellationToken ct = default);
@@ -90,3 +101,19 @@ public sealed class ClientTooOldException(string message, string? requiredVersio
 
 /// <summary>Datei ist keine gültige IT-Desk-Datei.</summary>
 public sealed class InvalidDataSourceException(string message) : Exception(message);
+
+/// <summary>
+/// Datenquelle, die viele Änderungen in einem Schreibvorgang bündeln kann (z. B. beim Import tausender Einträge).
+/// Ohne Bündelung schreibt die lokale Datei jede Änderung einzeln auf die Platte.
+/// </summary>
+public interface IBatchWrites
+{
+    /// <summary>Bündel beginnen. <see cref="IWriteBatch.Commit"/> schreibt alles; ohne Commit wird beim Dispose alles verworfen.</summary>
+    IWriteBatch BeginBatch();
+}
+
+/// <summary>Ein offenes Bündel von Änderungen.</summary>
+public interface IWriteBatch : IDisposable
+{
+    void Commit();
+}

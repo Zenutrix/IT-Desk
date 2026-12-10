@@ -95,6 +95,9 @@ public sealed partial class EntryDialogViewModel
     [ObservableProperty] public partial bool WebExternal { get; set; }
     [ObservableProperty] public partial bool WinBoxExternal { get; set; }
     [ObservableProperty] public partial bool LaunchExternal { get; set; }
+    /// <summary>SSH-Agent weiterreichen (nur im externen Terminal möglich).</summary>
+    [ObservableProperty] public partial bool SshAgentForwarding { get; set; }
+    public bool ShowSshAgentForwarding => Type == ConnectionType.Ssh;
     [ObservableProperty] public partial ValueOption VpnKind { get; set; } = VpnKinds[0];
     [ObservableProperty] public partial string VpnProfile { get; set; } = "";
     [ObservableProperty] public partial string WolMac { get; set; } = "";
@@ -202,6 +205,7 @@ public sealed partial class EntryDialogViewModel
         WebExternal = e.GetBool(EntryOptions.WebExternal);
         WinBoxExternal = e.GetBool(EntryOptions.WinBoxExternal);
         LaunchExternal = e.GetBool(EntryOptions.LaunchExternal);
+        SshAgentForwarding = e.GetBool(EntryOptions.SshAgentForwarding);
         VpnKind = Pick(VpnKinds, e.Get(EntryOptions.VpnKind));
         VpnProfile = e.Get(EntryOptions.VpnProfile) ?? "";
         WolMac = e.Get(EntryOptions.WolMac) ?? "";
@@ -257,7 +261,7 @@ public sealed partial class EntryDialogViewModel
     {
         foreach (var name in (string[])[nameof(ShowHost), nameof(ShowUrl), nameof(ShowDomain), nameof(UrlLabel), nameof(HasOptionsSection), nameof(IsTelnet), nameof(IsSerial),
                      nameof(IsPowerShell), nameof(IsFtp), nameof(IsVmConsole), nameof(IsDatabase), nameof(IsSmb), nameof(IsCitrix), nameof(IsX2Go),
-                     nameof(IsContainer), nameof(IsCloudShell), nameof(ShowWebExternal), nameof(ShowWinBoxExternal), nameof(ShowLaunchExternal), nameof(ShowVpn), nameof(IsCertificate)])
+                     nameof(IsContainer), nameof(IsCloudShell), nameof(ShowWebExternal), nameof(ShowWinBoxExternal), nameof(ShowLaunchExternal), nameof(ShowSshAgentForwarding), nameof(ShowVpn), nameof(IsCertificate)])
             OnPropertyChanged(name);
         if (Type == ConnectionType.Serial && SerialPorts.Count == 0) RefreshSerialPorts();
         _plaintextConfirmed = false;
@@ -333,6 +337,7 @@ public sealed partial class EntryDialogViewModel
         // Nur unter Windows wählbar; anderswo den gespeicherten Wert behalten.
         if (ShowWinBoxExternal) Flag(EntryOptions.WinBoxExternal, WinBoxExternal, true);
         Flag(EntryOptions.LaunchExternal, LaunchExternal, ShowLaunchExternal);
+        Flag(EntryOptions.SshAgentForwarding, SshAgentForwarding, ShowSshAgentForwarding);
         Put(EntryOptions.VpnKind, VpnKind.Value, ShowVpn);
         Put(EntryOptions.VpnProfile, VpnProfile, ShowVpn && VpnKind.Value.Length > 0);
         var mac = WakeOnLan.ParseMac(WolMac);

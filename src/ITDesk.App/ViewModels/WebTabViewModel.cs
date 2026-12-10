@@ -15,6 +15,9 @@ namespace ITDesk.App.ViewModels;
 /// </summary>
 public sealed partial class WebTabViewModel : TabViewModel
 {
+    /// <summary>WebView2 hängt am Hauptfenster; im eigenen Fenster würde die Seite neu geladen (Anmeldungen weg).</summary>
+    public override bool CanDetach => false;
+
     private readonly Uri _start;
     private readonly ConnectionType _type;
     private readonly string? _username;

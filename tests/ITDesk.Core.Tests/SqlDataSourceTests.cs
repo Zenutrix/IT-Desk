@@ -29,7 +29,13 @@ public sealed class SqlTestServer : ITestServer
     public string Database { get; } = "itdesk_t" + Guid.NewGuid().ToString("N")[..10];
     public string SuperPassword { get; } = ServerTestEnvironment.ReadEnv("dev-mssql", "MSSQL_SA_PASSWORD");
     public ServerProfile Setup => new(Host, Port, Database, "sa", TlsMode.Require, ServerKind.SqlServer);
-    public string Login(string name) => $"t{name}";
+    private readonly System.Collections.Concurrent.ConcurrentBag<string> _logins = [];
+    public string Login(string name)
+    {
+        var login = $"t{name}";
+        _logins.Add(login);
+        return login;
+    }
 
     private async Task<SqlConnection> SuperAsync(string database)
     {
@@ -56,10 +62,21 @@ public sealed class SqlTestServer : ITestServer
         return await ServerBackend.ScalarAsync<long>(conn, null, "SELECT COUNT_BIG(*) FROM itdesk.folders", default);
     }
 
+    /// <summary>
+    /// Als Betreiber ausführen. Anders als ein PostgreSQL-Superuser unterliegt auch <c>sa</c> der Zeilenfilterung und dem
+    /// Schutz-Trigger für Signaturschlüssel; ein böswilliger Betreiber schaltet beides einfach ab. Deshalb hier ebenso
+    /// (sonst träfen Manipulationen keine Zeile bzw. würden abgewiesen, und die Tests prüften nichts).
+    /// </summary>
     public async Task ExecAsSuperAsync(string sql)
     {
         await using var conn = await SuperAsync(Database);
-        await ServerBackend.ExecAsync(conn, null, sql, default);
+        await ServerBackend.ExecAsync(conn, null, $"""
+            IF OBJECT_ID(N'itdesk.p_client', N'SP') IS NOT NULL ALTER SECURITY POLICY itdesk.p_client WITH (STATE = OFF);
+            IF OBJECT_ID(N'itdesk.trg_users_signing', N'TR') IS NOT NULL DISABLE TRIGGER itdesk.trg_users_signing ON itdesk.users;
+            {sql};
+            IF OBJECT_ID(N'itdesk.trg_users_signing', N'TR') IS NOT NULL ENABLE TRIGGER itdesk.trg_users_signing ON itdesk.users;
+            IF OBJECT_ID(N'itdesk.p_client', N'SP') IS NOT NULL ALTER SECURITY POLICY itdesk.p_client WITH (STATE = ON);
+            """, default);
     }
 
     public async ValueTask DisposeAsync()
@@ -68,7 +85,7 @@ public sealed class SqlTestServer : ITestServer
         await using var conn = await SuperAsync("master");
         await ServerBackend.ExecAsync(conn, null,
             $"IF DB_ID(N'{Database}') IS NOT NULL BEGIN ALTER DATABASE [{Database}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{Database}]; END", default);
-        ServerTestEnvironment.CleanCache();
+        ServerTestEnvironment.CleanCache(this, _logins);
     }
 }
 
@@ -83,6 +100,8 @@ public class SqlDataSourceTests
     [SqlFact] public Task Old_Client_Sees_Nothing() => ServerScenarios.Old_Client_Sees_Nothing(Create);
     [SqlFact] public Task Changes_From_Others_Raise_RemoteChanged() => ServerScenarios.Changes_From_Others_Raise_RemoteChanged(Create);
     [SqlFact] public Task Offline_Copy_Writes_And_Reconnect() => ServerScenarios.Offline_Copy_Writes_And_Reconnect(Create);
+    [SqlFact] public Task Outdated_Client_Opens_Copy_ReadOnly() => ServerScenarios.Outdated_Client_Opens_Copy_ReadOnly(Create);
+    [SqlFact] public Task Attachments_Roundtrip() => ServerScenarios.Attachments_Roundtrip(Create);
     [SqlFact] public Task Offline_Conflict_Keeps_Copy() => ServerScenarios.Offline_Conflict_Keeps_Copy(Create);
     [SqlFact] public Task Folder_Acl_Restricts_Inherits_And_Is_Enforced_By_Server() => ServerScenarios.Folder_Acl_Restricts_Inherits_And_Is_Enforced_By_Server(Create);
     [SqlFact] public Task Audit_Log_Filter_And_Paging() => ServerScenarios.Audit_Log_Filter_And_Paging(Create);

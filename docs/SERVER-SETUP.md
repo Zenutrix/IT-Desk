@@ -40,7 +40,7 @@ Für Microsoft SQL Server gibt es eine eigene Anleitung: [SQLSERVER-SETUP.md](SQ
 ### Benutzer und Schlüssel
 
 - Jeder Benutzer hat ein **eigenes Datenbank-Konto** (Login).
-- Sein IT-Desk-Passwort schützt seinen persönlichen Schlüssel (X25519, Argon2id). Die Datenbank bekommt dieses Passwort nie zu sehen:
+- Sein IT-Desk-Passwort schützt seine persönlichen Schlüssel (X25519 und ML-KEM-768, Argon2id). Die Datenbank bekommt dieses Passwort nie zu sehen:
   Für das Login leitet IT-Desk daraus ein eigenes Passwort ab (Argon2id, Präfix `Itd1-`, Salt aus dem Login).
   Wer die Datenbank betreibt oder Anmeldungen mitschneidet, kann damit nichts entschlüsseln.
   - Das abgeleitete Login hängt bewusst nicht am Server- oder Datenbanknamen. So bleibt es gültig, wenn die Datenbank umbenannt,
@@ -52,7 +52,8 @@ Für Microsoft SQL Server gibt es eine eigene Anleitung: [SQLSERVER-SETUP.md](SQ
     abgeleiteten Login angemeldet, sendet IT-Desk dort das Passwort nie wieder – auch nicht, wenn der Server die Anmeldung ablehnt.
     Das gilt pro Datenquelle, so wie sie eingetragen ist: Wird derselbe Server unter anderem Namen, per IP-Adresse oder mit anders
     geschriebenem Datenbanknamen eingetragen, fragt IT-Desk dort erneut nach.
-- Der gemeinsame **Team-Schlüssel** liegt pro Benutzer verpackt in der Datenbank.
+- Der gemeinsame **Team-Schlüssel** liegt pro Benutzer verpackt in der Datenbank, quantensicher hybrid (X25519 + ML-KEM-768,
+  siehe [Quantensichere Verfahren](#quantensichere-verfahren)).
 - Wird ein Benutzer entfernt, erzeugt IT-Desk einen neuen Team-Schlüssel und verschlüsselt alles neu. Liefert der Server den
   entfernten Benutzer danach trotzdem noch aus, bricht der Wechsel ab, statt ihm den neuen Schlüssel zu geben.
   - Das gilt auch, wenn der entfernte Benutzer mit dem Betreiber der Datenbank zusammenarbeitet: Bestätigungen und Kettenglieder
@@ -65,7 +66,7 @@ Wer die Datenbank betreibt, könnte versuchen, einen eigenen Team-Schlüssel unt
 auszutauschen, um so an neue Daten zu kommen. IT-Desk verhindert das:
 
 - **Persönlicher Signaturschlüssel:** Jeder Benutzer erzeugt bei seiner ersten Anmeldung auf seinem eigenen Rechner einen
-  Ed25519-Schlüssel. Er ist mit seinem Passwort geschützt; niemand sonst kennt ihn, auch nicht, wer das Konto angelegt hat.
+  hybriden Schlüssel (Ed25519 + ML-DSA-65; eine Signatur gilt nur, wenn beide Teile stimmen). Er ist mit seinem Passwort geschützt; niemand sonst kennt ihn, auch nicht, wer das Konto angelegt hat.
   Seinen **Fingerabdruck** (z. B. `7K3M-QX2D-9PRT-4HWA`) sieht jeder unter **Extras → Passwort ändern … → Mein Konto**.
 - **Administrator-Log** (Tabelle `admin_log`): legt fest, wer bestätigter Administrator ist. Jede Änderung unterschreibt ein
   bisheriger Administrator; den ersten Eintrag der einrichtende Administrator. IT-Desk merkt sich auf jedem Rechner den zuletzt
@@ -103,6 +104,26 @@ auszutauschen, um so an neue Daten zu kommen. IT-Desk verhindert das:
 - **Datenbank absichtlich neu eingerichtet?** Dann erscheint die Meldung zu Recht. Im Anmeldefenster lässt sich dem neuen Schlüssel
   ausdrücklich vertrauen („Datenbank wurde neu eingerichtet – neuem Schlüssel vertrauen“). Nur tun, wenn sicher ist, dass die
   Datenbank wirklich neu eingerichtet wurde. Wer den Einrichtungsassistenten selbst ausführt, muss nichts tun.
+
+### Quantensichere Verfahren
+
+Schutz gegen „jetzt mitschneiden oder sichern, später mit einem Quantenrechner entschlüsseln“. Details:
+[TECHSTACK.md, Abschnitt Sicherheit](TECHSTACK.md#4-sicherheit).
+
+- Neue Datenquellen, neue Benutzer und zurückgesetzte Passwörter sind von Anfang an hybrid (X25519 + ML-KEM-768 für den
+  Team-Schlüssel, Ed25519 + ML-DSA-65 für Signaturen).
+- **Bestehende Datenquellen** stellen sich selbst um, sobald die Datenbank auf Schema-Stand 6 aktualisiert ist
+  (**Datei → Server einrichten …**):
+  1. Jeder Benutzer bekommt seine neuen Schlüssel bei der nächsten Anmeldung mit Passwort.
+  2. Meldet sich danach ein bestätigter Administrator an, verpackt IT-Desk den Team-Schlüssel für diese Benutzer hybrid neu.
+     Unter **Benutzer & Rechte** zeigt IT-Desk, für wen das schon geschehen ist.
+  3. Haben alle Benutzer neue Schlüssel, wechselt IT-Desk bei der nächsten Anmeldung eines Administrators einmal den
+     Team-Schlüssel und verschlüsselt alles neu. Ab dann ist er nur noch hybrid verpackt, und ein Zurückfallen auf
+     klassische Verfahren wird abgelehnt.
+- Bitte deshalb alle Benutzer bald einmal anmelden lassen. Konten, die niemand mehr nutzt, entfernen: Sie halten den
+  Umstieg auf.
+- Der Fingerabdruck eines Administrators ändert sich mit dem Umstieg einmal. Wer ihn notiert hat, schaut unter **Mein Konto**
+  nach dem neuen.
 
 ### Rechte
 
@@ -420,6 +441,13 @@ pg_restore -h db01 -U postgres -d itdesk itdesk-2026-12-01.dump
 - Rollen sind serverweit und **nicht** im `pg_dump` einer einzelnen Datenbank enthalten.
 - Beim Umzug auf einen neuen Server deshalb zusätzlich `pg_dumpall --roles-only` sichern und zuerst einspielen.
 - Die Sicherungen enthalten nur verschlüsselte Inhalte. Trotzdem sicher aufbewahren: Ein Angreifer könnte offline Passwörter durchprobieren. Argon2id mit 64 MiB macht das teuer, aber nicht unmöglich.
+- **Sicherungen aus der Zeit vor dem Umstieg auf die [quantensicheren Verfahren](#quantensichere-verfahren)** enthalten den
+  Team-Schlüssel nur klassisch (X25519) verpackt. Wer eine solche Sicherung hat und künftig X25519 brechen kann, liest alles, was
+  bis dahin gespeichert war. Spätere Daten schützt der automatische Schlüsselwechsel.
+  - Alte Sicherungen nach dem Umstieg löschen oder genauso sicher verwahren wie die Zugänge selbst.
+  - Zugänge, die besonders lange geheim bleiben müssen, nach dem Umstieg ändern.
+- Eine nach dem Umstieg zurückgespielte **ältere** Sicherung erkennt IT-Desk: Rechner, die den neueren Stand kannten, verbinden
+  sich nicht und melden das. Nur verbinden, wenn das Zurückspielen gewollt war (Anmeldefenster: „neuem Schlüssel vertrauen“).
 
 ---
 
@@ -431,6 +459,8 @@ pg_restore -h db01 -U postgres -d itdesk itdesk-2026-12-01.dump
 - Schema-Stand 2 ergänzt die Spalte `txid` (Abgleich für die lokale Kopie). Ein Update ist dafür nötig; Daten bleiben unverändert.
 - Schema-Stand 3 bringt die [Ordnerberechtigungen](#ordnerberechtigungen). Ältere IT-Desk-Versionen werden danach **ausgesperrt**
   (sie würden verborgene Ordner in ihrer lokalen Kopie behalten). Deshalb zuerst alle Clients aktualisieren, dann die Datenbank.
+- Schema-Stand 6 bringt die [quantensicheren Verfahren](#quantensichere-verfahren). Ältere IT-Desk-Versionen werden ebenfalls
+  **ausgesperrt** (sie würden den Team-Schlüssel wieder klassisch verpacken). Sie öffnen nur noch ihre lokale Kopie, nur lesend.
 
 Ältere Programmversionen werden ausgesperrt, sobald die Datenbank eine neuere verlangt:
 

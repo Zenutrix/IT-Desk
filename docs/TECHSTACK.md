@@ -19,7 +19,7 @@
 | Lokale Datendatei | **`.itdesk` = SQLite** (Microsoft.Data.Sqlite); alle Inhalte auf Anwendungsebene verschlüsselt, Passwörter zusätzlich getrennt | Ein Format für Einzeldatei *und* Offline-Cache, transaktionssicher, keine Sonder-SQLite-Builds nötig |
 | Server-Datenbanken | **PostgreSQL** (Npgsql), **Microsoft SQL Server** (Microsoft.Data.SqlClient, Contained Database mit eigenen DB-Benutzern; Windows-/AD-Anmeldung später) | Mehrbenutzerbetrieb, Rechte, Audit |
 | Datenzugriff | **Dapper** (mit Dapper.AOT) + versionierte SQL-Migrationen je Datenbank, **kein EF Core** | Kein ORM-Overhead, voll Native-AOT-fähig, schnellste Abfragen |
-| Kryptografie | **NSec/libsodium**: XChaCha20-Poly1305, Argon2id, X25519, Ed25519 | Geprüfte Implementierungen, keine Eigenbau-Krypto |
+| Kryptografie | **NSec/libsodium**: XChaCha20-Poly1305, Argon2id, X25519, Ed25519; **BouncyCastle**: ML-KEM-768, ML-DSA-65 (quantensichere Hybridverfahren) | Geprüfte Implementierungen, keine Eigenbau-Krypto. .NET-eigenes `MLKem`/`MLDsa` scheidet aus (unter macOS nicht verfügbar) |
 | OS-Schlüsselspeicher | Windows DPAPI / Credential Manager, macOS Keychain, Linux Secret Service (libsecret) | Optionale Entsperrung ohne Master-Passwort-Eingabe |
 | Installer/Updates | Windows: **MSI (WiX)** für GPO/Intune + **Velopack** für Setup & Auto-Update; macOS: signiertes, notarisiertes **.app/DMG**; Linux: **AppImage, .deb, .rpm** | Echte Installation, Dateiverknüpfung `.itdesk`, Startmenü, Deinstallation |
 | Kompilierung | **Native AOT** (Maschinencode, keine JIT-Runtime, getrimmt), Avalonia mit Compiled Bindings, kein Reflection-Code | Kaltstart und RAM nahe an Rust/C++, kleinere Installation. Fallback für einzelne Bibliotheken: ReadyToRun |
@@ -119,7 +119,44 @@ IT-Desk/
    - Inhalte werden clientseitig mit **XChaCha20-Poly1305** unter dem Vault-Key verschlüsselt (auf jeder CPU gleich, 192-bit-Zufallsnonce); Zweck + Datensatz-ID sind Associated Data (verhindert Vertauschen von Ciphertexten).
    - `.itdesk` (umgesetzt): Vault-Key mit einem per **Argon2id** (m=64 MiB, t=3, p=1 – libsodium) aus dem Master-Passwort abgeleiteten Schlüssel verpackt.
    - Server-Datenquellen (PostgreSQL und SQL Server umgesetzt): Vault-Key pro Benutzer mit dessen **X25519-Public-Key** verpackt (ephemeres X25519 + HKDF-SHA256 + XChaCha20-Poly1305, gebunden an beide Public Keys und den Login); der Private-Key des Benutzers ist per Argon2id aus seinem Passwort geschützt (dasselbe Passwort wie der DB-Login; PostgreSQL bekommt es nur als SCRAM-Hash, SQL Server speichert es als eigenen Hash des Contained-Users).
-   - Benutzer anlegen = Admin verpackt den Vault-Key für den neuen Public-Key. Benutzer entfernen = **Key-Rotation** (neuer Vault-Key, Re-Encrypt).
+   - **Quantensicher (hybrid, Schema-Stand PostgreSQL 6 / SQL Server 5):** Schutz gegen „jetzt speichern, später entschlüsseln“.
+     Sicher, solange eines der beiden Verfahren hält.
+     - Team-Schlüssel pro Benutzer: **X25519 + ML-KEM-768** (FIPS 203). Beide Geheimnisse gehen zusammen mit X25519-Chiffretext,
+       X25519-Empfänger, SHA-256 von ML-KEM-Chiffretext und -Empfänger und dem Login in **HKDF-SHA256** (ähnlich X-Wing), dann
+       XChaCha20-Poly1305. Format 2: `0x02 ‖ X25519-ephemer (32) ‖ ML-KEM-Chiffretext (1088) ‖ Nonce (24) ‖ Ciphertext + Tag (48)`
+       = 1193 Byte. Format 1 (klassisch, 104 Byte) wird nur noch gelesen und für Konten vor dem Umstieg erzeugt.
+     - Signaturen (Administrator-Log, Schlüsselkette, Bestätigungen): **Ed25519 + ML-DSA-65** (FIPS 204), gültig nur, wenn beide
+       stimmen. Schlüssel `0x02 ‖ Ed25519 (32) ‖ ML-DSA (1952)`, Signatur `0x02 ‖ Ed25519 (64) ‖ ML-DSA (3309)`; beide Teile
+       unterschreiben `„itdesk-hybrid-sig:v1“ ‖ SHA-256(Schlüssel) ‖ Nachricht`, damit der Ed25519-Teil allein nie als klassische
+       Signatur durchgeht. Welches Format gilt, bestimmt der Schlüssel im Administrator-Log.
+     - Private ML-KEM-/ML-DSA-Schlüssel werden als Seed (64 bzw. 32 Byte) mit derselben Argon2id-Ableitung verpackt wie X25519
+       (eigene Associated Data je Teil). Beim Entsperren wird jeder öffentliche Schlüssel aus dem privaten neu abgeleitet und verglichen.
+       Anders als die libsodium-Schlüssel liegen sie während der Sitzung im verwalteten Speicher.
+     - Symmetrisch bleibt es bei XChaCha20-Poly1305 (256 Bit) und Argon2id; dagegen hilft ein Quantenrechner nur quadratisch (Grover).
+   - **Umstieg** (wie beim Signaturschlüssel):
+     1. Jeder Benutzer bekommt bei der nächsten Anmeldung mit Passwort ML-KEM-768 und einen hybriden Signaturschlüssel. Der Ed25519-Teil
+        bleibt der bisherige Schlüssel, X25519 bleibt unverändert. Seinen ML-KEM-Schlüssel bestätigt er mit einem HMAC über einen aus
+        dem Team-Schlüssel abgeleiteten Schlüssel (`users.kem_attest`). So kann der Datenbankbetreiber keinen eigenen unterschieben.
+     2. Ein bestätigter Administrator trägt bei seiner Anmeldung seinen Wechsel ins Log ein (Aktion `rekey`, mit dem bisherigen
+        Schlüssel unterschrieben) und erneuert seine Bestätigungen. Dann bestätigt er die ML-KEM-Schlüssel der Benutzer
+        (Bestätigung v3 über X25519 und ML-KEM) und verpackt deren Team-Schlüssel hybrid neu.
+     3. Haben alle Benutzer quantensichere Schlüssel, wechselt IT-Desk einmal automatisch den Team-Schlüssel. Die neue Generation ist
+        nur hybrid verpackt und in der Schlüsselkette mit dem signierten Merkmal „nur noch hybrid“ markiert.
+     4. Neue Benutzer, zurückgesetzte Passwörter und neue Datenquellen sind von Anfang an hybrid.
+   - **Downgrade-Schutz:**
+     - Das Merkmal „nur noch hybrid“ ist mit unterschrieben und darf in späteren Generationen nicht fehlen.
+     - Ab dann lehnen Clients klassisch verpackte Team-Schlüssel ab, und Administratoren verpacken nicht mehr klassisch.
+     - Sobald ein hybrider Schlüssel im Log steht, nimmt das Log keine klassischen Schlüssel mehr auf, und ein Wechsel zurück ist unmöglich.
+     - Eine klassische Bestätigung gilt nie für ein Konto mit ML-KEM-Schlüssel.
+     - Ein Rechner, der den ML-KEM-Schlüssel seines Kontos kennt, verbindet sich nicht mehr, wenn er in der Datenbank fehlt.
+     - Ältere IT-Desk-Versionen sperrt der Schema-Stand aus. Sie öffnen nur noch ihre lokale Kopie, nur lesend.
+   - **Grenzen:**
+     - Datenbank-Sicherungen aus der Zeit vor dem automatischen Schlüsselwechsel enthalten den Team-Schlüssel nur klassisch verpackt.
+       Wer eine solche Sicherung hat und später X25519 brechen kann, liest alles, was bis dahin gespeichert war.
+     - Bis zum Abschluss des Umstiegs könnte ein aktiver Angreifer mit Schreibzugriff auf die Datenbank ein noch nicht umgestelltes
+       Konto auf klassisch halten.
+     - Release-Manifeste (Updates) sind weiter nur mit Ed25519 signiert.
+   - Benutzer anlegen = Admin verpackt den Vault-Key für die neuen Public-Keys. Benutzer entfernen = **Key-Rotation** (neuer Vault-Key, Re-Encrypt).
 2. **`.itdesk`-Datei** (umgesetzt, Format `itdesk/1`): SQLite mit `application_id` „ITDS“. Im Klartext stehen nur IDs, Ordnerstruktur (Eltern-IDs), Versionen und Zeitstempel. Namen, Hosts, Benutzer, Notizen usw. liegen verschlüsselt in `data`, Passwörter getrennt in `secret` und werden erst bei Bedarf entschlüsselt. Löschen = Tombstone (`deleted`), `secure_delete` an. Geplant: Schlüsseldatei / Windows Hello / Touch ID als zweiter Faktor.
 3. **Datenbankverbindung**: TLS erzwungen (Zertifikatsprüfung, optional Pinning). DB-Zugangsdaten im OS-Schlüsselspeicher, nie im Klartext in Config-Dateien.
 4. **Rechte serverseitig** (umgesetzt für beide: Rollen Nur lesen / Bearbeiten / Administrator und Ordner-ACL ✅ – Ordner samt Inhalt nur für ausgewählte Benutzer, wahlweise nur lesend, vererbt im Baum): PostgreSQL **Row-Level-Security**, SQL Server **Security Policy** (RLS) + Stored Procedures (`EXECUTE AS OWNER`) + eigene DB-Rollen. Damit greift die ACL auch, wenn jemand die DB direkt abfragt.

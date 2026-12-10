@@ -119,6 +119,17 @@ internal sealed class SshKeySecretPayload : ExtensiblePayload
     public string? Passphrase { get; set; }
 }
 
+/// <summary>Metadaten eines Anhangs (verschlüsselt in <c>objects.data</c>); der Inhalt liegt in <c>objects.secret</c>.</summary>
+internal sealed class AttachmentPayload : ExtensiblePayload
+{
+    public string Name { get; set; } = "";
+    public Guid EntryId { get; set; }
+    public long Size { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public string? CreatedBy { get; set; }
+    public string? UpdatedBy { get; set; }
+}
+
 internal sealed class HighlightSetPayload : ExtensiblePayload
 {
     public string Name { get; set; } = "";
@@ -135,5 +146,6 @@ internal sealed class HighlightSetPayload : ExtensiblePayload
 [JsonSerializable(typeof(SshKeyPayload))]
 [JsonSerializable(typeof(SshKeySecretPayload))]
 [JsonSerializable(typeof(HighlightSetPayload))]
+[JsonSerializable(typeof(AttachmentPayload))]
 [JsonSerializable(typeof(Dictionary<string, JsonElement>))]
 internal sealed partial class PayloadJsonContext : JsonSerializerContext;

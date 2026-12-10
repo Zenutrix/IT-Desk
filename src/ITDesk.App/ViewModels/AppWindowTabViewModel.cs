@@ -16,6 +16,9 @@ namespace ITDesk.App.ViewModels;
 /// </summary>
 public sealed partial class AppWindowTabViewModel : TabViewModel
 {
+    /// <summary>Eingebettetes Fremdfenster (Win32): bleibt im Hauptfenster.</summary>
+    public override bool CanDetach => false;
+
     private readonly ConnectionType _type;
     private readonly Func<Process?> _start;
     private Process? _process;

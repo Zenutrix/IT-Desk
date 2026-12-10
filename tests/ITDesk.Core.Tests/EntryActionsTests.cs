@@ -74,4 +74,33 @@ public class EntryActionsTests
     [InlineData(ConnectionType.Document, true)]
     public void IsOpenable_Excludes_Credentials(ConnectionType type, bool expected) =>
         Assert.Equal(expected, EntryActions.IsOpenable(type));
+
+    [Fact]
+    public void CollectOpenable_Mehrere_Ordner_jeder_Eintrag_einmal()
+    {
+        var a = new Folder { Name = "A" };
+        var aSub = new Folder { Name = "A1", ParentId = a.Id };
+        var b = new Folder { Name = "B" };
+        var c = new Folder { Name = "C" };
+        Entry[] entries =
+        [
+            new Entry { Name = "x", Type = ConnectionType.Ssh, FolderId = aSub.Id },
+            new Entry { Name = "y", Type = ConnectionType.Rdp, FolderId = b.Id },
+            new Entry { Name = "z", Type = ConnectionType.Ssh, FolderId = c.Id },
+        ];
+        // A und sein Unterordner A1 sind beide markiert: „x“ darf trotzdem nur einmal kommen.
+        var found = EntryActions.CollectOpenable(entries, [a, aSub, b, c], [a.Id, aSub.Id, b.Id]);
+        Assert.Equal(["x", "y"], found.Select(e => e.Name));
+    }
+
+    [Fact]
+    public void CollectOpenable_Viele_Ordner_bleibt_schnell()
+    {
+        var folders = Enumerable.Range(0, 2000).Select(i => new Folder { Name = $"F{i}" }).ToList();
+        var entries = folders.SelectMany(f => Enumerable.Range(0, 3).Select(j => new Entry { Name = $"{f.Name}-{j}", Type = ConnectionType.Ssh, FolderId = f.Id })).ToList();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var found = EntryActions.CollectOpenable(entries, folders, folders.Select(f => f.Id).ToList());
+        Assert.Equal(6000, found.Count);
+        Assert.True(watch.ElapsedMilliseconds < 2000, $"{watch.ElapsedMilliseconds} ms");
+    }
 }

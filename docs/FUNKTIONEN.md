@@ -8,6 +8,10 @@ Kurzfassung und Screenshots: [README](../README.md).
 - **Import aus Remote Desktop Manager** (Datei → Importieren → „Aus Remote Desktop Manager (.rdm) …“):
   - Liest eine RDM-Exportdatei ohne Hauptschlüssel. Nichts wird geschrieben, bevor du „Übernehmen“ klickst.
   - Die Vorschau zeigt jeden Eintrag mit Ampel (vollständig, teilweise, übersprungen) und allen Problemen im Klartext: nicht unterstützte Typen, ungültige Hosts, nicht übernommene Einstellungen, mögliche Duplikate (gleicher Name und Host).
+  - „Nur Probleme“ blendet alle vollständig übernehmbaren Einträge aus, sodass nur übersprungene, teilweise übernommene und mögliche Duplikate übrig bleiben. RDM-Add-ons wie WinBox werden erkannt, ebenso iLO (als iDRAC/iLO/IPMI), serielle Verbindungen und SFTP/SCP-Einträge (als SSH-Sitzung).
+  - Reine Darstellungs-Einstellungen von RDM (Symbole, Tastatur-Hook, Schriften, Inventardaten) gelten nicht als Problem.
+  - Passwörter: RDM speichert sie in der .rdm verschlüsselt. Über „Passwörter aus CSV laden“ kommen sie aus dem CSV-Export von RDM (Datei → Exportieren → Export vault (.csv), ZIP mit 7-Zip entpacken). Zuordnung über die RDM-ID, sonst nur bei eindeutigem Ordner und Namen. Gespeichert wird nur in IT-Desks eigener Verschlüsselung.
+  - Wahlweise mit oder ohne die Ordnerstruktur aus RDM.
   - Übernommen wird in einen neuen Ordner „RDM-Import <Datum>“ mit der Ordnerstruktur aus RDM. Bestehende Einträge werden nie überschrieben.
   - Sicherheit: Befehle, Skripte, Makros und Ereignisse werden nie übernommen. Von RDM verschlüsselte Passwörter („SafePassword“) werden nicht entschlüsselt. Werte nicht übernommener Felder erscheinen nicht im Bericht, nur ihre Namen. Keine DTDs, keine externen Verweise, höchstens 50 MB.
   - „Bericht kopieren“ legt alle Probleme als Text in die Zwischenablage, ohne Passwörter.
@@ -74,9 +78,16 @@ Kurzfassung und Screenshots: [README](../README.md).
   - SSH-Agent: unter Windows OpenSSH-Agent und Pageant (oder eine Named Pipe aus `SSH_AUTH_SOCK`), unter macOS/Linux `SSH_AUTH_SOCK`.
   - Jump-Hosts: einer oder mehrere hintereinander (wie ProxyJump), als Verweis auf eine andere SSH-Sitzung oder direkt als `benutzer@host:port`. Jump-Hosts der gewählten Sitzungen werden mitgenommen.
   - Port-Weiterleitungen: lokal, entfernt und dynamisch (SOCKS). Der Tab zeigt den Zustand jeder Weiterleitung; weitere lassen sich während der Sitzung im OpenSSH-Stil starten (`-L 8080:intern:80`, `-D 1080`).
+  - Im externen Terminal (OpenSSH) gelten Jump-Hosts (`-J`), Weiterleitungen (`-L`/`-R`/`-D`) und die Schlüsseldatei (`-i`) ebenso.
+  - SSH-Agent weiterreichen (`ssh -A`) pro Sitzung. Solche Sitzungen starten immer im externen Terminal, weil das eingebettete Terminal es nicht kann.
 - **SFTP-Dateibrowser** als Tab:
   - Öffnen über „Dateien“ im SSH-Tab oder über das Kontextmenü.
-  - Hoch- und Herunterladen (auch per Drag & Drop), ganze Ordner hoch- und herunterladen, Ordner anlegen, umbenennen, löschen, Rechte ändern (chmod).
+  - Hoch- und Herunterladen (auch per Drag & Drop), ganze Ordner hoch- und herunterladen, Ordner anlegen, umbenennen, löschen, Rechte ändern (chmod, auch über SCP und FTP mit `SITE CHMOD`).
+  - Übertragungen laufen nacheinander in einer Warteschlange unten im Tab, mit Fortschritt, Abbrechen und Entfernen.
+  - Abgebrochene Übertragungen lassen sich fortsetzen (SFTP, SCP und FTP). Halbfertige Downloads liegen bis dahin als `.itdesk-part` neben dem Ziel.
+- **Dokument-Anhänge** pro Sitzung (Übersicht → Anhänge): Handbücher, Konfigurationen oder Netzpläne bis 10 MB je Datei.
+  - Ende-zu-Ende verschlüsselt in der Datei bzw. auf dem Team-Server; es gelten die Rechte des Ordners.
+  - Öffnen mit dem Standardprogramm über eine entschlüsselte Kopie, die beim Beenden gelöscht wird. Ausführbare Dateien werden nur gespeichert, nie direkt gestartet.
 - **Terminal-Einstellungen** (Extras): Schriftart, Größe, zwölf Farbschemata (hell und dunkel), Cursorform und Blinken, Verlauf, Glocke (Aufblinken/Ton), Kopieren beim Markieren; mit Live-Vorschau.
   - Pro Sitzung abweichend einstellbar (Sitzung bearbeiten → SSH → Terminal); jede Angabe einzeln oder „wie global“.
 - **Syntax-Hervorhebung** (Extras → Syntax-Hervorhebung):

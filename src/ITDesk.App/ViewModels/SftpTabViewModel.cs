@@ -20,6 +20,51 @@ public sealed record SftpRow(RemoteFile File)
     public string Permissions => File.Permissions;
 }
 
+/// <summary>Zeile der Übertragungs-Warteschlange.</summary>
+public sealed partial class TransferRow(TransferItem item, SftpTabViewModel owner) : ObservableObject
+{
+    public TransferItem Item { get; } = item;
+    public string Title => Item.Title;
+
+    [ObservableProperty] public partial string StatusText { get; set; } = "";
+    [ObservableProperty] public partial double Progress { get; set; }
+    [ObservableProperty] public partial bool CanCancel { get; set; }
+    [ObservableProperty] public partial bool CanResume { get; set; }
+    [ObservableProperty] public partial bool CanRemove { get; set; }
+    [ObservableProperty] public partial IBrush? StatusBrush { get; set; }
+
+    /// <summary>Anzeige aus dem Zustand der Warteschlange übernehmen (UI-Thread).</summary>
+    public void Refresh()
+    {
+        var i = Item;
+        Progress = i.Total > 0 ? Math.Min(100, i.Transferred * 100.0 / i.Total) : i.Status == TransferStatus.Done ? 100 : 0;
+        var amount = i.Total > 0 ? $"{SftpTabViewModel.FormatSize(i.Transferred)} von {SftpTabViewModel.FormatSize(i.Total)}" : SftpTabViewModel.FormatSize(i.Transferred);
+        StatusText = i.Status switch
+        {
+            TransferStatus.Waiting => "Wartet",
+            TransferStatus.Running => amount,
+            TransferStatus.Done => "Fertig",
+            TransferStatus.Canceled => $"Abgebrochen bei {amount}",
+            TransferStatus.Failed => $"Fehler: {i.Error}",
+            _ => "",
+        };
+        StatusBrush = i.Status switch
+        {
+            TransferStatus.Done => Controls.Palette.Success,
+            TransferStatus.Failed => Controls.Palette.Error,
+            TransferStatus.Running => Controls.Palette.Pending,
+            _ => Controls.Palette.Neutral,
+        };
+        CanCancel = i.Status is TransferStatus.Waiting or TransferStatus.Running;
+        CanResume = i.CanResume;
+        CanRemove = i.Status != TransferStatus.Running;
+    }
+
+    [RelayCommand] private void Cancel() => owner.Queue.Cancel(Item);
+    [RelayCommand] private void Resume() => owner.ResumeTransfer(Item);
+    [RelayCommand] private void Remove() => owner.Queue.Remove(Item);
+}
+
 /// <summary>
 /// Dateibrowser über SFTP: Verzeichnisse durchsuchen, Dateien hoch- und herunterladen, Ordner anlegen,
 /// umbenennen und löschen. Nutzt dieselbe Anmeldung wie das SSH-Terminal (Schlüssel, Agent, Jump-Host, OTP).
@@ -35,7 +80,6 @@ public sealed partial class SftpTabViewModel : TabViewModel
     private string? _username;
     private string? _password;
     private IRemoteFileSystem? _session;
-    private CancellationTokenSource? _transferCts;
     private bool _disposed;
 
     public SftpTabViewModel(MainViewModel main, Guid? entryId, string name, SshConnectOptions options) : base(main)
@@ -46,7 +90,15 @@ public sealed partial class SftpTabViewModel : TabViewModel
         _password = options.Password;
         Title = $"{name} (Dateien)";
         ToolTip = $"SFTP: {Target}";
+        Queue.Changed += item => Dispatcher.UIThread.Post(() => OnQueueChanged(item));
     }
+
+    /// <summary>Übertragungen laufen nacheinander; Abgebrochenes und Fehlgeschlagenes lässt sich fortsetzen.</summary>
+    public TransferQueue Queue { get; } = new();
+
+    public ObservableCollection<TransferRow> Transfers { get; } = [];
+
+    public bool HasTransfers => Transfers.Count > 0;
 
     /// <summary>Protokoll der aktuellen Sitzung (SFTP, SCP-Rückfall, FTP, FTPS).</summary>
     public string Protocol => _session?.Protocol ?? ProtocolName;
@@ -106,7 +158,6 @@ public sealed partial class SftpTabViewModel : TabViewModel
     // ---- Übertragung ----
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsIdle))]
-    [NotifyCanExecuteChangedFor(nameof(UploadCommand), nameof(DownloadCommand), nameof(DeleteCommand))]
     public partial bool IsTransferring { get; set; }
 
     public bool IsIdle => !IsTransferring;
@@ -330,15 +381,19 @@ public sealed partial class SftpTabViewModel : TabViewModel
 
     // ───────────────────────────── Übertragung ─────────────────────────────
 
-    private bool CanTransfer() => IsConnected && !IsTransferring;
+    private bool CanTransfer() => IsConnected;
     private bool CanTransferSelected() => CanTransfer() && Selected is not null;
+
+    /// <summary>Sitzung zum Zeitpunkt der Ausführung (nach „Erneut verbinden“ die neue).</summary>
+    private IRemoteFileSystem LiveSession() =>
+        _session is { IsConnected: true } s ? s : throw new IOException("Nicht verbunden – bitte erneut verbinden und dann fortsetzen.");
 
     [RelayCommand(CanExecute = nameof(CanTransferSelected))]
     private Task Download() => Selected is { } row ? DownloadAsync(row) : Task.CompletedTask;
 
     private async Task DownloadAsync(SftpRow row)
     {
-        if (_session is not { } s || IsTransferring || Main.Host is null) return;
+        if (_session is not { } s || Main.Host is null) return;
         if (row.File.IsDirectory)
         {
             if (row.File.IsSymlink) { StatusText = "Verlinkte Ordner werden nicht heruntergeladen."; return; }
@@ -353,17 +408,21 @@ public sealed partial class SftpTabViewModel : TabViewModel
             long total;
             try { total = await s.RemoteSizeAsync(row.File.FullPath); }
             catch (Exception ex) { HandleError(ex, "Ordner kann nicht gelesen werden"); return; }
-            await RunTransferAsync($"Lade Ordner {row.Name} herunter", total,
-                (p, ct) => s.DownloadDirectoryAsync(row.File.FullPath, localDir, p, ct),
-                $"Ordner „{row.Name}“ gespeichert unter {localDir}");
+            var remoteDir = row.File.FullPath;
+            Queue.Enqueue($"↓ Ordner {row.Name}", total,
+                (p, resume, ct) => LiveSession().DownloadDirectoryAsync(remoteDir, localDir, p, ct, resume),
+                discard: () => PartialTransfer.DiscardAll(localDir),
+                completed: () => Dispatcher.UIThread.Post(() => StatusText = $"Ordner „{row.Name}“ gespeichert unter {localDir}"));
             return;
         }
 
         var target = await Main.Host.PickDownloadTargetAsync(RemotePath.SafeLocalName(row.Name));
         if (target is null) return;
-        await RunTransferAsync($"Lade {row.Name} herunter", row.File.Size,
-            (p, ct) => s.DownloadAsync(row.File.FullPath, target, p, ct),
-            $"„{row.Name}“ gespeichert unter {target}");
+        var remote = row.File.FullPath;
+        Queue.Enqueue($"↓ {row.Name}", row.File.Size,
+            (p, resume, ct) => LiveSession().DownloadAsync(remote, target, p, ct, resume),
+            discard: () => PartialTransfer.Discard(target),
+            completed: () => Dispatcher.UIThread.Post(() => StatusText = $"„{row.Name}“ gespeichert unter {target}"));
     }
 
     [RelayCommand(CanExecute = nameof(CanTransfer))]
@@ -374,82 +433,98 @@ public sealed partial class SftpTabViewModel : TabViewModel
         if (files.Count > 0) await UploadFilesAsync(files);
     }
 
-    /// <summary>Lokale Dateien in das aktuelle Verzeichnis hochladen (auch per Drag &amp; Drop).</summary>
+    /// <summary>Lokale Dateien in das aktuelle Verzeichnis hochladen (auch per Drag &amp; Drop). Sie kommen in die Warteschlange.</summary>
     public async Task UploadFilesAsync(IReadOnlyList<string> paths)
     {
-        if (_session is not { } s || !CanTransfer()) return;
-        var done = 0;
+        if (!CanTransfer()) return;
+        var dir = CurrentPath;
         foreach (var path in paths)
         {
             var name = Path.GetFileName(path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
             if (!RemotePath.IsValidName(name)) continue;
-            var remote = RemotePath.Combine(CurrentPath, name);
+            var remote = RemotePath.Combine(dir, name);
             if (Directory.Exists(path))
             {
                 if (Items.Any(i => i.Name == name))
                 {
-                    var merge = new ConfirmDialogViewModel("Ordner zusammenführen?", $"„{name}“ existiert bereits in {CurrentPath}. Inhalte hochladen und gleichnamige Dateien ersetzen?", "Hochladen", danger: true);
+                    var merge = new ConfirmDialogViewModel("Ordner zusammenführen?", $"„{name}“ existiert bereits in {dir}. Inhalte hochladen und gleichnamige Dateien ersetzen?", "Hochladen", danger: true);
                     if (!await Main.ShowDialogAsync(merge)) continue;
                 }
-                var dirOk = await RunTransferAsync($"Lade Ordner {name} hoch", SftpSession.LocalSize(path),
-                    (p, ct) => s.UploadDirectoryAsync(path, remote, p, ct), null);
-                if (!dirOk) break;
-                done++;
+                Queue.Enqueue($"↑ Ordner {name}", SftpSession.LocalSize(path),
+                    (p, resume, ct) => LiveSession().UploadDirectoryAsync(path, remote, p, ct, resume),
+                    completed: () => RefreshIfIn(dir));
                 continue;
             }
             if (!File.Exists(path)) continue;
             if (Items.Any(i => i.Name == name))
             {
-                var confirm = new ConfirmDialogViewModel("Datei ersetzen?", $"„{name}“ existiert bereits in {CurrentPath}. Ersetzen?", "Ersetzen", danger: true);
+                var confirm = new ConfirmDialogViewModel("Datei ersetzen?", $"„{name}“ existiert bereits in {dir}. Ersetzen?", "Ersetzen", danger: true);
                 if (!await Main.ShowDialogAsync(confirm)) continue;
             }
-            var ok = await RunTransferAsync($"Lade {name} hoch", new FileInfo(path).Length,
-                (p, ct) => s.UploadAsync(path, remote, p, ct), null);
-            if (!ok) break;
-            done++;
+            Queue.Enqueue($"↑ {name}", new FileInfo(path).Length,
+                (p, resume, ct) => LiveSession().UploadAsync(path, remote, p, ct, resume),
+                completed: () => RefreshIfIn(dir));
         }
-        await NavigateAsync(CurrentPath);
-        if (done > 0) StatusText = done == 1 ? "1 Element hochgeladen." : $"{done} Elemente hochgeladen.";
     }
 
-    private async Task<bool> RunTransferAsync(string text, long total, Func<IProgress<long>, CancellationToken, Task> work, string? doneText)
+    // Nach einem Upload die Liste neu laden, wenn der Ordner noch angezeigt wird.
+    private void RefreshIfIn(string dir) => Dispatcher.UIThread.Post(async () =>
     {
-        _transferCts?.Dispose();
-        _transferCts = new CancellationTokenSource();
-        IsTransferring = true;
-        TransferProgress = 0;
-        TransferText = text + " …";
-        var started = DateTime.UtcNow;
-        var progress = new Progress<long>(n =>
+        if (!_disposed && IsConnected && CurrentPath == dir) await NavigateAsync(dir);
+    });
+
+    /// <summary>Fortsetzen: erst wieder verbinden, falls die Verbindung weg ist.</summary>
+    public void ResumeTransfer(TransferItem item)
+    {
+        if (!IsConnected) { StatusText = "Bitte erst erneut verbinden, dann fortsetzen."; return; }
+        Queue.Resume(item);
+    }
+
+    private void OnQueueChanged(TransferItem? item)
+    {
+        if (_disposed) return;
+        if (item is null)
         {
-            TransferProgress = total > 0 ? Math.Min(100, n * 100.0 / total) : 0;
-            var secs = Math.Max(0.5, (DateTime.UtcNow - started).TotalSeconds);
-            TransferText = $"{text} – {FormatSize(n)} von {FormatSize(total)} ({FormatSize((long)(n / secs))}/s)";
-        });
-        try
-        {
-            await work(progress, _transferCts.Token);
-            if (doneText is not null) StatusText = doneText;
-            return true;
+            // Liste geändert: Zeilen abgleichen.
+            var items = Queue.Items;
+            for (var i = Transfers.Count - 1; i >= 0; i--)
+                if (!items.Contains(Transfers[i].Item)) Transfers.RemoveAt(i);
+            foreach (var it in items)
+                if (Transfers.All(r => r.Item != it)) Transfers.Add(new TransferRow(it, this));
+            foreach (var r in Transfers) r.Refresh();
+            OnPropertyChanged(nameof(HasTransfers));
         }
-        catch (OperationCanceledException)
+        else
         {
-            StatusText = "Übertragung abgebrochen.";
-            return false;
+            Transfers.FirstOrDefault(r => r.Item == item)?.Refresh();
+            if (item.Status == TransferStatus.Failed && _session is { IsConnected: false })
+                HandleError(new IOException(item.Error ?? "Verbindung getrennt"), "Übertragung fehlgeschlagen");
         }
-        catch (Exception ex)
+
+        var running = Queue.Items.FirstOrDefault(i => i.Status == TransferStatus.Running);
+        IsTransferring = Queue.IsBusy;
+        if (running is not null)
         {
-            HandleError(ex, "Übertragung fehlgeschlagen");
-            return false;
+            TransferProgress = running.Total > 0 ? Math.Min(100, running.Transferred * 100.0 / running.Total) : 0;
+            var waiting = Queue.Items.Count(i => i.Status == TransferStatus.Waiting);
+            TransferText = $"{running.Title} – {FormatSize(running.Transferred)} von {FormatSize(running.Total)}" + (waiting > 0 ? $" · {waiting} weitere in der Warteschlange" : "");
         }
-        finally
+        else if (!Queue.IsBusy)
         {
-            IsTransferring = false;
+            var failed = Queue.Items.Count(i => i.CanResume);
+            if (failed > 0) StatusText = failed == 1 ? "1 Übertragung nicht abgeschlossen – in der Liste fortsetzen oder entfernen." : $"{failed} Übertragungen nicht abgeschlossen – in der Liste fortsetzen oder entfernen.";
         }
+    }
+
+    /// <summary>Laufende Übertragung abbrechen (sie bleibt zum Fortsetzen in der Liste).</summary>
+    [RelayCommand]
+    private void CancelTransfer()
+    {
+        if (Queue.Items.FirstOrDefault(i => i.Status == TransferStatus.Running) is { } running) Queue.Cancel(running);
     }
 
     [RelayCommand]
-    private void CancelTransfer() => _transferCts?.Cancel();
+    private void ClearFinishedTransfers() => Queue.ClearFinished();
 
     // ───────────────────────────── Dateiaktionen ─────────────────────────────
 
@@ -543,13 +618,11 @@ public sealed partial class SftpTabViewModel : TabViewModel
         ConfirmDelete = false;
         try
         {
-            IsTransferring = true;
-            TransferText = $"Lösche {row.Name} …";
+            StatusText = $"Lösche {row.Name} …";
             await s.DeleteAsync(row.File);
             StatusText = $"„{row.Name}“ gelöscht.";
         }
         catch (Exception ex) { HandleError(ex, "Löschen fehlgeschlagen"); }
-        finally { IsTransferring = false; }
         await NavigateAsync(CurrentPath);
     }
 
@@ -563,7 +636,7 @@ public sealed partial class SftpTabViewModel : TabViewModel
     {
         if (_disposed) return;
         _disposed = true;
-        _transferCts?.Cancel();
+        Queue.CancelAll();
         _session?.Dispose();
         _session = null;
         _password = null;

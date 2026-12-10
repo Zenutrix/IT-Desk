@@ -44,17 +44,16 @@ public partial class MainViewModel
     {
         var result = new List<Entry>();
         var seen = new HashSet<Guid>();
+        var folderIds = new List<Guid>();
         foreach (var node in TreeSelection)
         {
-            IEnumerable<Entry> found = node switch
-            {
-                EntryNodeViewModel e when EntryActions.IsOpenable(e.Entry.Type) => [e.Entry],
-                FolderNodeViewModel f => EntryActions.CollectOpenable(_entries.Values, _folders.Values, f.Id),
-                _ => [],
-            };
-            foreach (var entry in found)
-                if (seen.Add(entry.Id)) result.Add(entry);
+            if (node is EntryNodeViewModel e && EntryActions.IsOpenable(e.Entry.Type) && seen.Add(e.Id)) result.Add(e.Entry);
+            else if (node is FolderNodeViewModel f) folderIds.Add(f.Id);
         }
+        // Alle markierten Ordner auf einmal: Baum und Einträge nur einmal durchlaufen, nicht pro Ordner.
+        if (folderIds.Count > 0)
+            foreach (var entry in EntryActions.CollectOpenable(_entries.Values, _folders.Values, folderIds))
+                if (seen.Add(entry.Id)) result.Add(entry);
         return result;
     }
 
@@ -93,8 +92,25 @@ public partial class MainViewModel
         }
     }
 
-    /// <summary>Nach jedem Auswahlwechsel die Menü-Sichtbarkeiten neu melden.</summary>
+    private bool _treeNotifyPending;
+
+    /// <summary>
+    /// Nach einem Auswahlwechsel die Menü-Sichtbarkeiten neu melden – gebündelt: Beim Markieren vieler Knoten
+    /// (Umschalt-Klick, Strg+A) meldet der Baum jede Änderung einzeln. Neu berechnet wird nur einmal, wenn die
+    /// Oberfläche wieder frei ist, statt hunderte Male (das hat das Programm einfrieren lassen).
+    /// </summary>
     private void NotifyTreeActionProperties()
+    {
+        if (_treeNotifyPending) return;
+        _treeNotifyPending = true;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            _treeNotifyPending = false;
+            NotifyTreeActionPropertiesNow();
+        }, Avalonia.Threading.DispatcherPriority.Background);
+    }
+
+    private void NotifyTreeActionPropertiesNow()
     {
         foreach (var name in (string[])[nameof(SelectedFolderNode), nameof(IsEntrySelected), nameof(IsFolderSelected), nameof(IsAnySelected),
                      nameof(IsSingleAnySelected), nameof(IsMultiSelection), nameof(IsSingleSelection), nameof(CanOpenSelection),

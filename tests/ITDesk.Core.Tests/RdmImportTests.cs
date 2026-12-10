@@ -54,6 +54,45 @@ public class RdmImportTests
         """;
 
     [Fact]
+    public void WinBox_als_AddOn_wird_erkannt_und_landet_im_Ordner()
+    {
+        var r = Read(Export("""
+            <Connection>
+              <ConnectionSubType>59c4de6b-864c-4dbc-8183-489f40233004</ConnectionSubType>
+              <ConnectionType>AddOn</ConnectionType>
+              <Group>TEST\Router</Group>
+              <ID>ccff62d1-ff11-48df-9c91-033b305ab51e</ID>
+              <Name>TEST Winbox</Name>
+              <OpenEmbedded>true</OpenEmbedded>
+              <AddOn>
+                <Host>192.168.100.252</Host>
+              </AddOn>
+            </Connection>
+            """));
+        var item = Assert.Single(r.Items);
+        Assert.Equal(ConnectionType.WinBox, item.Entry!.Type);
+        Assert.Equal("192.168.100.252", item.Entry.Host);
+        Assert.Equal(@"TEST\Router", item.FolderPath);
+        Assert.Equal([@"TEST", @"TEST\Router"], r.FolderPaths);
+        Assert.DoesNotContain(item.Issues, i => i.Contains("ConnectionSubType", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Unbekanntes_AddOn_wird_gemeldet_und_nicht_uebernommen()
+    {
+        var r = Read(Export("""
+            <Connection>
+              <ConnectionSubType>00000000-1111-2222-3333-444444444444</ConnectionSubType>
+              <ConnectionType>AddOn</ConnectionType>
+              <Name>Irgendwas</Name>
+            </Connection>
+            """));
+        var item = Assert.Single(r.Items);
+        Assert.Null(item.Entry);
+        Assert.Contains(item.Issues, i => i.Contains("Add-on", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Testdatei_wird_vollstaendig_erkannt()
     {
         var r = Read(Export(Sample));
@@ -132,6 +171,95 @@ public class RdmImportTests
         Assert.Contains(s.Issues, i => i.Contains("Ausführbar") && i.Contains("BeforeConnectionCommand"));
         Assert.DoesNotContain(s.Issues, i => i.Contains("calc.exe"));
         Assert.DoesNotContain("calc.exe", s.Entry!.Notes ?? "");
+    }
+
+    [Fact]
+    public void Web_Url_aus_WebBrowserUrl_und_Symbol_ohne_Meldung()
+    {
+        var r = Read(Export("""
+            <Connection><WebBrowserUrl>https://192.0.2.10:8443</WebBrowserUrl><ConnectionSubType>GoogleChrome</ConnectionSubType>
+              <ConnectionType>WebBrowser</ConnectionType><Name>w</Name><Image>iVBORw0KGgo=</Image><ImageMD5>abc</ImageMD5>
+              <WebBrowserApplication>GoogleChrome</WebBrowserApplication></Connection>
+            """));
+        var w = r.Items.Single();
+        Assert.Equal("https://192.0.2.10:8443", w.Entry!.Url);
+        Assert.Equal(ImportStatus.Ok, w.Status);
+        Assert.Empty(w.Issues);
+    }
+
+    [Fact]
+    public void Harmlose_RDM_Darstellung_wird_nicht_als_Problem_gemeldet()
+    {
+        var r = Read(Export("""
+            <Connection><ConnectionType>SSHShell</ConnectionType><Name>s</Name><Undocked>true</Undocked>
+              <MetaInformation><Prefix>x</Prefix></MetaInformation>
+              <Terminal><Host>h.test</Host><DisableKeypadMode>true</DisableKeypadMode><ProxyType>Socks4</ProxyType>
+                <HostPort>2222</HostPort></Terminal></Connection>
+            <Connection><ConnectionType>RDPConfigured</ConnectionType><Name>r</Name><Url>r.test</Url><KeyboardHook>OnTheRemoteComputer</KeyboardHook>
+              <AuthentificationLevel>WarnMe</AuthentificationLevel><UsesSmartDevices>true</UsesSmartDevices></Connection>
+            <Connection><ConnectionType>Telnet</ConnectionType><Name>t</Name><Terminal><Host>t.test</Host><ExpectedPasswordPrompt>Password:</ExpectedPasswordPrompt></Terminal></Connection>
+            """));
+        // Ein Prompt-Text ist kein (verschlüsseltes) Passwort.
+        Assert.DoesNotContain(r.Items[2].Issues, i => i.Contains("Passwort") || i.Contains("Geheimnis"));
+        var s = r.Items[0];
+        Assert.Equal(2222, s.Entry!.Port);
+        Assert.Empty(s.Issues);
+        Assert.Equal(ImportStatus.Ok, s.Status);
+        var rdp = r.Items[1];
+        Assert.True(rdp.Entry!.RdpRedirectSmartCards);
+        Assert.Empty(rdp.Issues);
+    }
+
+    [Fact]
+    public void Makros_werden_mit_verstaendlichem_Namen_gemeldet()
+    {
+        var r = Read(Export("""
+            <Connection><ConnectionType>SSHShell</ConnectionType><Name>s</Name>
+              <Terminal><Host>h.test</Host><AfterConnectMacros><string>enable</string></AfterConnectMacros><AfterConnectMacroDelay>500</AfterConnectMacroDelay></Terminal></Connection>
+            """));
+        var issue = Assert.Single(r.Items.Single().Issues, i => i.Contains("Ausführbar"));
+        Assert.Contains("AfterConnectMacros", issue);
+        Assert.DoesNotContain("string", issue);
+        Assert.DoesNotContain("Delay", issue);
+        Assert.DoesNotContain("enable", issue);
+    }
+
+    [Fact]
+    public void Host_mit_Schema_wird_bereinigt_und_SFTP_und_Ilo_und_Seriell_werden_uebernommen()
+    {
+        var r = Read(Export("""
+            <Connection><ConnectionType>AddOn</ConnectionType><ConnectionSubType>59c4de6b-864c-4dbc-8183-489f40233004</ConnectionSubType>
+              <Name>gw</Name><AddOn><Host>http://192.0.2.1/</Host></AddOn></Connection>
+            <Connection><ConnectionType>Ftp</ConnectionType><Name>f</Name><Url>f.test</Url><Ftp><Protocol>SFtp</Protocol></Ftp></Connection>
+            <Connection><ConnectionType>Ilo</ConnectionType><Name>i</Name><ILO><Url>https://ilo.test</Url><Version>Ilo5</Version><FormId>x</FormId></ILO></Connection>
+            <Connection><ConnectionType>Serial</ConnectionType><Name>c</Name><Terminal><SerialLine>COM3</SerialLine><SerialSpeed>115200</SerialSpeed></Terminal></Connection>
+            """));
+        Assert.Equal("192.0.2.1", r.Items[0].Entry!.Host);
+        Assert.Equal(ConnectionType.Ssh, r.Items[1].Entry!.Type);
+        Assert.Equal(ConnectionType.Ipmi, r.Items[2].Entry!.Type);
+        Assert.Equal("https://ilo.test", r.Items[2].Entry!.Url);
+        Assert.Equal(ConnectionType.Serial, r.Items[3].Entry!.Type);
+        Assert.Equal("COM3", r.Items[3].Entry!.Host);
+        Assert.Equal("115200", r.Items[3].Entry!.Get(EntryOptions.SerialBaud));
+        Assert.All(r.Items, i => Assert.NotEqual(ImportStatus.Skipped, i.Status));
+    }
+
+    [Fact]
+    public void Export_ohne_Zugangsdaten_wird_deutlich_gemeldet_aber_nicht_blockiert()
+    {
+        var r = Read(Export("""
+            <Connection><ConnectionType>RDPConfigured</ConnectionType><Name>a</Name><Url>a.test</Url></Connection>
+            <Connection><ConnectionType>RDPConfigured</ConnectionType><Name>b</Name><Url>b.test</Url></Connection>
+            """));
+        Assert.True(r.CanImport);
+        Assert.Contains(r.FileNotes, n => n.Contains("Passw"));
+    }
+
+    [Fact]
+    public void Export_mit_Zugangsdaten_ohne_Hinweis()
+    {
+        var r = Read(Export("""<Connection><ConnectionType>RDPConfigured</ConnectionType><Name>a</Name><Url>a.test</Url><UserName>admin</UserName></Connection>"""));
+        Assert.Empty(r.FileNotes);
     }
 
     [Fact]

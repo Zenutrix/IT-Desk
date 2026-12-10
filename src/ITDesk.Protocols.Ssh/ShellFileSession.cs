@@ -139,56 +139,51 @@ public sealed class ShellFileSession : SshConnectionBase, IRemoteFileSystem
         return resolved.StartsWith('/') ? resolved : throw new IOException("Kein Verzeichnis: " + p);
     }
 
-    public async Task DownloadAsync(string remotePath, string localPath, IProgress<long>? progress, CancellationToken ct)
+    /// <summary>Befehl zum Lesen ab einem Offset (Fortsetzen): <c>tail -c +N</c> zählt ab 1.</summary>
+    public static string ReadFromCommand(string remotePath, long offset) =>
+        offset > 0 ? $"tail -c +{offset + 1} -- {Quote(remotePath)}" : $"cat -- {Quote(remotePath)}";
+
+    /// <summary>Rechte setzen über die Shell; Modus oktal (z. B. 644, 4755).</summary>
+    public static string ChmodCommand(string remotePath, short mode) => $"chmod {Convert.ToString(mode, 8)} -- {Quote(remotePath)}";
+
+    public async Task DownloadAsync(string remotePath, string localPath, IProgress<long>? progress, CancellationToken ct, bool resume = false)
     {
-        var tmp = localPath + ".itdesk-part";
-        try
-        {
-            using var cmd = Client.CreateCommand($"cat -- {Quote(remotePath)}");
-            var run = cmd.ExecuteAsync(ct);
-            await using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true))
-            {
-                var buffer = new byte[64 * 1024];
-                long total = 0;
-                int n;
-                while ((n = await cmd.OutputStream.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
-                {
-                    await fs.WriteAsync(buffer.AsMemory(0, n), ct).ConfigureAwait(false);
-                    total += n;
-                    progress?.Report(total);
-                }
-            }
-            await run.ConfigureAwait(false);
-            if (cmd.ExitStatus is not 0) throw new IOException(cmd.Error.Trim() is { Length: > 0 } e ? e : "Lesen fehlgeschlagen.");
-            File.Move(tmp, localPath, overwrite: true);
-        }
-        catch
-        {
-            try { File.Delete(tmp); } catch (IOException) { /* Reste egal */ }
-            throw;
-        }
+        var offset = resume ? PartialTransfer.DownloadOffset(localPath, await GetSizeAsync(remotePath, ct).ConfigureAwait(false)) : 0;
+        using var cmd = Client.CreateCommand(ReadFromCommand(remotePath, offset));
+        var run = cmd.ExecuteAsync(ct);
+        await using (var fs = PartialTransfer.OpenPart(localPath, offset))
+            await PartialTransfer.CopyAsync(cmd.OutputStream, fs, progress, offset, ct).ConfigureAwait(false);
+        await run.ConfigureAwait(false);
+        if (cmd.ExitStatus is not 0) throw new IOException(cmd.Error.Trim() is { Length: > 0 } e ? e : "Lesen fehlgeschlagen.");
+        PartialTransfer.Complete(localPath); // bei Abbruch bleibt die Teildatei zum Fortsetzen liegen
     }
 
-    public async Task UploadAsync(string localPath, string remotePath, IProgress<long>? progress, CancellationToken ct)
+    public async Task UploadAsync(string localPath, string remotePath, IProgress<long>? progress, CancellationToken ct, bool resume = false)
     {
-        using var cmd = Client.CreateCommand($"cat > {Quote(remotePath)}");
+        await using var fs = new FileStream(localPath, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, true);
+        var offset = resume ? PartialTransfer.UploadOffset(fs.Length, await GetSizeAsync(remotePath, ct).ConfigureAwait(false)) : 0;
+        if (offset > 0 && offset == fs.Length) { progress?.Report(offset); return; } // schon vollständig
+        fs.Seek(offset, SeekOrigin.Begin);
+        using var cmd = Client.CreateCommand(offset > 0 ? $"cat >> {Quote(remotePath)}" : $"cat > {Quote(remotePath)}");
         var run = cmd.ExecuteAsync(ct);
-        await using (var fs = new FileStream(localPath, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, true))
         await using (var input = cmd.CreateInputStream())
-        {
-            var buffer = new byte[32 * 1024];
-            long total = 0;
-            int n;
-            while ((n = await fs.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
-            {
-                await input.WriteAsync(buffer.AsMemory(0, n), ct).ConfigureAwait(false);
-                total += n;
-                progress?.Report(total);
-            }
-        }
+            await PartialTransfer.CopyAsync(fs, input, progress, offset, ct).ConfigureAwait(false);
         await run.ConfigureAwait(false);
         if (cmd.ExitStatus is not 0) throw new IOException(cmd.Error.Trim() is { Length: > 0 } e ? e : "Schreiben fehlgeschlagen.");
     }
+
+    public async Task<long?> GetSizeAsync(string path, CancellationToken ct = default)
+    {
+        // „wc -c <“ gibt es überall (GNU, BusyBox, BSD); nur reguläre Dateien.
+        try
+        {
+            var text = await RunAsync($"test -f {Quote(path)} && wc -c < {Quote(path)}", ct).ConfigureAwait(false);
+            return long.TryParse(text.Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : null;
+        }
+        catch (IOException) { return null; }
+    }
+
+    public Task ChangePermissionsAsync(string path, short mode, CancellationToken ct = default) => RunAsync(ChmodCommand(path, mode), ct);
 
     public Task CreateDirectoryAsync(string path, CancellationToken ct = default) => RunAsync($"mkdir -- {Quote(path)}", ct);
 

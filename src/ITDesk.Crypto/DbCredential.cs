@@ -4,6 +4,7 @@ using System.Text;
 using NSec.Cryptography;
 
 [assembly: InternalsVisibleTo("ITDesk.Core.Tests")]
+[assembly: InternalsVisibleTo("ITDesk.Data.Server")]
 
 namespace ITDesk.Crypto;
 

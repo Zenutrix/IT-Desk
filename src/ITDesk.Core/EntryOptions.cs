@@ -25,6 +25,11 @@ public static class EntryOptions
     public const string WinBoxExternal = "winbox.external";
     /// <summary>Terminal-Sitzung (SSH, Container, Cloud-Shell, Datenbank-Client) im eigenen Fenster statt im Tab.</summary>
     public const string LaunchExternal = "launch.external";
+    /// <summary>
+    /// SSH-Agent an den Server weiterreichen (<c>ssh -A</c>). Das eingebettete Terminal kann das nicht (SSH.NET bietet dafür
+    /// keine Schnittstelle); solche Sitzungen starten deshalb im externen Terminal.
+    /// </summary>
+    public const string SshAgentForwarding = "ssh.agent";
 
     /// <summary>Typen, für die <see cref="LaunchExternal"/> gilt (RDP, Web und WinBox haben eigene Schalter).</summary>
     public static bool SupportsLaunchExternal(ConnectionType type) =>

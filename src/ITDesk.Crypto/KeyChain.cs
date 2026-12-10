@@ -1,8 +1,6 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
-using NSec.Cryptography;
-
 namespace ITDesk.Crypto;
 
 /// <summary>Ein Glied der Schlüsselkette, wie es in der Datenbank liegt (Tabelle <c>itdesk.key_chain</c>).</summary>
@@ -10,8 +8,13 @@ namespace ITDesk.Crypto;
 /// <param name="Commitment">SHA-256-Bindung an den Team-Schlüssel (verrät ihn nicht).</param>
 /// <param name="AdminSeq">Stand des <see cref="AdminLog"/>, in dem der Unterzeichner Administrator war.</param>
 /// <param name="Signer">Administrator, der das Glied unterschrieben hat.</param>
-/// <param name="Signature">Ed25519-Signatur des Unterzeichners.</param>
-public sealed record KeyChainLink(int Generation, byte[] Commitment, int AdminSeq, string Signer, byte[] Signature);
+/// <param name="Signature">Signatur des Unterzeichners (Format seines Schlüssels, <see cref="HybridSignature"/>).</param>
+/// <param name="Flags">Mit unterschriebene Merkmale, z. B. <see cref="KeyChain.PostQuantumRequired"/> (0: Format v2 ohne Merkmale).</param>
+public sealed record KeyChainLink(int Generation, byte[] Commitment, int AdminSeq, string Signer, byte[] Signature, int Flags = 0)
+{
+    /// <summary>Ab dieser Generation ist der Team-Schlüssel nur noch hybrid verpackt.</summary>
+    public bool PostQuantum => (Flags & KeyChain.PostQuantumRequired) != 0;
+}
 
 /// <summary>
 /// Schlüsselkette gegen untergeschobene Team-Schlüssel. Wer die Datenbank betreibt, kann für jeden Benutzer einen eigenen
@@ -20,22 +23,29 @@ public sealed record KeyChainLink(int Generation, byte[] Commitment, int AdminSe
 /// Rechner merken sich das zuletzt geprüfte Glied und den Stand des Administrator-Logs und akzeptieren einen neuen
 /// Team-Schlüssel nur über eine lückenlose Kette, deren neue Glieder mindestens auf diesem Stand stehen: So kann sich ein
 /// entfernter Administrator nicht auf die Zeit davor zurückdatieren, sobald ein Rechner die Entfernung gesehen hat.
+/// <para>
+/// Downgrade-Schutz: Hat ein Glied das Merkmal <see cref="PostQuantumRequired"/>, müssen alle folgenden es auch haben. Das
+/// Merkmal ist mit unterschrieben (Format v3); wer es entfernt, macht die Signatur ungültig.
+/// </para>
 /// </summary>
 public static class KeyChain
 {
-    private static readonly SignatureAlgorithm Ed25519 = SignatureAlgorithm.Ed25519;
+    /// <summary>Merkmal: Diese und alle folgenden Generationen sind für alle Benutzer nur hybrid (X25519 + ML-KEM-768) verpackt.</summary>
+    public const int PostQuantumRequired = 1;
+
     private static readonly byte[] LinkContext = "itdesk-keychain:v2"u8.ToArray();
+    private static readonly byte[] LinkContextV3 = "itdesk-keychain:v3"u8.ToArray();
     private const string CommitContext = "itdesk-keycommit:v1";
 
     /// <summary>Glied für <paramref name="team"/>, unterschrieben von einem Administrator im Stand <paramref name="roster"/>.</summary>
-    public static KeyChainLink Create(int generation, Vault team, AdminRoster roster, string signerLogin, UserPrivateKey signer)
+    public static KeyChainLink Create(int generation, Vault team, AdminRoster roster, string signerLogin, UserPrivateKey signer, int flags = 0)
     {
         signerLogin = signerLogin.ToLowerInvariant();
         if (roster.KeyOf(signerLogin) is not { } key || signer.SigningPublicKey is null
             || !CryptographicOperations.FixedTimeEquals(key, signer.SigningPublicKey))
             throw new InvalidOperationException("Nur ein bestätigter Administrator kann den Team-Schlüssel bestätigen.");
         var commitment = Commit(team);
-        return new KeyChainLink(generation, commitment, roster.Seq, signerLogin, signer.Sign(Message(generation, commitment, roster.Seq)));
+        return new KeyChainLink(generation, commitment, roster.Seq, signerLogin, signer.Sign(Message(generation, commitment, roster.Seq, flags)), flags);
     }
 
     /// <summary>Passt das Glied zum Team-Schlüssel?</summary>
@@ -43,7 +53,7 @@ public static class KeyChain
 
     /// <summary>Hash eines Glieds (wird als vertrautes Glied gemerkt).</summary>
     public static byte[] Hash(KeyChainLink link) =>
-        SHA256.HashData([.. Message(link.Generation, link.Commitment, link.AdminSeq), .. AdminLog.Text(link.Signer), .. link.Signature]);
+        SHA256.HashData([.. Message(link.Generation, link.Commitment, link.AdminSeq, link.Flags), .. AdminLog.Text(link.Signer), .. link.Signature]);
 
     /// <summary>
     /// Prüft die Kette vom vertrauten Glied <paramref name="trusted"/> bis zum Team-Schlüssel <paramref name="current"/> der
@@ -77,6 +87,7 @@ public static class KeyChain
         for (var g = from; g <= currentGeneration; g++)
         {
             if (!byGeneration.TryGetValue(g, out var next) || !Signed(next, admins, floor)) return null;
+            if (head.PostQuantum && !next.PostQuantum) return null; // kein Zurück auf klassisch verpackte Schlüssel
             floor = next.AdminSeq;
             head = next;
         }
@@ -87,8 +98,7 @@ public static class KeyChain
     {
         if (link.AdminSeq < Math.Max(1, minAdminSeq) || link.AdminSeq > admins.Current.Seq) return false;
         if (admins.At(link.AdminSeq).KeyOf(link.Signer) is not { } key) return false;
-        return PublicKey.TryImport(Ed25519, key, KeyBlobFormat.RawPublicKey, out var pub) && pub is not null
-            && Ed25519.Verify(pub, Message(link.Generation, link.Commitment, link.AdminSeq), link.Signature);
+        return HybridSignature.Verify(key, Message(link.Generation, link.Commitment, link.AdminSeq, link.Flags), link.Signature);
     }
 
     private static byte[] Commit(Vault team)
@@ -98,11 +108,13 @@ public static class KeyChain
         finally { CryptographicOperations.ZeroMemory(raw); }
     }
 
-    private static byte[] Message(int generation, ReadOnlySpan<byte> commitment, int adminSeq)
+    private static byte[] Message(int generation, ReadOnlySpan<byte> commitment, int adminSeq, int flags)
     {
-        Span<byte> g = stackalloc byte[8];
+        Span<byte> g = stackalloc byte[12];
         BinaryPrimitives.WriteInt32BigEndian(g, generation);
         BinaryPrimitives.WriteInt32BigEndian(g[4..], adminSeq);
-        return [.. LinkContext, .. g[..4], .. commitment, .. g[4..]];
+        BinaryPrimitives.WriteInt32BigEndian(g[8..], flags);
+        // Ohne Merkmale bleibt das bisherige Format (bestehende Glieder bleiben gültig).
+        return flags == 0 ? [.. LinkContext, .. g[..4], .. commitment, .. g[4..8]] : [.. LinkContextV3, .. g[..4], .. commitment, .. g[4..]];
     }
 }

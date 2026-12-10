@@ -133,8 +133,10 @@ public class ShellListingTests
             return Task.FromResult(list);
         }
         public Task<string> ResolveAsync(string path, CancellationToken ct = default) => Task.FromResult(path);
-        public Task DownloadAsync(string remotePath, string localPath, IProgress<long>? progress, CancellationToken ct) => Task.CompletedTask;
-        public Task UploadAsync(string localPath, string remotePath, IProgress<long>? progress, CancellationToken ct) => Task.CompletedTask;
+        public Task DownloadAsync(string remotePath, string localPath, IProgress<long>? progress, CancellationToken ct, bool resume = false) => Task.CompletedTask;
+        public Task UploadAsync(string localPath, string remotePath, IProgress<long>? progress, CancellationToken ct, bool resume = false) => Task.CompletedTask;
+        public Task<long?> GetSizeAsync(string path, CancellationToken ct = default) => Task.FromResult<long?>(null);
+        public Task ChangePermissionsAsync(string path, short mode, CancellationToken ct = default) => Task.CompletedTask;
         public Task CreateDirectoryAsync(string path, CancellationToken ct = default) => Task.CompletedTask;
         public Task RenameAsync(string from, string to, CancellationToken ct = default) => Task.CompletedTask;
         public Task DeleteAsync(RemoteFile file, CancellationToken ct = default) => Task.CompletedTask;

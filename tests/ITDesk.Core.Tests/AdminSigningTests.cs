@@ -1,6 +1,5 @@
 using System.Text.RegularExpressions;
 using ITDesk.Crypto;
-using NSec.Cryptography;
 using Xunit;
 
 namespace ITDesk.Core.Tests;
@@ -29,8 +28,7 @@ public class AdminSigningTests
         Assert.Equal(material.SigningPublicKey, key.SigningPublicKey);
         var message = "Hallo"u8.ToArray();
         var signature = key.Sign(message);
-        var pub = PublicKey.Import(SignatureAlgorithm.Ed25519, key.SigningPublicKey, KeyBlobFormat.RawPublicKey);
-        Assert.True(SignatureAlgorithm.Ed25519.Verify(pub, message, signature));
+        Assert.True(HybridSignature.Verify(key.SigningPublicKey!, message, signature));
     }
 
     [Fact]

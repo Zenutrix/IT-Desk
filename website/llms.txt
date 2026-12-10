@@ -1,0 +1,25 @@
+# IT-Desk
+
+> IT-Desk ist ein quelloffener Remote Connection Manager für Windows, Linux und macOS. Er bündelt RDP, SSH, SFTP, Weboberflächen und weitere Verbindungstypen. Die erste öffentliche Beta ist in Vorbereitung und noch nicht als Download veröffentlicht.
+
+## Primäre Quellen
+
+- [Produkt und aktueller Stand](https://schoepf-tirol.at/Project/IT%20Desk/): Funktionen, Plattformen und Verfügbarkeit.
+- [Sicherheitsmodell und Grenzen](https://schoepf-tirol.at/Project/IT%20Desk/#sicherheit): Lokale Verschlüsselung, Schlüsselverwaltung, sichtbare Metadaten und Grenzen.
+- [Quellcode](https://github.com/Zenutrix/IT-Desk): Öffentlicher Code des Projekts.
+- [Plugin-Dokumentation](https://github.com/Zenutrix/IT-Desk/blob/main/docs/PLUGINS.md): Manifestformat und Regeln für Sitzungstypen.
+- [Releases](https://github.com/Zenutrix/IT-Desk/releases): Maßgebliche Quelle für veröffentlichte Downloads.
+
+## Produktfakten
+
+- Lizenz: GPL-3.0. Kostenlos auch für die Nutzung in Unternehmen.
+- Datenspeicherung: lokale .itdesk-Datei oder eigener PostgreSQL-/SQL-Server.
+- Inhaltsverschlüsselung: XChaCha20-Poly1305. Auch Hosts, Benutzernamen und Ordnernamen werden verschlüsselt.
+- Team-Schlüsselaustausch hybrid und quantensicher: X25519 + ML-KEM-768 (FIPS 203); Administrator-Signaturen Ed25519 + ML-DSA-65 (FIPS 204).
+- Import aus Remote Desktop Manager (.rdm) mit Vorschau; Passwörter und Domänen optional aus dem CSV-Export von RDM.
+- Sitzungen lassen sich in eigene Fenster abdocken, etwa auf einen zweiten Bildschirm.
+- Kein Pflichtkonto beim Hersteller, keine Hersteller-Cloud, keine Telemetrie.
+- Einige Sitzungstypen starten unter Linux und macOS extern.
+- Die Beta wurde noch nicht extern sicherheitsgeprüft. Ein kompromittierter, entsperrter Client kann Daten preisgeben. Datenbankbetreiber sehen bestimmte Metadaten und können Daten löschen oder Zugänge sperren.
+
+Diese Datei ist eine ergänzende Orientierung. Aktuelle Angaben und Einschränkungen stehen auf der Produktseite und im Repository.

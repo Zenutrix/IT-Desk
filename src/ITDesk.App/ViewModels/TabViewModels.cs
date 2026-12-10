@@ -32,6 +32,19 @@ public abstract partial class TabViewModel(MainViewModel main) : ViewModelBase, 
     [RelayCommand]
     private void Close() => Main.CloseTab(this);
 
+    /// <summary>Kann in ein eigenes Fenster (z. B. auf einen zweiten Bildschirm). Eingebettete Fremdfenster bleiben im Hauptfenster.</summary>
+    public virtual bool CanDetach => CanClose;
+
+    /// <summary>Läuft in einem eigenen Fenster.</summary>
+    [ObservableProperty]
+    public partial bool IsDetached { get; set; }
+
+    [RelayCommand]
+    private void Detach() => Main.DetachTab(this);
+
+    [RelayCommand]
+    private void Dock() => Main.DockTab(this);
+
     /// <summary>Wird rechts in der geteilten Ansicht gezeigt (Markierung in der Tab-Leiste).</summary>
     [ObservableProperty]
     public partial bool IsSplitRight { get; set; }

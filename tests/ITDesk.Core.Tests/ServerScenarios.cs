@@ -177,6 +177,57 @@ public static class ServerScenarios
         Assert.Equal(1L, await server.CountFoldersAsync(admin, AdminPw, server.ClientSchema));
     }
 
+    public static async Task Attachments_Roundtrip(Func<ITestServer> create)
+    {
+        var (server, admin) = await SetUpAsync(create);
+        await using var _ = server;
+        await using (var ds = await ServerDataSource.OpenAsync(server.As(admin), AdminPw))
+            await AttachmentScenarios.Attachments_Roundtrip_And_Follow_Entry(ds);
+
+        // Zweiter Client (eigene lokale Kopie) sieht Anhänge samt Inhalt.
+        Guid entryId, docId;
+        await using (var a = await ServerDataSource.OpenAsync(server.As(admin), AdminPw))
+        {
+            var entry = new Entry { Name = "Drucker", Type = ConnectionType.Web, Url = "https://drucker" };
+            await a.SaveEntryAsync(entry, PasswordChange.Keep);
+            var doc = new Attachment { EntryId = entry.Id, Name = "Treiber.txt" };
+            await a.SaveAttachmentAsync(doc, "v1.2"u8.ToArray());
+            (entryId, docId) = (entry.Id, doc.Id);
+        }
+        LocalCache.Delete(LocalCache.PathFor(server.As(admin)));
+        await using var b = await ServerDataSource.OpenAsync(server.As(admin), AdminPw);
+        Assert.Equal("Treiber.txt", Assert.Single(await b.GetAttachmentsAsync(entryId)).Name);
+        Assert.Equal("v1.2"u8.ToArray(), await b.GetAttachmentContentAsync(docId));
+    }
+
+    public static async Task Outdated_Client_Opens_Copy_ReadOnly(Func<ITestServer> create)
+    {
+        var (server, admin) = await SetUpAsync(create);
+        await using var _ = server;
+        await using (var online = await ServerDataSource.OpenAsync(server.As(admin), AdminPw))
+            await online.SaveFolderAsync(new Folder { Name = "Kunden" });
+
+        // Die Datenbank verlangt inzwischen eine neuere IT-Desk-Version.
+        await server.ExecAsSuperAsync($"UPDATE itdesk.schema_info SET min_client_schema = {server.ClientSchema + 1} WHERE id = 1");
+
+        // Falsches Passwort bleibt falsch – die Kopie öffnet nur mit dem richtigen.
+        await Assert.ThrowsAsync<WrongPasswordException>(() => ServerDataSource.OpenAsync(server.As(admin), "falsches-passwort"));
+
+        await using var ro = await ServerDataSource.OpenAsync(server.As(admin), AdminPw);
+        Assert.Equal(DataSourceState.Offline, ro.State);
+        Assert.NotNull(ro.OutdatedClient);
+        Assert.False(ro.CanEdit);
+        Assert.Equal("Kunden", Assert.Single(await ro.GetFoldersAsync()).Name);
+        await Assert.ThrowsAsync<ClientTooOldException>(() => ro.SaveFolderAsync(new Folder { Name = "Neu" }));
+        await Assert.ThrowsAsync<ClientTooOldException>(() => ro.SyncNowAsync());
+        Assert.Equal(0, ro.PendingChanges);
+
+        // Ohne lokale Kopie (z. B. anderer Rechner): wie bisher Update verlangen.
+        await ro.DisposeAsync();
+        LocalCache.Delete(LocalCache.PathFor(server.As(admin)));
+        await Assert.ThrowsAsync<ClientTooOldException>(() => ServerDataSource.OpenAsync(server.As(admin), AdminPw));
+    }
+
     public static async Task Changes_From_Others_Raise_RemoteChanged(Func<ITestServer> create)
     {
         var (server, admin) = await SetUpAsync(create);
@@ -485,9 +536,7 @@ public static class ServerScenarios
     }
 
     /// <summary>Manipulation direkt in der Datenbank (SQL Server: Row-Level-Security gilt auch für sa, daher kurz aus).</summary>
-    private static Task TamperAsync(ITestServer server, string sql) => server.ExecAsSuperAsync(server is SqlTestServer
-        ? $"ALTER SECURITY POLICY itdesk.p_client WITH (STATE = OFF); {sql}; ALTER SECURITY POLICY itdesk.p_client WITH (STATE = ON);"
-        : sql);
+    private static Task TamperAsync(ITestServer server, string sql) => server.ExecAsSuperAsync(sql);
 
     /// <summary>Login-Passwort direkt auf dem Server setzen (wie bei einem Konto aus älteren Versionen bzw. einem böswilligen Betreiber).</summary>
     private static Task SetServerLoginPasswordAsync(ITestServer server, string login, string password) => server.ExecAsSuperAsync(server is SqlTestServer
@@ -644,10 +693,8 @@ public static class ServerScenarios
         }
 
         // Zustand wie nach der Migration einer Datenbank aus 0.1.0-beta.1: nichts signiert, keine Signaturschlüssel.
-        await TamperAsync(server, (server is SqlTestServer ? "DISABLE TRIGGER itdesk.trg_users_signing ON itdesk.users; " : "") +
-            "DELETE FROM itdesk.key_chain; DELETE FROM itdesk.admin_log; " +
-            "UPDATE itdesk.users SET key_proof = NULL, key_proof_by = NULL, signing_key = NULL, signing_private = NULL" +
-            (server is SqlTestServer ? "; ENABLE TRIGGER itdesk.trg_users_signing ON itdesk.users" : ""));
+        await TamperAsync(server, "DELETE FROM itdesk.key_chain; DELETE FROM itdesk.admin_log; " +
+            "UPDATE itdesk.users SET key_proof = NULL, key_proof_by = NULL, signing_key = NULL, signing_private = NULL");
         ServerDataSource.ForgetTeamKey(server.As(admin));
 
         // Ein normaler Benutzer vor dem ersten Administrator: nichts zu prüfen, nichts zu merken.
@@ -670,12 +717,23 @@ public static class ServerScenarios
         // bestätigt: Anmeldung bricht ab, statt zu fragen oder zu unterschreiben.
         var sql = server is SqlTestServer;
         var ghost = anna.ToUpperInvariant();
-        await TamperAsync(server, (sql ? "ALTER TABLE itdesk.users NOCHECK CONSTRAINT ck_users_login; " : "ALTER TABLE itdesk.users DROP CONSTRAINT users_login_check; ") +
-            "INSERT INTO itdesk.users(login, role, public_key, private_key, kdf_salt, kdf_mem, kdf_passes, vault_key, key_generation) " +
-            $"SELECT '{ghost}', 'user', public_key, private_key, kdf_salt, kdf_mem, kdf_passes, vault_key, key_generation FROM itdesk.users WHERE login = '{anna}'");
-        await Assert.ThrowsAsync<TeamKeyChangedException>(() => ServerDataSource.OpenAsync(server.As(admin), AdminPw, confirmedUsers: ask.Logins));
-        await TamperAsync(server, $"DELETE FROM itdesk.users WHERE login = '{ghost}'; " +
-            (sql ? "ALTER TABLE itdesk.users WITH CHECK CHECK CONSTRAINT ck_users_login" : "ALTER TABLE itdesk.users ADD CONSTRAINT users_login_check CHECK (login ~ '^[a-z][a-z0-9._-]{1,62}$')"));
+        if (sql)
+        {
+            // SQL Server vergleicht Logins ohne Groß-/Kleinschreibung: Der Primärschlüssel lässt die Variante gar nicht erst zu.
+            await Assert.ThrowsAnyAsync<Exception>(() => TamperAsync(server, "ALTER TABLE itdesk.users NOCHECK CONSTRAINT ck_users_login; " +
+                "INSERT INTO itdesk.users(login, role, public_key, private_key, kdf_salt, kdf_mem, kdf_passes, vault_key, key_generation) " +
+                $"SELECT '{ghost}', 'user', public_key, private_key, kdf_salt, kdf_mem, kdf_passes, vault_key, key_generation FROM itdesk.users WHERE login = '{anna}'"));
+            await TamperAsync(server, "ALTER TABLE itdesk.users WITH CHECK CHECK CONSTRAINT ck_users_login");
+        }
+        else
+        {
+            await TamperAsync(server, "ALTER TABLE itdesk.users DROP CONSTRAINT users_login_check; " +
+                "INSERT INTO itdesk.users(login, role, public_key, private_key, kdf_salt, kdf_mem, kdf_passes, vault_key, key_generation) " +
+                $"SELECT '{ghost}', 'user', public_key, private_key, kdf_salt, kdf_mem, kdf_passes, vault_key, key_generation FROM itdesk.users WHERE login = '{anna}'");
+            await Assert.ThrowsAsync<TeamKeyChangedException>(() => ServerDataSource.OpenAsync(server.As(admin), AdminPw, confirmedUsers: ask.Logins));
+            await TamperAsync(server, $"DELETE FROM itdesk.users WHERE login = '{ghost}'; " +
+                "ALTER TABLE itdesk.users ADD CONSTRAINT users_login_check CHECK (login ~ '^[a-z][a-z0-9._-]{1,62}$')");
+        }
 
         await using (var adminDs = await ServerDataSource.OpenAsync(server.As(admin), AdminPw, confirmedUsers: ask.Logins))
         {

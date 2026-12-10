@@ -283,6 +283,47 @@
                     <Border Classes="field" IsVisible="{Binding SelectedEntry.HasNotes}">
                         <StackPanel><TextBlock Classes="fieldLabel" Text="Notizen" /><SelectableTextBlock Text="{Binding SelectedEntry.Notes}" TextWrapping="Wrap" Margin="0,4,0,0" /></StackPanel>
                     </Border>
+                    <!-- Anhänge: Dokumente zur Sitzung, verschlüsselt in der Datenquelle -->
+                    <Border Classes="field">
+                        <StackPanel Spacing="6">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Classes="fieldLabel" Text="Anhänge" VerticalAlignment="Center" />
+                                <Button Grid.Column="1" Classes="icon" Command="{Binding AddAttachmentCommand}"
+                                        ToolTip.Tip="Dokument anhängen (höchstens 10 MB, verschlüsselt gespeichert)">
+                                    <c:IconPath Data="{x:Static c:Icons.Plus}" />
+                                </Button>
+                            </Grid>
+                            <TextBlock Classes="muted" FontSize="12" Text="Keine Anhänge. Handbücher, Konfigurationen oder Netzpläne mit + anhängen."
+                                       TextWrapping="Wrap" IsVisible="{Binding !HasAttachments}" />
+                            <ItemsControl ItemsSource="{Binding Attachments}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:AttachmentRow">
+                                        <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,2">
+                                            <c:IconPath Data="{x:Static c:Icons.Document}" Width="15" Height="15" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{Binding Info}" Classes="muted" FontSize="11" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2">
+                                                <Button Classes="icon" ToolTip.Tip="Öffnen" CommandParameter="{Binding}"
+                                                        Command="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).OpenAttachmentCommand}">
+                                                    <c:IconPath Data="{x:Static c:Icons.Open}" />
+                                                </Button>
+                                                <Button Classes="icon" ToolTip.Tip="Speichern unter …" CommandParameter="{Binding}"
+                                                        Command="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).SaveAttachmentCommand}">
+                                                    <c:IconPath Data="{x:Static c:Icons.Download}" />
+                                                </Button>
+                                                <Button Classes="icon" ToolTip.Tip="Löschen" CommandParameter="{Binding}"
+                                                        Command="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).DeleteAttachmentCommand}">
+                                                    <c:IconPath Data="{x:Static c:Icons.Delete}" />
+                                                </Button>
+                                            </StackPanel>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
             </ScrollViewer>
         </DockPanel>

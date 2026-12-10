@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
@@ -27,10 +28,14 @@ public partial class MainWindow : Window, IUiHost
         // Drag & Drop im Baum: Drücken merken (vor der Auswahl), Ziehen erst ab ein paar Pixeln starten.
         NavTree.AddHandler(PointerPressedEvent, OnTreePointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         NavTree.AddHandler(PointerMovedEvent, OnTreePointerMoved, RoutingStrategies.Tunnel | RoutingStrategies.Bubble, handledEventsToo: true);
-        NavTree.AddHandler(PointerReleasedEvent, (_, _) => _dragPress = null, RoutingStrategies.Tunnel, handledEventsToo: true);
+        NavTree.AddHandler(PointerReleasedEvent, OnTreePointerReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
         NavTree.AddHandler(DragDrop.DragOverEvent, OnTreeDragOver);
         NavTree.AddHandler(DragDrop.DragLeaveEvent, (_, _) => SetDropHighlight(null));
         NavTree.AddHandler(DragDrop.DropEvent, OnTreeDrop);
+        // Tab aus der Leiste aus dem Fenster ziehen = abdocken (eigenes Fenster, z. B. auf dem zweiten Bildschirm).
+        SessionTabStrip.AddHandler(PointerPressedEvent, OnTabStripPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+        SessionTabStrip.AddHandler(PointerMovedEvent, OnTabStripMoved, RoutingStrategies.Tunnel | RoutingStrategies.Bubble, handledEventsToo: true);
+        SessionTabStrip.AddHandler(PointerReleasedEvent, (_, _) => _tabDrag = null, RoutingStrategies.Tunnel, handledEventsToo: true);
         _typeAheadTimer.Tick += (_, _) => { _typeAheadTimer.Stop(); TypeAheadHint.IsVisible = false; };
 
         // Umschalter: Ein Klick auf einen Eintrag (wechseln, hinzufügen, entfernen) schließt das Menü.
@@ -89,7 +94,60 @@ public partial class MainWindow : Window, IUiHost
     protected override void OnClosed(EventArgs e)
     {
         Vm?.CloseAllSessions();
+        foreach (var w in _sessionWindows.Values.ToList()) { w.ClosingByApp = true; w.Close(); }
         base.OnClosed(e);
+    }
+
+    // ---- Abgedockte Sitzungen ------------------------------------------------------------
+
+    private readonly Dictionary<TabViewModel, SessionWindow> _sessionWindows = [];
+    private TabViewModel? _tabDrag;
+
+    public void ShowDetachedTab(TabViewModel tab, PixelPoint? screenPosition)
+    {
+        if (_sessionWindows.TryGetValue(tab, out var existing)) { existing.Activate(); return; }
+        var window = new SessionWindow(tab, DataTemplates, Icon);
+        if (screenPosition is { } p)
+        {
+            window.WindowStartupLocation = WindowStartupLocation.Manual;
+            // Fenster so, dass der Mauszeiger etwa auf seiner Titelleiste liegt.
+            window.Position = new PixelPoint(p.X - 120, p.Y - 12);
+        }
+        else
+        {
+            window.WindowStartupLocation = WindowStartupLocation.Manual;
+            window.Position = new PixelPoint(Position.X + 60, Position.Y + 60);
+        }
+        window.Closed += (_, _) => _sessionWindows.Remove(tab);
+        _sessionWindows[tab] = window;
+        window.Show();
+    }
+
+    public void CloseDetachedTab(TabViewModel tab)
+    {
+        if (!_sessionWindows.Remove(tab, out var window)) return;
+        window.ClosingByApp = true;
+        if (!window.IsClosing) window.Close();
+    }
+
+    private void OnTabStripPressed(object? sender, PointerPressedEventArgs e)
+    {
+        _tabDrag = null;
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        if ((e.Source as Visual)?.FindAncestorOfType<Button>(includeSelf: true) is not null) return; // Schließen-Knopf
+        if ((e.Source as Visual)?.FindAncestorOfType<TabItem>(includeSelf: true)?.DataContext is TabViewModel { CanDetach: true } tab)
+            _tabDrag = tab;
+    }
+
+    private void OnTabStripMoved(object? sender, PointerEventArgs e)
+    {
+        if (_tabDrag is not { } tab || Vm is not { } vm) return;
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) { _tabDrag = null; return; }
+        // Erst abdocken, wenn der Zeiger das Hauptfenster verlassen hat – Ziehen innerhalb bleibt ein normaler Klick.
+        var pos = e.GetPosition(this);
+        if (pos.X >= 0 && pos.Y >= 0 && pos.X <= Bounds.Width && pos.Y <= Bounds.Height) return;
+        _tabDrag = null;
+        vm.DetachTab(tab, this.PointToScreen(pos));
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
@@ -197,6 +255,8 @@ public partial class MainWindow : Window, IUiHost
     private IReadOnlyList<Guid> _dragIds = [];
     private NodeViewModel? _dropHighlight;
     private NodeViewModel? _dropLine;
+    /// <summary>Klick ohne Umschalt/Strg auf einen Teil einer Mehrfachauswahl: Auswahl erst beim Loslassen ändern, damit Ziehen alle mitnimmt.</summary>
+    private NodeViewModel? _deferredSelect;
 
     private void OnTreeSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
@@ -215,6 +275,28 @@ public partial class MainWindow : Window, IUiHost
         _dragPress = e;
         _dragNode = node;
         _dragOrigin = e.GetPosition(NavTree);
+
+        // Sonst würde der Baum beim Drücken alles außer diesem Knoten abwählen, und gezogen würde nur einer.
+        _deferredSelect = null;
+        var mods = e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Shift | KeyModifiers.Meta);
+        if (mods == KeyModifiers.None && Vm is { IsMultiSelection: true } vm && vm.TreeSelection.Contains(node)
+            && (e.Source as Visual)?.FindAncestorOfType<ToggleButton>(includeSelf: true) is null)
+        {
+            _deferredSelect = node;
+            NavTree.Focus();
+            e.Handled = true;
+        }
+    }
+
+    private void OnTreePointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        _dragPress = null;
+        // Geklickt, nicht gezogen: jetzt wie gewohnt nur diesen Knoten auswählen.
+        if (_deferredSelect is { } node)
+        {
+            _deferredSelect = null;
+            NavTree.SelectedItem = node;
+        }
     }
 
     private async void OnTreePointerMoved(object? sender, PointerEventArgs e)
@@ -224,6 +306,7 @@ public partial class MainWindow : Window, IUiHost
         var delta = e.GetPosition(NavTree) - _dragOrigin;
         if (Math.Abs(delta.X) < DragThreshold && Math.Abs(delta.Y) < DragThreshold) return;
         _dragPress = null;
+        _deferredSelect = null;
 
         _dragIds = vm.DragIdsFor(node);
         var transfer = new DataTransfer();

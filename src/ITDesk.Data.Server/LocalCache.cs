@@ -112,6 +112,8 @@ internal sealed class LocalCache : IDisposable
                 Passes = int.Parse(GetText("kdf_passes")!, CultureInfo.InvariantCulture),
                 SigningPublicKey = GetMeta("signing_key"),
                 WrappedSigningKey = GetMeta("signing_private"),
+                KemPublicKey = GetMeta("kem_key"),
+                WrappedKemKey = GetMeta("kem_private"),
             },
             GetMeta("vault_key")!,
             int.Parse(GetText("key_generation")!, CultureInfo.InvariantCulture),
@@ -131,6 +133,8 @@ internal sealed class LocalCache : IDisposable
         SetText("kdf_passes", k.Material.Passes.ToString(CultureInfo.InvariantCulture), tx);
         SetMeta("signing_key", k.Material.SigningPublicKey, tx);
         SetMeta("signing_private", k.Material.WrappedSigningKey, tx);
+        SetMeta("kem_key", k.Material.KemPublicKey, tx);
+        SetMeta("kem_private", k.Material.WrappedKemKey, tx);
         SetMeta("vault_key", k.VaultKey, tx);
         SetText("key_generation", k.KeyGeneration.ToString(CultureInfo.InvariantCulture), tx);
         SetMeta("vault_check", k.Check, tx);

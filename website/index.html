@@ -3,216 +3,100 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>IT-Desk – quelloffener Remote-Connection-Manager</title>
-<meta name="description" content="IT-Desk bündelt RDP, SSH, Weboberflächen und Fernwartung in einem Fenster. Nativ für Windows, Linux und macOS, Ende-zu-Ende verschlüsselt, quelloffen unter der GPL-3.0, erweiterbar mit Plugins.">
-<meta property="og:title" content="IT-Desk – Deine Systeme. Ein Arbeitsplatz.">
-<meta property="og:description" content="Quelloffener Remote-Connection-Manager für Windows, Linux und macOS. Verschlüsselt, ohne Konto und ohne Cloud.">
-<meta property="og:image" content="assets/brand/social.png">
+<title>IT-Desk | Sicherer Open-Source Remote Connection Manager</title>
+<meta name="description" content="RDP, SSH und Fernwartung zentral verwalten: IT-Desk für Windows, Linux und macOS. Ende-zu-Ende verschlüsselt, im Team zusätzlich quantensicher, ohne Pflichtkonto. Erste Beta in Vorbereitung.">
+<meta property="og:title" content="IT-Desk | Sicherer Open-Source Remote Connection Manager">
+<meta property="og:description" content="RDP, SSH und Fernwartung zentral verwalten: IT-Desk für Windows, Linux und macOS. Ende-zu-Ende verschlüsselt, im Team zusätzlich quantensicher, ohne Pflichtkonto. Erste Beta in Vorbereitung.">
+<meta property="og:image" content="https://schoepf-tirol.at/Project/IT%20Desk/assets/brand/social.png">
 <meta property="og:type" content="website">
+<link rel="canonical" href="https://schoepf-tirol.at/Project/IT%20Desk/">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta property="og:url" content="https://schoepf-tirol.at/Project/IT%20Desk/">
+<meta property="og:site_name" content="IT-Desk">
+<meta property="og:locale" content="de_AT">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="675">
+<meta property="og:image:alt" content="IT-Desk – Deine Systeme. Ein Arbeitsplatz.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="IT-Desk | Sicherer Open-Source Remote Connection Manager">
+<meta name="twitter:description" content="RDP, SSH und Fernwartung zentral verwalten: IT-Desk für Windows, Linux und macOS. Ende-zu-Ende verschlüsselt, im Team zusätzlich quantensicher, ohne Pflichtkonto. Erste Beta in Vorbereitung.">
+<meta name="twitter:image" content="https://schoepf-tirol.at/Project/IT%20Desk/assets/brand/social.png">
+<meta name="twitter:image:alt" content="IT-Desk – Deine Systeme. Ein Arbeitsplatz.">
 <meta name="theme-color" content="#0C1828">
 <link rel="icon" type="image/png" href="assets/brand/favicon-64.png">
 <link rel="apple-touch-icon" href="assets/brand/apple-touch-icon.png">
 <link rel="preload" href="assets/fonts/inter-regular.woff" as="font" type="font/woff" crossorigin>
 <link rel="preload" href="assets/fonts/inter-bold.woff" as="font" type="font/woff" crossorigin>
 <!-- Alles liegt in diesem Ordner: keine externen Schriften, Skripte, Cookies oder Tracker. -->
-<style>
-  /* Inter, dieselbe Schrift wie in IT-Desk (SIL OFL 1.1, siehe assets/fonts/OFL.txt) */
-  @font-face { font-family: "Inter"; font-weight: 400; font-display: swap; src: url("assets/fonts/inter-regular.woff") format("woff"); }
-  @font-face { font-family: "Inter"; font-weight: 600; font-display: swap; src: url("assets/fonts/inter-semibold.woff") format("woff"); }
-  @font-face { font-family: "Inter"; font-weight: 700; font-display: swap; src: url("assets/fonts/inter-bold.woff") format("woff"); }
-
-  :root {
-    /* Markenfarben aus dem Logo-Paket */
-    --navy: #0C1828;
-    --navy-2: #142F50;
-    --line-dark: #1E3350;
-    --blue: #247BCC;
-    --sky: #65B4FF;
-    --paper: #F4F7FA;
-    --white: #FFFFFF;
-    --ink: #0F2238;
-    --ink-soft: #4A5D7C;
-    --mist: #A9B8CC;
-    --line: #DCE3EC;
-    --green: #2E9D5B;
-    --amber: #E9A93A;
-    --red: #C9483F;
-    --font: "Inter", "Segoe UI", system-ui, -apple-system, Arial, sans-serif;
-    --mono: "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace;
-  }
-  *, *::before, *::after { box-sizing: border-box; }
-  html { scroll-padding-top: 80px; scroll-behavior: smooth; }
-  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
-  body { margin: 0; font: 16.5px/1.65 var(--font); color: var(--ink); background: var(--paper); -webkit-font-smoothing: antialiased; }
-  img { max-width: 100%; height: auto; display: block; }
-  a { color: var(--blue); text-underline-offset: 3px; }
-  a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid var(--sky); outline-offset: 3px; }
-  h1, h2, h3 { font-weight: 700; letter-spacing: -.02em; margin: 0; }
-  h2 { font-size: clamp(28px, 3vw, 38px); line-height: 1.15; margin-bottom: 14px; }
-  h3 { font-size: 18.5px; line-height: 1.35; margin-bottom: 6px; letter-spacing: -.01em; }
-  p { margin: 0 0 1em; }
-  code, pre { font-family: var(--mono); font-size: .9em; }
-  .wrap { width: min(1180px, 100% - 48px); margin-inline: auto; }
-  .muted { color: var(--ink-soft); }
-  .skip { position: absolute; left: -9999px; }
-  .skip:focus { left: 16px; top: 16px; z-index: 60; background: var(--white); padding: 8px 14px; }
-
-  /* Hinweis: Stand der Beta */
-  .notice { background: var(--amber); color: #2A1B00; font-size: 14.5px; }
-  .notice .wrap { padding: 8px 0; }
-  .notice a { color: inherit; font-weight: 600; }
-
-  /* Kopfzeile */
-  .top { position: sticky; top: 0; z-index: 50; background: var(--navy); border-bottom: 1px solid var(--line-dark); }
-  .top .wrap { display: flex; align-items: center; height: 62px; gap: 24px; }
-  .top .logo img { height: 28px; width: auto; }
-  .top nav { margin-left: auto; display: flex; align-items: center; gap: 24px; }
-  .top nav a { color: var(--mist); text-decoration: none; font-size: 15px; }
-  .top nav a:hover { color: var(--white); }
-  .top nav .gh { color: var(--white); display: inline-flex; align-items: center; gap: 8px; }
-  .gh svg { width: 17px; height: 17px; fill: currentColor; }
-  @media (max-width: 960px) { .top nav a:not(.gh) { display: none; } }
-
-  /* Kopfbereich */
-  .hero { background: var(--navy); color: var(--white); padding: 72px 0 0; overflow: hidden; }
-  .hero-text { max-width: 760px; }
-  h1 { font-size: clamp(38px, 4.6vw, 60px); line-height: 1.03; letter-spacing: -.03em; margin-bottom: 22px; }
-  .lead { font-size: 19.5px; line-height: 1.55; color: #C9D4E3; margin-bottom: 30px; max-width: 34em; }
-  .actions { display: flex; flex-wrap: wrap; gap: 12px; }
-  .btn { display: inline-flex; align-items: center; gap: 9px; padding: 12px 20px; border-radius: 6px; font-weight: 600; font-size: 15.5px; text-decoration: none; border: 1px solid transparent; }
-  .btn-primary { background: var(--blue); color: var(--white); }
-  .btn-primary:hover { background: #1C64A8; }
-  .btn-ghost { color: var(--white); border-color: #34507A; }
-  .btn-ghost:hover { border-color: var(--sky); }
-  .hero-shot { margin-top: 56px; border-radius: 10px 10px 0 0; border: 1px solid #2A4468; border-bottom: 0; box-shadow: 0 -10px 60px rgba(36, 123, 204, .18); overflow: hidden; }
-
-  /* Ehrlich auf einen Blick: ist / ist nicht */
-  .facts { background: var(--white); border-bottom: 1px solid var(--line); }
-  .facts .wrap { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; }
-  .facts .is, .facts .isnt { padding: 30px 0; }
-  .facts ul { list-style: none; margin: 0; padding: 0; }
-  .facts li { padding: 5px 0 5px 28px; position: relative; }
-  .facts li::before { content: ""; position: absolute; left: 4px; top: 13px; width: 10px; height: 10px; border-radius: 50%; }
-  .facts .is li::before { background: var(--green); }
-  .facts .isnt { border-left: 1px solid var(--line); padding-left: 40px; }
-  .facts .isnt li::before { background: none; border: 2px solid var(--mist); width: 11px; height: 11px; top: 12px; }
-  .facts h2 { font-size: 15px; letter-spacing: 0; color: var(--ink-soft); font-weight: 600; margin: 0 0 6px; }
-  @media (max-width: 760px) { .facts .wrap { grid-template-columns: 1fr; } .facts .isnt { border-left: 0; border-top: 1px solid var(--line); padding-left: 0; } }
-
-  /* Abschnitte */
-  section { padding: 88px 0; }
-  section.white { background: var(--white); }
-  section.dark { background: var(--navy); color: var(--white); }
-  section.dark .muted { color: var(--mist); }
-  section.dark a { color: var(--sky); }
-  .intro { max-width: 46em; font-size: 18px; margin-bottom: 40px; }
-  .split { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 56px; align-items: start; }
-  @media (max-width: 900px) { .split { grid-template-columns: 1fr; gap: 32px; } section { padding: 64px 0; } }
-
-  /* Funktionen: Bildergalerie mit Unterschrift */
-  .gallery { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; }
-  .gallery figure { margin: 0; }
-  .gallery img { border-radius: 8px; border: 1px solid var(--line); background: var(--white); }
-  .gallery figcaption { margin-top: 10px; font-size: 15px; color: var(--ink-soft); }
-  .gallery figcaption b { color: var(--ink); display: block; font-size: 16px; }
-  @media (max-width: 900px) { .gallery { grid-template-columns: 1fr 1fr; } }
-  @media (max-width: 600px) { .gallery { grid-template-columns: 1fr; } }
-
-  .features { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px 40px; margin-top: 56px; }
-  .features p { color: var(--ink-soft); margin: 0; font-size: 15.5px; }
-  @media (max-width: 900px) { .features { grid-template-columns: 1fr 1fr; } }
-  @media (max-width: 600px) { .features { grid-template-columns: 1fr; } }
-
-  /* Sitzungstypen */
-  .types { width: 100%; border-collapse: collapse; }
-  .types th, .types td { text-align: left; vertical-align: top; padding: 16px 0; border-top: 1px solid var(--line-dark); }
-  .types th { width: 28%; padding-right: 24px; font-weight: 600; }
-  .types th span { display: block; font-weight: 400; font-size: 14px; color: var(--mist); }
-  .types td { color: #D5DEEA; }
-  .types .tab { color: var(--white); font-weight: 600; }
-  .types-note { font-size: 14px; color: var(--mist); margin-top: 14px; }
-  @media (max-width: 640px) { .types th, .types td { display: block; width: auto; border: 0; padding: 4px 0; } .types tr { display: block; padding: 12px 0; border-top: 1px solid var(--line-dark); } }
-
-  /* Sicherheit: Gegenüberstellung Rechner / Datenbank */
-  .ledger { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--white); margin-bottom: 48px; }
-  .ledger > div { padding: 24px 26px; }
-  .ledger .server { background: #0F1D30; color: #C9D4E3; }
-  .ledger h3 { font-size: 16px; margin-bottom: 14px; }
-  .ledger .server h3 { color: var(--white); }
-  .ledger dl { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 16px; font-family: var(--mono); font-size: 13.5px; }
-  .ledger dt { color: var(--ink-soft); }
-  .ledger .server dt { color: var(--mist); }
-  .ledger dd { margin: 0; overflow-wrap: anywhere; }
-  .ledger .cipher { color: var(--sky); }
-  .ledger small { display: block; margin-top: 16px; font-family: var(--font); font-size: 13.5px; color: var(--ink-soft); }
-  .ledger .server small { color: var(--mist); }
-  @media (max-width: 760px) { .ledger { grid-template-columns: 1fr; } }
-
-  .sheet { width: 100%; border-collapse: collapse; background: var(--white); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; font-size: 15.5px; }
-  .sheet caption { text-align: left; font-weight: 700; font-size: 20px; padding-bottom: 12px; }
-  .sheet th, .sheet td { text-align: left; vertical-align: top; padding: 14px 18px; border-top: 1px solid var(--line); }
-  .sheet thead th { background: #EAF0F6; border-top: 0; font-size: 14px; color: var(--ink-soft); font-weight: 600; }
-  .sheet tbody th { font-weight: 600; width: 22%; }
-  .sheet td:last-child { color: var(--ink-soft); width: 34%; }
-  @media (max-width: 760px) { .sheet thead { display: none; } .sheet th, .sheet td { display: block; width: auto !important; border: 0; padding: 4px 16px; } .sheet tr { display: block; border-top: 1px solid var(--line); padding: 10px 0; } }
-
-  .honest { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px; margin-top: 56px; }
-  .honest ul { margin: 0; padding-left: 20px; }
-  .honest li { margin-bottom: 8px; }
-  .honest p.muted { font-size: 15px; }
-  @media (max-width: 760px) { .honest { grid-template-columns: 1fr; } }
-
-  /* Technik */
-  .stack { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); border-top: 1px solid var(--line-dark); }
-  .stack dt, .stack dd { padding: 13px 0; border-bottom: 1px solid var(--line-dark); margin: 0; }
-  .stack dt { color: var(--mist); padding-right: 28px; font-size: 15px; }
-  .stack dd { color: var(--white); }
-  .modules { margin-top: 48px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; background: var(--line-dark); border: 1px solid var(--line-dark); border-radius: 8px; overflow: hidden; }
-  .modules div { background: var(--navy); padding: 18px; }
-  .modules code { color: var(--sky); font-size: 13px; display: block; margin-bottom: 4px; }
-  .modules span { color: var(--mist); font-size: 14.5px; }
-  @media (max-width: 900px) { .modules { grid-template-columns: 1fr 1fr; } }
-
-  /* Plugins */
-  .manifest { background: var(--navy); color: #D5DEEA; border-radius: 10px; padding: 22px 24px; overflow-x: auto; font-size: 13.5px; line-height: 1.6; margin: 0; }
-  .manifest .k { color: var(--sky); }
-  .manifest .s { color: #9FD8A8; }
-  .manifest .c { color: #6F86A6; }
-  .steps { counter-reset: step; list-style: none; padding: 0; margin: 24px 0 32px; }
-  .steps li { counter-increment: step; position: relative; padding: 0 0 18px 44px; }
-  .steps li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 28px; height: 28px; border-radius: 50%; background: var(--blue); color: var(--white); font-weight: 700; font-size: 14px; display: grid; place-items: center; }
-  .rules { list-style: none; padding: 0; margin: 0; border-top: 1px solid var(--line); }
-  .rules li { padding: 12px 0; border-bottom: 1px solid var(--line); }
-  .rules b { display: block; }
-  .rules span { color: var(--ink-soft); font-size: 15px; }
-
-  /* Fahrplan */
-  .road { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; }
-  .road h3 { display: flex; align-items: center; gap: 10px; }
-  .road .state { font-size: 13px; font-weight: 600; padding: 2px 9px; border-radius: 99px; background: #E4EBF3; color: var(--ink-soft); }
-  .road .done .state { background: #DDF1E5; color: #1F6E40; }
-  .road .now .state { background: #FBEBCB; color: #6B4A00; }
-  .road ul { padding-left: 20px; margin: 10px 0 0; color: var(--ink-soft); }
-  @media (max-width: 900px) { .road { grid-template-columns: 1fr; } }
-
-  /* Download */
-  .dl { width: 100%; border-collapse: collapse; }
-  .dl th, .dl td { text-align: left; padding: 13px 16px 13px 0; border-bottom: 1px solid var(--line-dark); }
-  .dl thead th { color: var(--mist); font-weight: 600; font-size: 14px; }
-  .dl code { color: var(--white); }
-  .dl .soon { color: var(--amber); white-space: nowrap; }
-  @media (max-width: 760px) { .dl thead { display: none; } .dl td { display: block; border: 0; padding: 2px 0; } .dl tr { display: block; border-bottom: 1px solid var(--line-dark); padding: 10px 0; } }
-
-  /* Fragen */
-  .faq details { border-bottom: 1px solid var(--line); padding: 4px 0; }
-  .faq summary { cursor: pointer; font-weight: 600; padding: 12px 0; list-style-position: outside; }
-  .faq details p { color: var(--ink-soft); margin: 0 0 14px; max-width: 48em; }
-
-  footer { background: var(--navy); color: var(--mist); padding: 36px 0; font-size: 14.5px; }
-  footer .wrap { display: flex; flex-wrap: wrap; gap: 16px 28px; align-items: center; }
-  footer a { color: var(--sky); }
-  footer .credit { margin-left: auto; color: var(--mist); text-decoration: none; }
-</style>
+<link rel="stylesheet" href="assets/base.css">
+<link rel="stylesheet" href="assets/design.css">
+<link rel="stylesheet" href="assets/motion.css">
+<script src="assets/interactions.js" defer></script>
+<script src="assets/motion.js" defer></script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": "https://schoepf-tirol.at/Project/IT%20Desk/#website",
+      "url": "https://schoepf-tirol.at/Project/IT%20Desk/",
+      "name": "IT-Desk",
+      "inLanguage": "de"
+    },
+    {
+      "@type": "WebPage",
+      "@id": "https://schoepf-tirol.at/Project/IT%20Desk/#webpage",
+      "url": "https://schoepf-tirol.at/Project/IT%20Desk/",
+      "name": "IT-Desk | Sicherer Open-Source Remote Connection Manager",
+      "description": "RDP, SSH und Fernwartung zentral verwalten: IT-Desk für Windows, Linux und macOS. Ende-zu-Ende verschlüsselt, im Team zusätzlich quantensicher, ohne Pflichtkonto. Erste Beta in Vorbereitung.",
+      "inLanguage": "de",
+      "isPartOf": {
+        "@id": "https://schoepf-tirol.at/Project/IT%20Desk/#website"
+      },
+      "about": {
+        "@id": "https://schoepf-tirol.at/Project/IT%20Desk/#software"
+      }
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://schoepf-tirol.at/Project/IT%20Desk/#software",
+      "name": "IT-Desk",
+      "url": "https://schoepf-tirol.at/Project/IT%20Desk/",
+      "description": "Quelloffener Remote Connection Manager mit Ende-zu-Ende verschlüsselter Verwaltung von RDP, SSH und weiteren Verbindungen. Erste öffentliche Beta in Vorbereitung; noch kein Download verfügbar.",
+      "applicationCategory": "UtilitiesApplication",
+      "operatingSystem": "Windows, Linux, macOS",
+      "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+      "isAccessibleForFree": true,
+      "image": "https://schoepf-tirol.at/Project/IT%20Desk/assets/brand/social.png",
+      "screenshot": "https://schoepf-tirol.at/Project/IT%20Desk/assets/screenshots/hauptfenster.webp",
+      "featureList": [
+        "RDP und SSH in Tabs",
+        "Ende-zu-Ende verschlüsselte Zugangsdaten",
+        "Lokale Datei oder eigener Team-Server",
+        "Quantensicherer Schlüsselaustausch im Team (X25519 + ML-KEM-768)",
+        "Sitzungen in eigene Fenster abdocken, auch auf einen zweiten Bildschirm",
+        "Import aus Remote Desktop Manager mit Vorschau",
+        "Erweiterbare Sitzungstypen mit Plugins"
+      ],
+      "subjectOf": {
+        "@id": "https://schoepf-tirol.at/Project/IT%20Desk/#source"
+      }
+    },
+    {
+      "@type": "SoftwareSourceCode",
+      "@id": "https://schoepf-tirol.at/Project/IT%20Desk/#source",
+      "name": "IT-Desk Quellcode",
+      "codeRepository": "https://github.com/Zenutrix/IT-Desk",
+      "programmingLanguage": "C#",
+      "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+      "targetProduct": {
+        "@id": "https://schoepf-tirol.at/Project/IT%20Desk/#software"
+      }
+    }
+  ]
+}
+</script>
 </head>
 <body>
 <a class="skip" href="#inhalt">Zum Inhalt springen</a>
@@ -220,14 +104,15 @@
   <symbol id="i-github" viewBox="0 0 16 16"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></symbol>
 </svg>
 
-<div class="notice"><div class="wrap">Die erste Beta ist in Vorbereitung und noch nicht zum Download verfügbar. <a href="#download">Was kommt</a></div></div>
+<div class="notice"><div class="wrap"><span>BETA 0.1.0 / IN VORBEREITUNG</span><a href="#download">Zum aktuellen Stand ↗</a></div></div>
 
 <header class="top">
   <div class="wrap">
-    <a class="logo" href="#"><img src="assets/brand/IT-Desk-horizontal-hell.svg" alt="IT-Desk" width="110" height="28"></a>
-    <nav aria-label="Hauptnavigation">
-      <a href="#funktionen">Funktionen</a>
+    <a class="logo" href="#"><img src="assets/brand/IT-Desk-horizontal-hell.svg" alt="IT-Desk" width="600" height="152"></a>
+    <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="main-nav" hidden>Menü <span aria-hidden="true">☰</span></button>
+    <nav id="main-nav" aria-label="Hauptnavigation">
       <a href="#sicherheit">Sicherheit</a>
+      <a href="#funktionen">Funktionen</a>
       <a href="#technik">Technik</a>
       <a href="#plugins">Plugins</a>
       <a href="#download">Download</a>
@@ -240,69 +125,129 @@
 <main id="inhalt">
   <div class="hero">
     <div class="wrap">
-      <div class="hero-text">
-        <h1>Deine Systeme.<br>Ein Arbeitsplatz.</h1>
-        <p class="lead">IT-Desk bündelt RDP, SSH, Weboberflächen und Fernwartung in einem Fenster. Deine Zugänge liegen verschlüsselt in einer Datei oder im Team auf deinem eigenen Datenbankserver. Was IT-Desk dabei genau tut, steht auf dieser Seite.</p>
-        <div class="actions">
-          <a class="btn btn-primary" href="#sicherheit">So schützt IT-Desk deine Daten</a>
-          <a class="btn btn-ghost" href="https://github.com/Zenutrix/IT-Desk"><svg class="gh" aria-hidden="true" style="width:17px;height:17px;fill:currentColor"><use href="#i-github"/></svg>Quellcode lesen</a>
-        </div>
+      <div class="hero-heading">
+        <div><p class="eyebrow">IT-DESK / OPEN-SOURCE REMOTE CONNECTION MANAGER</p><h1>Von hier aus<span>.</span></h1></div>
+        <img class="hero-mark" src="assets/brand/IT-Desk-signet-hell.svg" alt="" width="128" height="128">
       </div>
-      <img class="hero-shot" src="assets/screenshots/hauptfenster.png" width="1440" height="900"
-           alt="IT-Desk-Hauptfenster: Ordnerbaum mit Kunden und Servern links, Übersicht mit Einträgen nach Typ rechts">
+      <div class="hero-intro"><p>Der Arbeitsplatz für deine Infrastruktur.<br><span>RDP, SSH und Fernwartung. Ende-zu-Ende verschlüsselt.</span></p><a class="text-link" href="#sicherheit">Deine Daten bleiben deine <span aria-hidden="true">↘</span></a></div>
+      <section class="workspace" id="workspace" aria-labelledby="workspace-title">
+        <div class="workspace-console">
+          <div class="workspace-side">
+            <div class="console-label"><span class="status-dot" aria-hidden="true"></span> EIN BLICK IN IT-DESK</div>
+            <h2 id="workspace-title">Womit fängst<br>du an?</h2>
+            <div class="view-switch" role="group" aria-label="Produktansicht wählen" hidden>
+              <button type="button" data-view="hauptfenster" aria-pressed="true"><span class="view-number">01</span><span><b>Überblick behalten</b><small>Kunden, Geräte, Verbindungen</small></span><span class="view-arrow" aria-hidden="true">↗</span></button>
+              <button type="button" data-view="terminal" aria-pressed="false"><span class="view-number">02</span><span><b>Direkt ins Terminal</b><small>SSH direkt im Tab</small></span><span class="view-arrow" aria-hidden="true">↗</span></button>
+              <button type="button" data-view="hell" aria-pressed="false"><span class="view-number">03</span><span><b>Die Ansicht wechseln</b><small>Auch im hellen Design</small></span><span class="view-arrow" aria-hidden="true">↗</span></button>
+            </div>
+            <div class="console-note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6Z"/><path d="m8 12 3 3 5-6"/></svg><span>Zugangsdaten verschlüsselt.<br>Auch auf deinem Team-Server.</span></div>
+          </div>
+          <figure class="product-frame">
+            <div class="product-screen"><img id="product-image" src="assets/screenshots/hauptfenster.webp" width="1440" height="900" alt="IT-Desk-Hauptfenster: Ordnerbaum mit Kunden und Servern links, Übersicht mit Einträgen rechts" fetchpriority="high" decoding="async"></div>
+            <figcaption><span id="product-caption" aria-live="polite">01 / Deine Verbindungen, nach Kunden und Geräten geordnet.</span><button class="expand-view" type="button" hidden>Vergrößern <span aria-hidden="true">↗</span></button></figcaption>
+          </figure>
+        </div>
+        <div class="workspace-bottom"><svg class="connection-trace" viewBox="0 0 1000 60" preserveAspectRatio="none" aria-hidden="true"><path class="trace-base" pathLength="1000" d="M0 5H180L205 30H780L805 55H1000"/><path class="trace-packet" pathLength="1000" d="M0 5H180L205 30H780L805 55H1000"/></svg><span>ECHTE OBERFLÄCHE. ERFUNDENE DEMO-DATEN.</span><a href="https://github.com/Zenutrix/IT-Desk">Quellcode ansehen <span aria-hidden="true">↗</span></a><button class="motion-toggle" type="button" aria-pressed="false" hidden>Animationen pausieren</button><span>WINDOWS / LINUX / macOS</span></div>
+      </section>
     </div>
   </div>
 
-  <div class="facts">
+  <div class="trust-band"><div class="wrap"><p><span>01 / SCHUTZ</span>Ende-zu-Ende verschlüsselt</p><p><span>02 / KONTROLLE</span>Deine Datei. Dein Server.</p><p><span>03 / TRANSPARENZ</span>Quelloffen. GPL-3.0.</p><a href="#sicherheit">Das Sicherheitsmodell <span aria-hidden="true">↓</span></a></div></div>
+
+  <section id="sicherheit" class="white" aria-labelledby="sicherheit-titel">
     <div class="wrap">
-      <div class="is">
-        <h2>IT-Desk ist</h2>
-        <ul>
-          <li>native Software für Windows, Linux und macOS</li>
-          <li>quelloffen unter der GPL-3.0, kostenlos auch in Firmen</li>
-          <li>Ende-zu-Ende verschlüsselt, auch Hosts und Ordnernamen</li>
-          <li>mit Plugins um eigene Sitzungstypen erweiterbar</li>
-        </ul>
+      <div class="security-layout">
+        <div class="security-story">
+          <p class="section-index">01 / DIE VERTRAUENSGRENZE</p>
+          <h2 id="sicherheit-titel">Hier hört<br>der Klartext auf<span>.</span></h2>
+          <p class="intro muted">IT-Desk verschlüsselt deine Zugangsdaten auf deinem Rechner, bevor sie gespeichert werden. Auch Hosts, Benutzernamen und Ordnernamen.</p>
+          <p class="security-footnote">Der Server speichert den verschlüsselten Datensatz. Den Inhalt öffnet dein Client mit dem passenden Schlüssel. Im Team ist der Schlüsselaustausch zusätzlich gegen künftige Quantencomputer abgesichert.</p>
+          <a class="text-link" href="#security-limits">Schutz und Grenzen verstehen <span aria-hidden="true">↘</span></a>
+        </div>
+        <div class="vault-demo" aria-label="Illustration des verschlüsselten Datensatzes">
+          <div class="vault-header"><span>DATENSATZ / alpha-dc01</span><span>ILLUSTRATION</span></div>
+          <div class="vault-fields" role="group" aria-label="Demo-Feld auswählen" hidden>
+            <button type="button" data-field="name" aria-pressed="true">Name</button><button type="button" data-field="host" aria-pressed="false">Host</button><button type="button" data-field="user" aria-pressed="false">Benutzer</button>
+          </div>
+          <div class="vault-source"><span>AUF DEINEM RECHNER</span><strong id="vault-value">alpha-dc01</strong><small id="vault-field-label">Name des Eintrags</small></div>
+          <div class="vault-boundary" aria-hidden="true"><i></i><span>↓</span><b>XChaCha20-Poly1305</b><i></i></div>
+          <div class="vault-destination"><span>IN DER DATENBANK / FELD „data“</span><code>8f3a91c2 e07b4d55 a1f0c94e<br>2b7d0a63 f81c5e29 6d04bc82<br><span>… verschlüsselter Datensatz …</span></code></div>
+          <p id="vault-explanation" aria-live="polite">Der Name steckt gemeinsam mit Host, Benutzer und Passwort im verschlüsselten Datensatz.</p>
+          <div class="vault-footer">SCHEMATISCHE DARSTELLUNG / KEINE LIVE-VERSCHLÜSSELUNG</div>
+        </div>
       </div>
-      <div class="isnt">
-        <h2>IT-Desk ist nicht</h2>
-        <ul>
-          <li>eine Webseite im Fenster</li>
-          <li>an ein Konto oder eine Cloud gebunden</li>
-          <li>mit Telemetrie oder Trackern versehen</li>
-          <li>fertig: es ist eine Beta, Rückmeldungen sind willkommen</li>
-        </ul>
+      <div class="security-principles"><div><span class="principle-number">LOKAL</span><h3>Dein Speicher.</h3><p>Eine verschlüsselte .itdesk-Datei oder dein eigener PostgreSQL- beziehungsweise SQL-Server.</p></div><div><span class="principle-number">UNABHÄNGIG</span><h3>Deine Entscheidung.</h3><p>Kein Pflichtkonto beim Hersteller, keine Hersteller-Cloud und keine Telemetrie.</p></div><div><span class="principle-number">ÜBERPRÜFBAR</span><h3>Offener Quellcode.</h3><p>Verfahren und Grenzen sind öffentlich. Die Beta ist noch nicht extern sicherheitsgeprüft.</p></div></div>
+
+      <details class="security-details"><summary>Die Kryptografie im Detail <span>Verfahren, Schlüssel &amp; Schutzmechanismen</span></summary>
+      <table class="sheet">
+        <caption>Verfahren im Einzelnen</caption>
+        <thead><tr><th scope="col">Bereich</th><th scope="col">Verfahren</th><th scope="col">Wozu</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Inhalte</th><td>XChaCha20-Poly1305 mit 192-Bit-Zufallsnonce; Zweck und Datensatz-ID als zusätzliche Authentifizierungsdaten</td><td>Verschlüsselt und schützt vor Manipulation; verschlüsselte Datensätze lassen sich nicht unbemerkt vertauschen.</td></tr>
+          <tr><th scope="row">Eigene Datei</th><td>Argon2id (64 MiB Speicher, 3 Durchläufe) leitet aus dem Master-Passwort den Schlüssel ab, der den Datei-Schlüssel verpackt</td><td>Macht das Durchprobieren von Passwörtern teuer.</td></tr>
+          <tr><th scope="row">Team</th><td>Der Team-Schlüssel wird je Person verpackt, hybrid mit X25519 und ML-KEM-768 (FIPS 203), danach HKDF-SHA256 und XChaCha20-Poly1305</td><td>Keine gemeinsamen Passwörter; Zugang lässt sich pro Person entziehen. Auch wer heute mitschneidet, um später mit einem Quantencomputer zu entschlüsseln, geht leer aus.</td></tr>
+          <tr><th scope="row">Administratoren</th><td>Doppelte Signaturen mit Ed25519 und ML-DSA-65 (FIPS 204) über Schlüsselkette und öffentliche Schlüssel; neue Administratoren werden per Fingerabdruck bestätigt</td><td>Ein untergeschobener Team-Schlüssel wird erkannt und abgelehnt, auch wenn jemand mit Datenbankrechten mithilft.</td></tr>
+          <tr><th scope="row">Datenbank-Login</th><td>Das Login-Passwort wird aus deinem Passwort abgeleitet; der Server bekommt nie dein eigentliches Passwort</td><td>Wer die Datenbank verwaltet, kann damit deinen privaten Schlüssel nicht öffnen.</td></tr>
+          <tr><th scope="row">Rechte</th><td>Ordnerrechte setzt die Datenbank selbst durch (Rollen und Zeilenfilter)</td><td>Eine manipulierte App bekommt trotzdem nur, was sie sehen darf.</td></tr>
+          <tr><th scope="row">Gegenstellen</th><td>SSH-Host-Schlüssel und RDP-Zertifikate werden gemerkt und bei Änderung gemeldet</td><td>Erkennt umgeleitete Verbindungen.</td></tr>
+          <tr><th scope="row">Updates</th><td>Release-Manifest mit Ed25519 signiert, jede Datei per SHA-256 geprüft, kein Downgrade</td><td>Installiert nur echte Updates; der öffentliche Schlüssel ist fest in der App.</td></tr>
+          <tr><th scope="row">Umstellung</th><td>Bestehende Konten bekommen beim nächsten Anmelden ihre quantensicheren Schlüssel; danach nimmt das Team nur noch hybrid verpackte Schlüssel an</td><td>Kein Zurückfallen auf das ältere Verfahren, auch nicht durch eine manipulierte Datenbank.</td></tr>
+          <tr><th scope="row">Bibliothek</th><td>NSec auf libsodium, BouncyCastle für ML-KEM und ML-DSA</td><td>Geprüfte Implementierungen, keine selbst gebaute Kryptografie.</td></tr>
+        </tbody>
+      </table>
+      </details>
+
+      <div class="honest" id="security-limits">
+        <div>
+          <h3>Was ein Datenbankbetreiber sieht</h3>
+          <ul>
+            <li>Anmeldenamen und Rollen der Benutzer</li>
+            <li>wie viele Einträge und Ordner es gibt, ihre IDs und Größen</li>
+            <li>welcher Eintrag in welchem Ordner liegt und wer welchen Ordner sehen darf, damit die Datenbank Rechte durchsetzen kann</li>
+            <li>wann wer etwas geändert hat (Protokoll mit IDs, ohne Namen)</li>
+          </ul>
+        </div>
+        <div>
+          <h3>Wo die Grenzen liegen</h3>
+          <ul>
+            <li>Wer deinen Rechner kontrolliert, während die Datenquelle offen ist, kommt an die Daten.</li>
+            <li>Wer die Datenbank verwaltet, kann Daten nicht lesen, aber löschen oder den Zugang sperren. Mach Sicherungen.</li>
+            <li>Vergisst du das Master-Passwort deiner Datei, gibt es keinen Weg zurück. Im Team kann ein Administrator dein Passwort zurücksetzen.</li>
+            <li>IT-Desk ist eine Beta und noch nicht extern geprüft.</li>
+          </ul>
+          <p class="muted">Sicherheitslücke gefunden? Bitte nicht als öffentliches Issue melden, sondern vertraulich über GitHub (Security → Report a vulnerability).</p>
+        </div>
       </div>
     </div>
-  </div>
+  </section>
 
   <section id="funktionen" aria-labelledby="funktionen-titel">
     <div class="wrap">
-      <h2 id="funktionen-titel">Was IT-Desk kann</h2>
+      <p class="section-index">02 / IM ALLTAG</p><h2 id="funktionen-titel">Vom Kundenbaum<br>bis zur Kommandozeile.</h2>
       <p class="intro muted">Links der Baum mit Kunden, Standorten und Geräten, rechts die Sitzungen in Tabs. Alle Bilder zeigen erfundene Demo-Daten.</p>
       <div class="gallery">
         <figure>
-          <img src="assets/screenshots/terminal.png" width="1440" height="900" loading="lazy" alt="SSH-Sitzung im Tab mit farbigem Terminal">
+          <img src="assets/screenshots/terminal.webp" width="1440" height="900" loading="lazy" decoding="async" alt="SSH-Sitzung im Tab mit farbigem Terminal">
           <figcaption><b>Terminal im Tab</b>SSH mit Jump-Hosts, Agent und Port-Weiterleitung. Eigener Emulator, Syntax-Hervorhebung, Befehlsbausteine.</figcaption>
         </figure>
         <figure>
-          <img src="assets/screenshots/neuer-eintrag.png" width="1440" height="900" loading="lazy" alt="Dialog „Neuer Eintrag“ mit Kategorien und Sitzungstypen">
+          <img src="assets/screenshots/neuer-eintrag.webp" width="1440" height="900" loading="lazy" decoding="async" alt="Dialog „Neuer Eintrag“ mit Kategorien und Sitzungstypen">
           <figcaption><b>Über 25 Sitzungstypen</b>Von RDP bis kubectl exec, dazu eigene Typen über Plugins.</figcaption>
         </figure>
         <figure>
-          <img src="assets/screenshots/eintrag-bearbeiten.png" width="1440" height="900" loading="lazy" alt="Sitzungseditor mit Verbindung, Anmeldung und Optionen">
+          <img src="assets/screenshots/eintrag-bearbeiten.webp" width="1440" height="900" loading="lazy" decoding="async" alt="Sitzungseditor mit Verbindung, Anmeldung und Optionen">
           <figcaption><b>Klare Einträge</b>Host, Anmeldung, Einmalcode (OTP), VPN vorab und Wake-on-LAN je Sitzung.</figcaption>
         </figure>
         <figure>
-          <img src="assets/screenshots/server-einrichten.png" width="1440" height="900" loading="lazy" alt="Assistent zum Einrichten eines Team-Servers">
+          <img src="assets/screenshots/server-einrichten.webp" width="1440" height="900" loading="lazy" decoding="async" alt="Assistent zum Einrichten eines Team-Servers">
           <figcaption><b>Team-Server in Minuten</b>PostgreSQL oder SQL Server. Der Assistent richtet Schema, Rollen und den ersten Administrator ein.</figcaption>
         </figure>
         <figure>
-          <img src="assets/screenshots/datenquellen.png" width="1440" height="900" loading="lazy" alt="Datenquellen-Auswahl mit lokalen Dateien und Team-Datenbanken">
+          <img src="assets/screenshots/datenquellen.webp" width="1440" height="900" loading="lazy" decoding="async" alt="Datenquellen-Auswahl mit lokalen Dateien und Team-Datenbanken">
           <figcaption><b>Mehrere Datenquellen</b>Eigene Datei und Team-Datenbanken nebeneinander, mit Erreichbarkeit auf einen Blick.</figcaption>
         </figure>
         <figure>
-          <img src="assets/screenshots/hell.png" width="1440" height="900" loading="lazy" alt="IT-Desk im hellen Design">
+          <img src="assets/screenshots/hell.webp" width="1440" height="900" loading="lazy" decoding="async" alt="IT-Desk im hellen Design">
           <figcaption><b>Hell und dunkel</b>Folgt dem System oder fest eingestellt.</figcaption>
         </figure>
       </div>
@@ -310,9 +255,12 @@
       <div class="features">
         <div><h3>RDP eingebettet</h3><p>Desktop passt sich dem Tab an, NLA mit Kerberos oder NTLM, Zwischenablage, HiDPI. Gateway, Drucker und mehrere Monitore starten mstsc oder FreeRDP.</p></div>
         <div><h3>Offline weiterarbeiten</h3><p>Mit Team-Server hältst du eine verschlüsselte lokale Kopie. Fällt der Server aus, liest du weiter; abgeglichen wird danach.</p></div>
-        <div><h3>Import aus RDM</h3><p>Liest einen Remote-Desktop-Manager-Export. Die Vorschau zeigt jeden Eintrag mit Ampel und allen Problemen, bevor etwas übernommen wird.</p></div>
+        <div><h3>Import aus RDM</h3><p>Liest einen Remote-Desktop-Manager-Export, auf Wunsch mit Passwörtern und Domänen aus dem CSV-Export. Die Vorschau zeigt jeden Eintrag mit Ampel und allen Problemen, bevor etwas übernommen wird. Auch Tausende Einträge auf einmal.</p></div>
         <div><h3>Rechte pro Ordner</h3><p>Im Team legst du fest, wer welchen Ordner sieht oder ändert. Die Datenbank setzt das selbst durch, nicht nur die App.</p></div>
         <div><h3>Protokoll mit Kette</h3><p>Jede Änderung im Team wird protokolliert. Die Einträge sind verkettet, nachträgliche Manipulation fällt auf.</p></div>
+        <div><h3>Abdocken auf den zweiten Bildschirm</h3><p>Zieh einen Tab aus dem Fenster, und die Sitzung läuft in einem eigenen Fenster weiter. Ein Klick holt sie zurück, ohne dass die Verbindung abreißt.</p></div>
+        <div><h3>Dateien mit Warteschlange</h3><p>SFTP und FTP übertragen in einer Warteschlange, setzen abgebrochene Übertragungen fort und ändern Rechte per chmod.</p></div>
+        <div><h3>Flüssig auch mit vielen Einträgen</h3><p>Gezeichnet wird per Grafikkarte: Direct3D unter Windows, Metal unter macOS, OpenGL unter Linux. Der Baum bleibt auch bei Tausenden Einträgen schnell.</p></div>
         <div><h3>Für verwaltete Umgebungen</h3><p>Per Intune oder GPO lassen sich Updates abschalten, der Kanal vorgeben oder eine Version festlegen.</p></div>
       </div>
     </div>
@@ -338,89 +286,21 @@
     </div>
   </section>
 
-  <section id="sicherheit" class="white" aria-labelledby="sicherheit-titel">
-    <div class="wrap">
-      <h2 id="sicherheit-titel">Sicherheit, offen gelegt</h2>
-      <p class="intro muted">IT-Desk verschlüsselt alles auf deinem Rechner, bevor es gespeichert oder verschickt wird. Hier steht, womit, was ein Datenbankbetreiber trotzdem sieht und wo die Grenzen liegen. Der Quellcode zu jeder Zeile ist öffentlich.</p>
-
-      <div class="ledger" role="group" aria-label="Derselbe Eintrag auf deinem Rechner und in der Datenbank">
-        <div>
-          <h3>Auf deinem Rechner</h3>
-          <dl>
-            <dt>Name</dt><dd>alpha-dc01</dd>
-            <dt>Host</dt><dd>10.20.0.11</dd>
-            <dt>Benutzer</dt><dd>ALPHA\admin</dd>
-            <dt>Passwort</dt><dd>••••••••••</dd>
-            <dt>Ordner</dt><dd>Kunde Alpha › Server</dd>
-          </dl>
-          <small>Entschlüsselt nur im Arbeitsspeicher, solange die Datenquelle offen ist.</small>
-        </div>
-        <div class="server">
-          <h3>In der Datenbank</h3>
-          <dl>
-            <dt>id</dt><dd>3f2c…9a41</dd>
-            <dt>folder_id</dt><dd>b71e…02cd</dd>
-            <dt>updated_at</dt><dd>2026-12-09 14:02</dd>
-            <dt>data</dt><dd class="cipher">8f3a91c2e07b4d55a1f0c94e2b7d0a63f81c5e29…</dd>
-          </dl>
-          <small>Kein Klartext, kein Schlüssel. Name, Host, Benutzer und Passwort stecken gemeinsam im verschlüsselten Feld.</small>
-        </div>
-      </div>
-
-      <table class="sheet">
-        <caption>Verfahren im Einzelnen</caption>
-        <thead><tr><th scope="col">Bereich</th><th scope="col">Verfahren</th><th scope="col">Wozu</th></tr></thead>
-        <tbody>
-          <tr><th scope="row">Inhalte</th><td>XChaCha20-Poly1305 mit 192-Bit-Zufallsnonce; Zweck und Datensatz-ID als zusätzliche Authentifizierungsdaten</td><td>Verschlüsselt und schützt vor Manipulation; verschlüsselte Datensätze lassen sich nicht unbemerkt vertauschen.</td></tr>
-          <tr><th scope="row">Eigene Datei</th><td>Argon2id (64 MiB Speicher, 3 Durchläufe) leitet aus dem Master-Passwort den Schlüssel ab, der den Datei-Schlüssel verpackt</td><td>Macht das Durchprobieren von Passwörtern teuer.</td></tr>
-          <tr><th scope="row">Team</th><td>Jede Person hat ein X25519-Schlüsselpaar. Der Team-Schlüssel wird je Person verpackt: X25519, HKDF-SHA256, XChaCha20-Poly1305</td><td>Keine gemeinsamen Passwörter; Zugang lässt sich pro Person entziehen.</td></tr>
-          <tr><th scope="row">Administratoren</th><td>Ed25519-Signaturen über Schlüsselkette und öffentliche Schlüssel; neue Administratoren werden per Fingerabdruck bestätigt</td><td>Ein untergeschobener Team-Schlüssel wird erkannt und abgelehnt, auch wenn jemand mit Datenbankrechten mithilft.</td></tr>
-          <tr><th scope="row">Datenbank-Login</th><td>Das Login-Passwort wird aus deinem Passwort abgeleitet; der Server bekommt nie dein eigentliches Passwort</td><td>Wer die Datenbank verwaltet, kann damit deinen privaten Schlüssel nicht öffnen.</td></tr>
-          <tr><th scope="row">Rechte</th><td>Ordnerrechte setzt die Datenbank selbst durch (Rollen und Zeilenfilter)</td><td>Eine manipulierte App bekommt trotzdem nur, was sie sehen darf.</td></tr>
-          <tr><th scope="row">Gegenstellen</th><td>SSH-Host-Schlüssel und RDP-Zertifikate werden gemerkt und bei Änderung gemeldet</td><td>Erkennt umgeleitete Verbindungen.</td></tr>
-          <tr><th scope="row">Updates</th><td>Release-Manifest mit Ed25519 signiert, jede Datei per SHA-256 geprüft, kein Downgrade</td><td>Installiert nur echte Updates; der öffentliche Schlüssel ist fest in der App.</td></tr>
-          <tr><th scope="row">Bibliothek</th><td>NSec auf libsodium</td><td>Geprüfte Implementierungen, keine selbst gebaute Kryptografie.</td></tr>
-        </tbody>
-      </table>
-
-      <div class="honest">
-        <div>
-          <h3>Was ein Datenbankbetreiber sieht</h3>
-          <ul>
-            <li>Anmeldenamen und Rollen der Benutzer</li>
-            <li>wie viele Einträge und Ordner es gibt, ihre IDs und Größen</li>
-            <li>welcher Eintrag in welchem Ordner liegt und wer welchen Ordner sehen darf, damit die Datenbank Rechte durchsetzen kann</li>
-            <li>wann wer etwas geändert hat (Protokoll mit IDs, ohne Namen)</li>
-          </ul>
-        </div>
-        <div>
-          <h3>Wo die Grenzen liegen</h3>
-          <ul>
-            <li>Wer deinen Rechner kontrolliert, während die Datenquelle offen ist, kommt an die Daten.</li>
-            <li>Wer die Datenbank verwaltet, kann Daten nicht lesen, aber löschen oder den Zugang sperren. Mach Sicherungen.</li>
-            <li>Vergisst du das Master-Passwort deiner Datei, gibt es keinen Weg zurück. Im Team kann ein Administrator dein Passwort zurücksetzen.</li>
-            <li>IT-Desk ist eine Beta und noch nicht extern geprüft.</li>
-          </ul>
-          <p class="muted">Sicherheitslücke gefunden? Bitte nicht als öffentliches Issue melden, sondern vertraulich über GitHub (Security → Report a vulnerability).</p>
-        </div>
-      </div>
-    </div>
-  </section>
-
   <section id="technik" class="dark" aria-labelledby="technik-titel">
     <div class="wrap">
       <div class="split">
         <div>
-          <h2 id="technik-titel">Native Software, keine Webseite im Fenster</h2>
+          <p class="section-index">03 / UNTER DER HAUBE</p><h2 id="technik-titel">Maschinencode.<br>Kein Umweg.</h2>
           <p class="muted">IT-Desk ist mit .NET als Native AOT kompiliert: eine fertige Maschinencode-Datei, kein Interpreter, kein eingebauter Browser für die Oberfläche. Das Ziel ist wenig Speicher, wenig CPU und ein schneller Start. Die Installationsgröße ist dafür zweitrangig.</p>
-          <p class="muted">Über 650 automatische Tests sichern das ab; die Team-Server-Szenarien laufen gegen echte PostgreSQL- und SQL-Server-Instanzen.</p>
+          <p class="muted">Über 770 automatische Tests sichern das ab; die Team-Server-Szenarien laufen gegen echte PostgreSQL- und SQL-Server-Instanzen.</p>
         </div>
         <dl class="stack">
           <dt>Sprache und Oberfläche</dt><dd>C# und .NET 10, Avalonia, Native AOT</dd>
           <dt>RDP</dt><dd>IronRDP, eingebettet</dd>
           <dt>SSH und SFTP</dt><dd>SSH.NET</dd>
           <dt>Terminal</dt><dd>Eigener VT100- und xterm-Emulator</dd>
-          <dt>Kryptografie</dt><dd>NSec und libsodium</dd>
+          <dt>Darstellung</dt><dd>GPU: Direct3D (ANGLE), Metal, OpenGL</dd>
+          <dt>Kryptografie</dt><dd>NSec und libsodium, BouncyCastle (ML-KEM, ML-DSA)</dd>
           <dt>Datenablage</dt><dd>.itdesk-Datei (SQLite), PostgreSQL 14–18, SQL Server 2016 SP1–2025</dd>
           <dt>Updates</dt><dd>Velopack, signiert mit Ed25519</dd>
           <dt>Konto, Cloud, Tracker</dt><dd>Keine</dd>
@@ -441,7 +321,7 @@
 
   <section id="plugins" aria-labelledby="plugins-titel">
     <div class="wrap">
-      <h2 id="plugins-titel">Plugins für eigene Sitzungstypen</h2>
+      <p class="section-index">04 / WEITERGEDACHT</p><h2 id="plugins-titel">Platz für dein Werkzeug.</h2>
       <p class="intro muted">Dir fehlt ein Programm? Ein Plugin bringt es als neuen Sitzungstyp in IT-Desk, ohne dass jemand IT-Desk selbst ändern muss. Plugins sind Manifeste: eine JSON-Datei mit Feldern und einem Programmaufruf. Sie enthalten keinen Code, deshalb kannst du jedes Plugin vollständig lesen, bevor du es aktivierst.</p>
       <div class="split">
         <div>
@@ -493,12 +373,12 @@
 
   <section id="fahrplan" class="white" aria-labelledby="fahrplan-titel">
     <div class="wrap">
-      <h2 id="fahrplan-titel">Wo IT-Desk gerade steht</h2>
+      <p class="section-index">05 / DER NÄCHSTE SCHRITT</p><h2 id="fahrplan-titel">Gute Software wächst.</h2>
       <p class="intro muted">Die Grundfunktionen laufen im Alltag. Vor der ersten öffentlichen Beta werden Installer und automatische Updates abgeschlossen.</p>
       <div class="road">
         <div class="done">
           <h3>Entwicklung <span class="state">Erledigt</span></h3>
-          <ul><li>RDP und SSH direkt in Tabs</li><li>Verschlüsselte Datei und Team-Server</li><li>Über 25 Sitzungstypen</li><li>Import aus RDM, Plugins (Manifeste)</li></ul>
+          <ul><li>RDP und SSH direkt in Tabs, abdockbar</li><li>Verschlüsselte Datei und Team-Server mit Offline-Kopie</li><li>Quantensicherer Schlüsselaustausch im Team</li><li>Über 25 Sitzungstypen, Plugins (Manifeste)</li><li>Import aus RDM mit Passwörtern aus CSV</li><li>SFTP mit Warteschlange, Dateianhänge je Eintrag</li></ul>
         </div>
         <div class="now">
           <h3>Beta 0.1.0 <span class="state">In Vorbereitung</span></h3>
@@ -506,7 +386,7 @@
         </div>
         <div>
           <h3>Danach <span class="state">Geplant</span></h3>
-          <ul><li>Plugin-Programme</li><li>SFTP mit Warteschlange und Fortsetzen</li><li>Anhänge an Dokumenten</li><li>Version 1.0 mit stabilem Update-Kanal</li></ul>
+          <ul><li>Plugin-Programme</li><li>Externe Sicherheitsprüfung</li><li>Signierter Windows-Installer (SmartScreen)</li><li>Version 1.0 mit stabilem Update-Kanal</li></ul>
         </div>
       </div>
     </div>
@@ -514,7 +394,7 @@
 
   <section id="download" class="dark" aria-labelledby="download-titel">
     <div class="wrap">
-      <h2 id="download-titel">Download</h2>
+      <p class="section-index">06 / BALD AUF DEINEM DESKTOP</p><h2 id="download-titel">Der nächste Zugriff<br>beginnt hier.</h2>
       <p class="intro muted">Die erste Beta ist noch nicht veröffentlicht. Diese Pakete wird es geben:</p>
       <table class="dl">
         <thead><tr><th scope="col">System</th><th scope="col">Paket</th><th scope="col">Stand</th></tr></thead>
@@ -536,7 +416,8 @@
         <details><summary>Was kostet IT-Desk?</summary><p>Nichts. IT-Desk ist quelloffen unter der GNU General Public License v3.0. Du darfst es privat und in der Firma frei nutzen, ändern und weitergeben.</p></details>
         <details><summary>Brauche ich einen Server?</summary><p>Nein. Allein arbeitest du mit einer verschlüsselten .itdesk-Datei, zum Beispiel im Dokumente-Ordner oder auf einem Netzlaufwerk. Einen Datenbankserver brauchst du nur, wenn mehrere Personen dieselben Sitzungen nutzen.</p></details>
         <details><summary>Sieht der Datenbankserver meine Passwörter?</summary><p>Nein. Alles wird auf deinem Rechner verschlüsselt, bevor es den Server erreicht. Was der Betreiber trotzdem sieht, steht oben unter <a href="#sicherheit">Sicherheit</a>.</p></details>
-        <details><summary>Kann ich aus Remote Desktop Manager umsteigen?</summary><p>Ja. Exportiere in RDM als .rdm-Datei ohne Hauptschlüssel und öffne sie in IT-Desk unter Datei → Importieren. Die Vorschau zeigt jeden Eintrag mit allen Problemen. Übernommen wird erst nach deiner Bestätigung, in einen neuen Ordner. Befehle und Skripte werden nie übernommen, von RDM verschlüsselte Passwörter musst du nachtragen. Lösche die Exportdatei danach.</p></details>
+        <details><summary>Kann ich aus Remote Desktop Manager umsteigen?</summary><p>Ja. Exportiere in RDM als .rdm-Datei ohne Hauptschlüssel und öffne sie in IT-Desk unter Datei → Importieren. Willst du Passwörter und Domänen mitnehmen, wähle zusätzlich den CSV-Export von RDM. Die Vorschau zeigt jeden Eintrag mit allen Problemen; du entscheidest, ob die Ordnerstruktur übernommen wird. Übernommen wird erst nach deiner Bestätigung, verschlüsselt im Format von IT-Desk. Befehle und Skripte werden nie übernommen. Lösche beide Exportdateien danach.</p></details>
+        <details><summary>Ist IT-Desk gegen Quantencomputer geschützt?</summary><p>Im Team ja: Der Team-Schlüssel wird hybrid mit X25519 und ML-KEM-768 verpackt, Administratoren signieren doppelt mit Ed25519 und ML-DSA-65. Ein Angreifer müsste beide Verfahren brechen. Die Inhalte selbst sind mit XChaCha20-Poly1305 und 256-Bit-Schlüsseln verschlüsselt, die auch gegen Quantencomputer als sicher gelten. Bestehende Teams stellen sich beim Anmelden automatisch um.</p></details>
         <details><summary>Wie schreibe ich ein Plugin?</summary><p>Eine plugin.json reicht. Aufbau, Feldarten und Regeln stehen in der <a href="https://github.com/Zenutrix/IT-Desk/blob/main/docs/PLUGINS.md">Plugin-Dokumentation</a>. Programmieren musst du dafür nicht.</p></details>
         <details><summary>Funktioniert IT-Desk ohne Internet?</summary><p>Ja. IT-Desk braucht kein Konto und keine Cloud. Mit einem Team-Server arbeitest du offline mit einer verschlüsselten lokalen Kopie weiter.</p></details>
         <details><summary>Was ist in der Beta noch eingeschränkt?</summary><p>Unter macOS und Linux starten einige Typen extern, etwa Weboberflächen oder WinBox. RD-Gateway, Drucker und mehrere Monitore nutzen bei RDP das externe mstsc oder FreeRDP.</p></details>
@@ -546,11 +427,17 @@
 </main>
 
 <footer>
+  <div class="wrap footer-brand"><img src="assets/brand/IT-Desk-wortmarke-hell.svg" alt="IT-Desk" width="480" height="128"><span>Offen verbinden.</span><a href="#inhalt" aria-label="Zum Seitenanfang">↑</a></div>
   <div class="wrap">
     <img src="assets/brand/IT-Desk-horizontal-hell.svg" alt="IT-Desk" width="102" height="26">
     <span>Quelloffen unter der GPL-3.0 auf <a href="https://github.com/Zenutrix/IT-Desk">GitHub</a>. Alle Screenshots zeigen erfundene Demo-Daten.</span>
     <a class="credit" href="https://schoepf-tirol.at">By Schoepf-Tirol</a>
   </div>
 </footer>
+<dialog class="image-dialog" aria-labelledby="image-dialog-title">
+  <div class="image-dialog-bar"><h2 id="image-dialog-title">IT-Desk · Produktansicht</h2><button class="close-view" type="button" aria-label="Großansicht schließen">Schließen <span aria-hidden="true">×</span></button></div>
+  <div class="image-dialog-scroll" tabindex="0" role="region" aria-label="Vergrößerter Screenshot, horizontal scrollbar"><img id="dialog-image" src="assets/screenshots/hauptfenster.webp" alt="" width="1440" height="900" loading="lazy"></div>
+</dialog>
+<a class="back-top" href="#inhalt" aria-label="Zurück nach oben" hidden>↑</a>
 </body>
 </html>

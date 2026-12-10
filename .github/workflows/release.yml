@@ -40,7 +40,9 @@ jobs:
         include:
           - { os: windows-latest, rid: win-x64 }
           - { os: ubuntu-latest,  rid: linux-x64 }
-          - { os: macos-latest,   rid: osx-arm64 }
+          # macOS vorübergehend ausgesetzt (seit 0.2.0-beta.2): GitHub hat bei Engpässen keine Mac-Runner zugeteilt.
+          # Wieder einschalten: Zeile auskommentieren.
+          # - { os: macos-latest,   rid: osx-arm64 }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -134,6 +136,16 @@ jobs:
           pattern: pkg-*
           path: dist
           merge-multiple: true
+
+      # Windows und Linux sind Pflicht; fehlt eines davon, entsteht kein Entwurf
+      - name: Pflichtpakete vorhanden
+        shell: bash
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          for f in "ITDesk-$V-win-x64.zip" "ITDesk-$V-win-x64-Setup.exe" "ITDesk-$V-linux-x64.tar.gz"; do
+            [ -f "dist/$f" ] || { echo "Pflichtpaket fehlt: $f" >&2; exit 1; }
+          done
+          [ -f "dist/ITDesk-$V-osx-arm64.tar.gz" ] || echo "::warning::Kein macOS-Paket – Release erscheint ohne macOS."
 
       - name: Manifest erzeugen (unsigniert)
         shell: bash

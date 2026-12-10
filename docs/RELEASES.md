@@ -7,7 +7,7 @@ Ablauf, wie eine neue IT-Desk-Version gebaut, signiert und an die Installationen
 ```
 Tag v1.2.3 pushen ──► GitHub Actions (release.yml)
                        ├─ Tests
-                       ├─ Native-AOT-Build: win-x64, linux-x64, osx-arm64
+                       ├─ Native-AOT-Build: win-x64, linux-x64 (osx-arm64 derzeit ausgesetzt, siehe release.yml)
                        ├─ Pakete: ITDesk-1.2.3-<plattform>.zip / .tar.gz
                        ├─ Windows zusätzlich (Velopack): ITDesk-1.2.3-win-x64-Setup.exe,
                        │  ITDesk-1.2.3-full.nupkg, ITDesk-1.2.3-delta.nupkg, releases.win.json

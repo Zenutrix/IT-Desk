@@ -13,7 +13,7 @@ namespace ITDesk.Data.PostgreSql;
 public static class PgSchema
 {
     /// <summary>Schema-Stand, den dieses Programm erwartet und anlegen kann.</summary>
-    public const int CurrentVersion = 6;
+    public const int CurrentVersion = 12;
 
     /// <summary>Schema-Stand, den dieser Client dem Server meldet (Versionssperre per Row-Level-Security).</summary>
     public const int ClientSchema = 6;
@@ -52,7 +52,7 @@ public static class PgSchema
         public string Checksum => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Template.ReplaceLineEndings("\n"))))[..16];
     }
 
-    internal static readonly Migration[] Migrations = [new(1, Migration1), new(2, Migration2), new(3, Migration3), new(4, Migration4), new(5, Migration5), new(6, Migration6)];
+    internal static readonly Migration[] Migrations = [new(1, Migration1), new(2, Migration2), new(3, Migration3), new(4, Migration4), new(5, Migration5), new(6, Migration6), new(7, Migration7), new(8, Migration8), new(9, Migration9), new(10, Migration10), new(11, Migration11), new(12, Migration12)];
 
     /// <summary>SQL einer Migration mit eingesetzten Rollen- und Datenbanknamen.</summary>
     internal static string Render(string template, string database, RoleNames roles) => template
@@ -68,7 +68,8 @@ public static class PgSchema
         .Replace("{{AUDIT_LOCK}}", AuditLockKey.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
     /// <summary>Spielt fehlende Migrationen ein (mit Sperre, damit zwei Clients nicht gleichzeitig migrieren).</summary>
-    internal static async Task MigrateAsync(NpgsqlConnection conn, string database, IProgress<string>? progress, CancellationToken ct)
+    /// <param name="upToVersion">Nur für Tests: höchstens bis zu diesem Stand einspielen (ältere Datenbank nachstellen).</param>
+    internal static async Task MigrateAsync(NpgsqlConnection conn, string database, IProgress<string>? progress, CancellationToken ct, int? upToVersion = null)
     {
         await using var tx = await conn.BeginTransactionAsync(ct);
         await ExecAsync(conn, tx, $"SELECT pg_advisory_xact_lock({MigrationLockKey})", ct);
@@ -81,6 +82,10 @@ public static class PgSchema
             while (await r.ReadAsync(ct)) applied[r.GetInt32(0)] = r.GetString(1);
         }
 
+        // Neuere Datenbank als dieses Programm: nichts anfassen (ein altes Programm darf ein neueres Schema nie verändern).
+        if (applied.Count > 0 && applied.Keys.Max() > Migrations[^1].Version)
+            throw new DataSourceSetupException($"Die Datenbank hat Schema-Stand {applied.Keys.Max()}, dieses Programm kennt nur bis {Migrations[^1].Version}. Bitte zuerst IT-Desk aktualisieren – an der Datenbank wurde nichts verändert.");
+
         RoleNames roles;
         if (applied.Count > 0)
             roles = new RoleNames(await ScalarAsync<string>(conn, tx, "SELECT role_prefix FROM itdesk.schema_info WHERE id = 1", ct));
@@ -89,6 +94,7 @@ public static class PgSchema
 
         foreach (var m in Migrations)
         {
+            if (upToVersion is { } max && m.Version > max) break;
             if (applied.TryGetValue(m.Version, out var sum))
             {
                 if (sum != m.Checksum)
@@ -761,5 +767,224 @@ public static class PgSchema
         CREATE TRIGGER trg_users_signing BEFORE UPDATE OF signing_key, kem_key ON itdesk.users FOR EACH ROW EXECUTE FUNCTION itdesk.users_signing_guard();
 
         UPDATE itdesk.schema_info SET min_client_schema = 6 WHERE id = 1;
+        """;
+
+    // ───────────────────────────── Migration 7 ─────────────────────────────
+    // Verbindungsprotokoll: Wer hat wann eine Sitzung geöffnet (tbl 'connections', op 'CONNECT'). Die Zeile landet in der
+    // Hash-Kette des Protokolls. Als Konto gilt immer der angemeldete Benutzer (session_user) – fremde Namen lassen sich nicht
+    // eintragen. Ältere Clients protokollieren nur nicht; min_client_schema bleibt deshalb unverändert.
+
+    private const string Migration7 = """
+        CREATE FUNCTION itdesk.log_connect(p_item uuid) RETURNS void
+          LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $f$
+        BEGIN
+          IF NOT itdesk.client_ok() THEN
+            RAISE EXCEPTION 'Diese IT-Desk-Version ist zu alt für die Datenbank.' USING ERRCODE = '42501';
+          END IF;
+          IF EXISTS (SELECT 1 FROM itdesk.entries WHERE id = p_item AND NOT deleted) THEN
+            INSERT INTO itdesk.audit(tbl, item, op) VALUES ('connections', p_item::text, 'CONNECT');
+          END IF;
+        END
+        $f$;
+        REVOKE ALL ON FUNCTION itdesk.log_connect(uuid) FROM PUBLIC;
+        GRANT EXECUTE ON FUNCTION itdesk.log_connect(uuid) TO {{READONLY}};
+        """;
+
+    // ───────────────────────────── Migration 8 ─────────────────────────────
+    // Gruppen für Ordnerberechtigungen: Ein eingeschränkter Ordner lässt sich zusätzlich zu einzelnen Benutzern (acl_members)
+    // ganzen Gruppen freigeben (acl_groups). Der Gruppenname ist mit dem Team-Schlüssel verschlüsselt (der Server kennt nur
+    // die ID und die Mitglieder). acl_denied berücksichtigt beide Wege. Ältere Clients sehen weiter nur ihre Rechte, ein älterer
+    // Admin-Client lässt Gruppenfreigaben beim Speichern unangetastet; min_client_schema bleibt deshalb unverändert.
+
+    private const string Migration8 = """
+        CREATE TABLE itdesk.groups(
+          id uuid PRIMARY KEY,
+          name bytea NOT NULL,
+          updated_at timestamptz NOT NULL DEFAULT now(),
+          updated_by text NOT NULL DEFAULT session_user);
+
+        CREATE TABLE itdesk.group_members(
+          group_id uuid NOT NULL REFERENCES itdesk.groups(id) ON DELETE CASCADE,
+          login text NOT NULL REFERENCES itdesk.users(login) ON DELETE CASCADE,
+          PRIMARY KEY (group_id, login));
+        CREATE INDEX ix_group_members_login ON itdesk.group_members(login);
+
+        CREATE TABLE itdesk.acl_groups(
+          folder_id uuid NOT NULL REFERENCES itdesk.acl_folders(folder_id) ON DELETE CASCADE,
+          group_id uuid NOT NULL REFERENCES itdesk.groups(id) ON DELETE CASCADE,
+          can_edit boolean NOT NULL DEFAULT true,
+          PRIMARY KEY (folder_id, group_id));
+        CREATE INDEX ix_acl_groups_group ON itdesk.acl_groups(group_id);
+
+        CREATE OR REPLACE FUNCTION itdesk.acl_denied(p_write boolean) RETURNS SETOF uuid
+          LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $f$
+          WITH RECURSIVE d(id) AS (
+            SELECT a.folder_id FROM itdesk.acl_folders a
+            WHERE NOT itdesk.is_admin()
+              AND NOT EXISTS (
+                SELECT 1 FROM itdesk.acl_members m
+                WHERE m.folder_id = a.folder_id AND m.login = session_user AND (m.can_edit OR NOT p_write))
+              AND NOT EXISTS (
+                SELECT 1 FROM itdesk.acl_groups g JOIN itdesk.group_members gm ON gm.group_id = g.group_id
+                WHERE g.folder_id = a.folder_id AND gm.login = session_user AND (g.can_edit OR NOT p_write))
+            UNION
+            SELECT f.id FROM itdesk.folders f JOIN d ON f.parent_id = d.id)
+          SELECT id FROM d
+        $f$;
+
+        CREATE FUNCTION itdesk.track_group() RETURNS trigger
+          LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $f$
+        DECLARE r jsonb;
+        BEGIN
+          IF TG_OP = 'DELETE' THEN r := to_jsonb(OLD); ELSE r := to_jsonb(NEW); END IF;
+          INSERT INTO itdesk.audit(tbl, item, op) VALUES (TG_TABLE_NAME,
+            CASE TG_TABLE_NAME
+              WHEN 'groups' THEN r ->> 'id'
+              WHEN 'group_members' THEN (r ->> 'group_id') || ' ' || (r ->> 'login')
+              ELSE (r ->> 'folder_id') || ' ' || (r ->> 'group_id')
+            END, TG_OP);
+          RETURN NULL;
+        END
+        $f$;
+        REVOKE ALL ON FUNCTION itdesk.track_group() FROM PUBLIC;
+
+        CREATE TRIGGER trg_group_members_bump AFTER INSERT OR UPDATE OR DELETE ON itdesk.group_members FOR EACH STATEMENT EXECUTE FUNCTION itdesk.bump_acl();
+        CREATE TRIGGER trg_acl_groups_bump AFTER INSERT OR UPDATE OR DELETE ON itdesk.acl_groups FOR EACH STATEMENT EXECUTE FUNCTION itdesk.bump_acl();
+        CREATE TRIGGER trg_groups_audit AFTER INSERT OR UPDATE OR DELETE ON itdesk.groups FOR EACH ROW EXECUTE FUNCTION itdesk.track_group();
+        CREATE TRIGGER trg_group_members_audit AFTER INSERT OR UPDATE OR DELETE ON itdesk.group_members FOR EACH ROW EXECUTE FUNCTION itdesk.track_group();
+        CREATE TRIGGER trg_acl_groups_audit AFTER INSERT OR UPDATE OR DELETE ON itdesk.acl_groups FOR EACH ROW EXECUTE FUNCTION itdesk.track_group();
+
+        GRANT SELECT, INSERT, UPDATE, DELETE ON itdesk.groups, itdesk.group_members, itdesk.acl_groups TO {{ADMIN}};
+        """;
+
+    // ───────────────────────────── Migration 9 ─────────────────────────────
+    // Richtlinien und Sicherungsprotokoll:
+    // - policy.max_offline_days: Wie lange eine lokale Kopie ohne Verbindung geöffnet werden darf (NULL = unbegrenzt). Jeder
+    //   Client merkt sich den Wert beim Abgleich; danach löscht er die Kopie statt sie zu öffnen. Ändern nur über
+    //   set_offline_policy (Administratoren), die Änderung landet im Protokoll.
+    // - log_backup: Jede manuelle Sicherung oder jedes Einspielen wird protokolliert (tbl 'backups'); nur Administratoren
+    //   dürfen es, und andere Administratoren werden darauf hingewiesen.
+    // Ältere Clients kennen beides nicht und arbeiten unverändert weiter; min_client_schema bleibt deshalb gleich.
+
+    private const string Migration9 = """
+        CREATE TABLE itdesk.policy(
+          id int PRIMARY KEY CHECK (id = 1),
+          max_offline_days int NULL CHECK (max_offline_days IS NULL OR max_offline_days BETWEEN 1 AND 3650),
+          updated_at timestamptz NOT NULL DEFAULT now(),
+          updated_by text NOT NULL DEFAULT session_user);
+        INSERT INTO itdesk.policy(id) VALUES (1);
+        REVOKE ALL ON itdesk.policy FROM PUBLIC;
+        GRANT SELECT ON itdesk.policy TO {{READONLY}};
+
+        CREATE FUNCTION itdesk.set_offline_policy(p_days int) RETURNS void
+          LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $f$
+        BEGIN
+          IF NOT itdesk.client_ok() THEN
+            RAISE EXCEPTION 'Diese IT-Desk-Version ist zu alt für die Datenbank.' USING ERRCODE = '42501';
+          END IF;
+          IF NOT itdesk.is_admin() THEN
+            RAISE EXCEPTION 'Nur Administratoren dürfen Richtlinien ändern.' USING ERRCODE = '42501';
+          END IF;
+          UPDATE itdesk.policy SET max_offline_days = p_days, updated_at = now(), updated_by = session_user WHERE id = 1;
+          INSERT INTO itdesk.audit(tbl, item, op) VALUES ('policy', 'max_offline_days=' || COALESCE(p_days::text, 'unbegrenzt'), 'UPDATE');
+        END
+        $f$;
+        REVOKE ALL ON FUNCTION itdesk.set_offline_policy(int) FROM PUBLIC;
+        GRANT EXECUTE ON FUNCTION itdesk.set_offline_policy(int) TO {{ADMIN}};
+
+        CREATE FUNCTION itdesk.log_backup(p_kind text) RETURNS void
+          LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $f$
+        BEGIN
+          IF NOT itdesk.client_ok() THEN
+            RAISE EXCEPTION 'Diese IT-Desk-Version ist zu alt für die Datenbank.' USING ERRCODE = '42501';
+          END IF;
+          IF NOT itdesk.is_admin() THEN
+            RAISE EXCEPTION 'Nur Administratoren dürfen Sicherungen ziehen oder einspielen.' USING ERRCODE = '42501';
+          END IF;
+          IF p_kind NOT IN ('backup', 'restore') THEN
+            RAISE EXCEPTION 'Unbekannte Art der Sicherung.' USING ERRCODE = '22023';
+          END IF;
+          INSERT INTO itdesk.audit(tbl, item, op) VALUES ('backups', p_kind, 'BACKUP');
+        END
+        $f$;
+        REVOKE ALL ON FUNCTION itdesk.log_backup(text) FROM PUBLIC;
+        GRANT EXECUTE ON FUNCTION itdesk.log_backup(text) TO {{ADMIN}};
+        """;
+
+    // ───────────────────────────── Migration 11 ─────────────────────────────
+    // Ausgang einer Sicherung oder eines Einspielens: log_backup steht davor im Protokoll, log_backup_result danach
+    // (tbl 'backup_results', item z. B. 'restore-failed'). Eigene Tabelle im Protokoll, damit ältere Clients – die jede
+    // Zeile mit tbl 'backups' als neue Sicherung melden – keine doppelten Hinweise zeigen. min_client_schema bleibt gleich.
+
+    private const string Migration11 = """
+        CREATE FUNCTION itdesk.log_backup_result(p_kind text, p_ok boolean) RETURNS void
+          LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $f$
+        BEGIN
+          IF NOT itdesk.client_ok() THEN
+            RAISE EXCEPTION 'Diese IT-Desk-Version ist zu alt für die Datenbank.' USING ERRCODE = '42501';
+          END IF;
+          IF NOT itdesk.is_admin() THEN
+            RAISE EXCEPTION 'Nur Administratoren dürfen Sicherungen ziehen oder einspielen.' USING ERRCODE = '42501';
+          END IF;
+          IF p_kind NOT IN ('backup', 'restore') OR p_ok IS NULL THEN
+            RAISE EXCEPTION 'Unbekannte Art der Sicherung.' USING ERRCODE = '22023';
+          END IF;
+          INSERT INTO itdesk.audit(tbl, item, op)
+          VALUES ('backup_results', p_kind || CASE WHEN p_ok THEN '-ok' ELSE '-failed' END, 'BACKUP');
+        END
+        $f$;
+        REVOKE ALL ON FUNCTION itdesk.log_backup_result(text, boolean) FROM PUBLIC;
+        GRANT EXECUTE ON FUNCTION itdesk.log_backup_result(text, boolean) TO {{ADMIN}};
+        """;
+
+    // ───────────────────────────── Migration 10 ─────────────────────────────
+    // Status des Backup-Dienstes (tools/backup-service): Der Dienst schreibt nach jedem Lauf mit seinem Einrichtungskonto
+    // eine Zeile (Zeitpunkt, Name des Auftrags, Erfolg, kurze Meldung, nächster geplanter Lauf). Jeder Client liest die
+    // neueste beim Abgleich und meldet Fehlschläge oder einen überfälligen Lauf allen Benutzern. Nur Betriebsdaten, keine
+    // Inhalte. Ältere Clients ignorieren die Tabelle; min_client_schema bleibt gleich.
+
+    private const string Migration10 = """
+        CREATE TABLE itdesk.backup_status(
+          id bigserial PRIMARY KEY,
+          at timestamptz NOT NULL,
+          job text NOT NULL CHECK (length(job) BETWEEN 1 AND 200),
+          ok boolean NOT NULL,
+          message text NOT NULL CHECK (length(message) <= 2000),
+          next_due timestamptz NULL);
+        REVOKE ALL ON itdesk.backup_status FROM PUBLIC;
+        GRANT SELECT ON itdesk.backup_status TO {{READONLY}};
+        """;
+
+    // ───────────────────────────── Migration 12 ─────────────────────────────
+    // Zero-Knowledge auch für den Backup-Dienst: Statt Auftragsname und Fehlertext (mit Hosts und Pfaden) nur die zufällige
+    // Auftrags-ID und eine feste Fehlerart. Vorhandene Zeilen mit Klartext werden gelöscht. Ältere Clients lesen die Tabelle
+    // nicht mehr erfolgreich und melden dann nur nichts; min_client_schema bleibt gleich.
+    // Dazu Richtlinie policy.allow_password_manager: Ob Benutzer Zugangsdaten dieser Team-Datenbank in ihren privaten
+    // Passwortmanager (Bitwarden) übertragen dürfen. Standard: nein. Ändern nur über set_password_manager_policy.
+
+    private const string Migration12 = """
+        DELETE FROM itdesk.backup_status;
+        ALTER TABLE itdesk.backup_status DROP COLUMN message;
+        ALTER TABLE itdesk.backup_status ADD COLUMN problem text NOT NULL DEFAULT ''
+          CHECK (problem IN ('', 'dump', 'targets', 'other'));
+        ALTER TABLE itdesk.backup_status ADD COLUMN failed_targets int NOT NULL DEFAULT 0 CHECK (failed_targets BETWEEN 0 AND 100);
+        ALTER TABLE itdesk.backup_status ADD CONSTRAINT backup_status_job_id CHECK (job ~ '^[a-z0-9]{1,40}$');
+
+        ALTER TABLE itdesk.policy ADD COLUMN allow_password_manager boolean NOT NULL DEFAULT false;
+        CREATE FUNCTION itdesk.set_password_manager_policy(p_allow boolean) RETURNS void
+          LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $f$
+        BEGIN
+          IF NOT itdesk.client_ok() THEN
+            RAISE EXCEPTION 'Diese IT-Desk-Version ist zu alt für die Datenbank.' USING ERRCODE = '42501';
+          END IF;
+          IF NOT itdesk.is_admin() THEN
+            RAISE EXCEPTION 'Nur Administratoren dürfen Richtlinien ändern.' USING ERRCODE = '42501';
+          END IF;
+          UPDATE itdesk.policy SET allow_password_manager = p_allow, updated_at = now(), updated_by = session_user WHERE id = 1;
+          INSERT INTO itdesk.audit(tbl, item, op) VALUES ('policy', 'allow_password_manager=' || CASE WHEN p_allow THEN '1' ELSE '0' END, 'UPDATE');
+        END
+        $f$;
+        REVOKE ALL ON FUNCTION itdesk.set_password_manager_policy(boolean) FROM PUBLIC;
+        GRANT EXECUTE ON FUNCTION itdesk.set_password_manager_policy(boolean) TO {{ADMIN}};
         """;
 }

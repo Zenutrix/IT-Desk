@@ -16,6 +16,8 @@ public sealed partial class TwoFactorDialogViewModel : DialogViewModel
     private readonly TwoFactorConfig _config;
     private readonly Func<string, Task>? _copy;
     private int _failures;
+    private bool _keyAccepted;
+    private bool _autoStarted;
 
     private TwoFactorDialogViewModel(TwoFactorDialogMode mode, TwoFactorConfig config, IReadOnlyList<string> recovery, Func<string, Task>? copy)
     {
@@ -60,8 +62,46 @@ public sealed partial class TwoFactorDialogViewModel : DialogViewModel
             "Beim Öffnen fragt IT-Desk dann nach einem Code aus deiner Authenticator-App (z. B. Microsoft oder Google Authenticator). "
             + "Füge in der App ein neues Konto hinzu und gib diesen Schlüssel ein. Gilt nur auf diesem Rechner und für dein Windows-Konto.",
         TwoFactorDialogMode.Disable => "Gib einen aktuellen Code aus der Authenticator-App oder einen Wiederherstellungscode ein.",
-        _ => "Gib den Code aus deiner Authenticator-App ein. Ohne App: einen der Wiederherstellungscodes (Format XXXX-XXXX).",
+        _ => HasSecurityKeys
+            ? "Berühre deinen Sicherheitsschlüssel oder gib den Code aus deiner Authenticator-App ein. Ohne beides: einen Wiederherstellungscode (XXXX-XXXX)."
+            : "Gib den Code aus deiner Authenticator-App ein. Ohne App: einen der Wiederherstellungscodes (Format XXXX-XXXX).",
     };
+
+    /// <summary>Registrierte Sicherheitsschlüssel (YubiKey, Windows Hello) können statt des Codes verwendet werden.</summary>
+    public bool HasSecurityKeys => !IsSetup && _config.SecurityKeys.Count > 0 && WebAuthn.IsAvailable;
+
+    /// <summary>Beim Entsperren gleich nach dem Schlüssel fragen (einmal); Abbrechen führt zur Code-Eingabe.</summary>
+    public void AutoStartSecurityKey()
+    {
+        if (_autoStarted || Mode != TwoFactorDialogMode.Unlock || !HasSecurityKeys) return;
+        _autoStarted = true;
+        UseSecurityKeyCommand.Execute(null);
+    }
+
+    [RelayCommand]
+    private async Task UseSecurityKey()
+    {
+        if (!OperatingSystem.IsWindows() || !HasSecurityKeys || IsBusy) return;
+        Error = null;
+        IsBusy = true;
+        try
+        {
+            var clientData = SecurityKeys.ClientData(SecurityKeys.NewChallenge());
+            var allowed = _config.SecurityKeys.Select(k => Convert.FromBase64String(k.CredentialId)).ToList();
+            var answer = await WebAuthn.AssertAsync(clientData, allowed);
+            _keyAccepted = SecurityKeys.Accept(_config, answer.CredentialId, answer.AuthenticatorData, clientData, answer.Signature);
+            if (!_keyAccepted) Error = "Der Schlüssel wurde nicht erkannt.";
+        }
+        catch (WebAuthnException ex)
+        {
+            Error = ex.Cancelled ? "Kein Schlüssel verwendet. Gib stattdessen den Code ein." : ex.Message;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+        if (_keyAccepted) await ConfirmCommand.ExecuteAsync(null);
+    }
 
     public string SetupKey => TwoFactorLock.SetupKey(_config);
     public IReadOnlyList<string> RecoveryCodes { get; }
@@ -78,8 +118,8 @@ public sealed partial class TwoFactorDialogViewModel : DialogViewModel
     protected override async Task<bool> ValidateAsync()
     {
         // Bremse gegen Durchprobieren: ab dem dritten Fehlversuch wachsende Wartezeit.
-        if (_failures >= 3) await Task.Delay(TimeSpan.FromSeconds(Math.Min(30, 1 << Math.Min(_failures - 2, 5))));
-        var outcome = TwoFactorLock.Check(_config, Code, DateTimeOffset.UtcNow);
+        if (!_keyAccepted && _failures >= 3) await Task.Delay(TimeSpan.FromSeconds(Math.Min(30, 1 << Math.Min(_failures - 2, 5))));
+        var outcome = _keyAccepted ? TwoFactorOutcome.Ok : TwoFactorLock.Check(_config, Code, DateTimeOffset.UtcNow);
         if (outcome is TwoFactorOutcome.Ok or TwoFactorOutcome.OkRecovery)
         {
             switch (Mode)

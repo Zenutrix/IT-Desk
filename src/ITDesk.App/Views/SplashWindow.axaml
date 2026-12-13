@@ -4,32 +4,43 @@
         x:Class="ITDesk.App.Views.SplashWindow"
         x:DataType="vm:SplashViewModel"
         Title="IT-Desk"
-        Width="680" Height="300" CanResize="False"
+        Width="440" Height="420" CanResize="False"
         WindowStartupLocation="CenterScreen" WindowDecorations="None"
         Background="Transparent" TransparencyLevelHint="Transparent"
         ShowInTaskbar="True" Topmost="True" Icon="/Assets/itdesk.ico">
-    <!-- Startfenster ohne Fensterfläche: nur großes Logo mit Schriftzug, darunter ein schmaler Ladebalken.
-         Unter Windows zeichnet eine abgerundete Fläche ums Logo den Hintergrund unscharf (SplashWindow.axaml.cs).
-         Logo-Variante passend zum System-Design (hell: Original, dunkel: helle Variante). -->
-    <Panel>
-    <!-- Nur Windows (Effekt sichtbar): Glanz von der Mitte her und feiner Rand entlang der abgerundeten Form. -->
-    <Border x:Name="Glow" IsVisible="False" CornerRadius="70" />
-    <Border x:Name="Rim" IsVisible="False" CornerRadius="70" BorderThickness="1.5" />
-    <Grid RowDefinitions="*,Auto" Margin="60,34,60,34">
-        <Panel VerticalAlignment="Center" HorizontalAlignment="Center">
-            <Image x:Name="LogoLight" Source="/Assets/branding/IT-Desk-horizontal-original-1200.png" Width="560"
-                   RenderOptions.BitmapInterpolationMode="HighQuality" />
-            <Image x:Name="LogoDark" Source="/Assets/branding/IT-Desk-horizontal-hell-1200.png" Width="560" IsVisible="False"
-                   RenderOptions.BitmapInterpolationMode="HighQuality" />
-        </Panel>
-        <StackPanel Grid.Row="1" Width="320" HorizontalAlignment="Center" Margin="0,18,0,0" Spacing="8">
-            <ProgressBar Minimum="0" Maximum="1" Value="{Binding Progress}" Height="4" MinHeight="4" CornerRadius="2"
-                         Foreground="{DynamicResource AccentBrush}" Background="#33808080" ToolTip.Tip="{Binding StepText}" />
-            <Grid ColumnDefinitions="*,Auto">
-                <TextBlock Text="{Binding Version}" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" />
-                <TextBlock Grid.Column="1" Text="by Schoepf-Tirol" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" />
+    <!-- Startfenster: dunkle Markenfläche (Logo-Paket: Navy #142F50 → #0C1828), gestapeltes Logo in der hellen Variante
+         (Signet, Schriftzug darunter), darunter der aktuelle Schritt und ein schmaler Ladebalken. In beiden System-Designs gleich. -->
+    <Border CornerRadius="22" ClipToBounds="True" BorderThickness="1" BorderBrush="#2A4A70">
+        <Border.Background>
+            <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                <GradientStop Color="#16365C" Offset="0" />
+                <GradientStop Color="#0C1828" Offset="1" />
+            </LinearGradientBrush>
+        </Border.Background>
+        <Panel>
+            <!-- Blauer Schein hinter dem Signet -->
+            <Ellipse Width="420" Height="300" VerticalAlignment="Top" Margin="0,-40,0,0" Opacity="0.55">
+                <Ellipse.Fill>
+                    <RadialGradientBrush>
+                        <GradientStop Color="#55247BCC" Offset="0" />
+                        <GradientStop Color="#00247BCC" Offset="1" />
+                    </RadialGradientBrush>
+                </Ellipse.Fill>
+            </Ellipse>
+            <Grid RowDefinitions="*,Auto" Margin="44,48,44,30">
+                <Image x:Name="Logo" Source="/Assets/branding/IT-Desk-gestapelt-hell-1200.png" Width="230"
+                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                       RenderOptions.BitmapInterpolationMode="HighQuality" />
+                <StackPanel Grid.Row="1" Spacing="10">
+                    <TextBlock Text="{Binding StepText}" FontSize="12" Foreground="#A9C1DC" HorizontalAlignment="Center" />
+                    <ProgressBar Minimum="0" Maximum="1" Value="{Binding Progress}" Height="3" MinHeight="3" CornerRadius="2"
+                                 Foreground="#65B4FF" Background="#1F3A5C" />
+                    <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0">
+                        <TextBlock Text="{Binding Version}" FontSize="11" Foreground="#6F8AAA" />
+                        <TextBlock Grid.Column="1" Text="by Schoepf-Tirol" FontSize="11" Foreground="#6F8AAA" />
+                    </Grid>
+                </StackPanel>
             </Grid>
-        </StackPanel>
-    </Grid>
-    </Panel>
+        </Panel>
+    </Border>
 </Window>

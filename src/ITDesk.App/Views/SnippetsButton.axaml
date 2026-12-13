@@ -17,7 +17,7 @@
                 <StackPanel x:Name="FlyoutContent" Width="300" Spacing="4">
                     <TextBlock Text="Befehlsbausteine" FontWeight="SemiBold" Margin="0,0,0,4" />
                     <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding !Snippets.Count}"
-                               Text="Noch keine Bausteine. Leg sie unter Extras → Befehlsbausteine an." />
+                               Text="Noch keine Bausteine. Leg sie unter Werkzeuge → Befehlsbausteine an." />
                     <ScrollViewer MaxHeight="360">
                         <ItemsControl ItemsSource="{Binding Snippets}">
                             <ItemsControl.ItemTemplate>

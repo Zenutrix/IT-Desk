@@ -112,6 +112,31 @@ public interface IBatchWrites
     IWriteBatch BeginBatch();
 }
 
+/// <summary>
+/// Datenquellen, die jede Änderung sofort einzeln übertragen (Team-Server), können das für viele Änderungen am Stück
+/// zurückhalten und am Ende in einem Vorgang senden – etwa beim Einspielen einer Sicherung oder beim Import.
+/// Anders als <see cref="IBatchWrites"/> wird nichts verworfen: Ohne Abschluss bleiben die Änderungen in der lokalen Kopie
+/// vorgemerkt und gehen mit dem nächsten Abgleich raus.
+/// </summary>
+public interface IDeferredSync
+{
+    /// <summary>Übertragen zurückhalten, bis das Ergebnis abgeschlossen oder freigegeben wird.</summary>
+    ISyncDeferral DeferSync();
+}
+
+/// <summary>Zurückgehaltener Abgleich. Dispose beendet das Zurückhalten und stößt den Abgleich im Hintergrund an.</summary>
+public interface ISyncDeferral : IAsyncDisposable
+{
+    /// <summary>
+    /// Alles Vorgemerkte jetzt senden. Kam nicht alles an, wirft es <see cref="SyncIncompleteException"/>: Offline bleibt
+    /// es vorgemerkt, vom Server Abgelehntes ist verworfen. Ein Aufrufer darf dann keinen vollständigen Erfolg melden.
+    /// </summary>
+    Task CompleteAsync(CancellationToken ct = default);
+}
+
+/// <summary>Beim Abschluss eines zurückgehaltenen Abgleichs kam nicht alles beim Server an.</summary>
+public sealed class SyncIncompleteException(string message, Exception? inner = null) : DataSourceException(message, inner);
+
 /// <summary>Ein offenes Bündel von Änderungen.</summary>
 public interface IWriteBatch : IDisposable
 {

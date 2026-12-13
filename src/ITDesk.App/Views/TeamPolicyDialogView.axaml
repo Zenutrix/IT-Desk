@@ -1,0 +1,40 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ITDesk.App.ViewModels"
+             xmlns:c="using:ITDesk.App.Controls"
+             x:Class="ITDesk.App.Views.TeamPolicyDialogView"
+             x:DataType="vm:TeamPolicyDialogViewModel"
+             Width="520">
+    <StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="10">
+            <c:IconPath Data="{x:Static c:Icons.ShieldLock}" Brush="{DynamicResource AccentTextBrush}" Width="22" Height="22" />
+            <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
+        </StackPanel>
+        <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0"
+                   Text="Gilt für alle Benutzer dieser Team-Datenbank. Jede Änderung landet im Protokoll." />
+
+        <TextBlock Text="Offline-Kopien" FontWeight="SemiBold" Margin="0,18,0,0" />
+        <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,8"
+                   Text="Wie lange darf IT-Desk die lokale Kopie ohne Verbindung zum Server öffnen? Danach löscht es die Kopie auf dem Gerät – z. B. wenn jemand das Unternehmen verlässt und den Laptop noch hat. Mit Verbindung geht es jederzeit normal weiter." />
+        <ComboBox ItemsSource="{Binding Options}" SelectedItem="{Binding OfflineDays}" HorizontalAlignment="Stretch">
+            <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:OfflineDaysOption"><TextBlock Text="{Binding Name}" /></DataTemplate>
+            </ComboBox.ItemTemplate>
+        </ComboBox>
+        <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0"
+                   Text="Geprüft wird beim Öffnen der Datenquelle. Wer ausscheidet, sollte zusätzlich unter Team → Benutzer &amp; Rechte entfernt werden: Dann löscht IT-Desk die Kopie bei der nächsten Verbindung sofort." />
+
+        <TextBlock Text="Passwortmanager" FontWeight="SemiBold" Margin="0,18,0,0" />
+        <CheckBox IsChecked="{Binding AllowPasswordManager}" Margin="0,4,0,0"
+                  Content="Abgleich mit Bitwarden erlauben" />
+        <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0"
+                   Text="Dann darf jeder Zugangsdaten, die er sehen kann, in seinen eigenen Bitwarden-Tresor übertragen. Dort gelten weder Ordnerrechte noch Offline-Richtlinie, und beim Entfernen eines Benutzers bleiben sie in seinem Tresor. Nur erlauben, wenn das für euch in Ordnung ist." />
+
+        <TextBlock Text="{Binding Error}" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" Margin="0,12,0,0"
+                   IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,22,0,0">
+            <Button Content="Abbrechen" Command="{Binding CancelCommand}" CornerRadius="6" Padding="14,7" />
+            <Button Classes="primary" Content="{Binding ConfirmText}" Command="{Binding ConfirmCommand}" />
+        </StackPanel>
+    </StackPanel>
+</UserControl>

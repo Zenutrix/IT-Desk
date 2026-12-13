@@ -58,6 +58,90 @@
             <!-- Signet als Vektor (Koordinaten 1:1 aus IT-Desk-signet-*.svg) -->
             <StreamGeometry x:Key="SignetPartA">M0,0 L56,0 L56,20 L20,20 L20,56 L0,56 Z</StreamGeometry>
             <StreamGeometry x:Key="SignetPartB">M80,24 L80,80 L24,80 L24,60 L60,60 L60,24 Z</StreamGeometry>
+
+            <!-- Schlanke Scrollleiste (Navigationsbaum): abgerundeter Griff ohne Pfeile und ohne Spur,
+                 beim Darüberfahren breiter und kräftiger, beim Ziehen in der Akzentfarbe. -->
+            <ControlTheme x:Key="SlimScrollPageButton" TargetType="RepeatButton">
+                <Setter Property="Focusable" Value="False" />
+                <Setter Property="Template">
+                    <ControlTemplate>
+                        <Border Background="Transparent" />
+                    </ControlTemplate>
+                </Setter>
+            </ControlTheme>
+            <ControlTheme x:Key="SlimScrollThumb" TargetType="Thumb">
+                <Setter Property="Background" Value="{DynamicResource MutedTextBrush}" />
+                <Setter Property="Opacity" Value="0.4" />
+                <Setter Property="Transitions">
+                    <Transitions>
+                        <DoubleTransition Property="Opacity" Duration="0:0:0.15" />
+                        <DoubleTransition Property="Width" Duration="0:0:0.12" />
+                        <DoubleTransition Property="Height" Duration="0:0:0.12" />
+                    </Transitions>
+                </Setter>
+                <Setter Property="Template">
+                    <ControlTemplate>
+                        <Border Background="{TemplateBinding Background}" CornerRadius="4" />
+                    </ControlTemplate>
+                </Setter>
+                <Style Selector="^:pointerover">
+                    <Setter Property="Opacity" Value="0.7" />
+                </Style>
+                <Style Selector="^:pressed">
+                    <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+                    <Setter Property="Opacity" Value="1" />
+                </Style>
+            </ControlTheme>
+            <ControlTheme x:Key="SlimScrollBar" TargetType="ScrollBar">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="Cursor" Value="Arrow" />
+                <Style Selector="^:vertical">
+                    <Setter Property="Width" Value="12" />
+                    <Setter Property="Template">
+                        <ControlTemplate>
+                            <Border Background="{TemplateBinding Background}" Padding="0,2">
+                                <Track Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
+                                       Value="{TemplateBinding Value, Mode=TwoWay}" ViewportSize="{TemplateBinding ViewportSize}"
+                                       Orientation="Vertical" IsDirectionReversed="True">
+                                    <Track.DecreaseButton>
+                                        <RepeatButton Name="PART_PageUpButton" Theme="{StaticResource SlimScrollPageButton}" />
+                                    </Track.DecreaseButton>
+                                    <Track.IncreaseButton>
+                                        <RepeatButton Name="PART_PageDownButton" Theme="{StaticResource SlimScrollPageButton}" />
+                                    </Track.IncreaseButton>
+                                    <Thumb Name="thumb" Theme="{StaticResource SlimScrollThumb}" Width="5" MinHeight="32" HorizontalAlignment="Center" />
+                                </Track>
+                            </Border>
+                        </ControlTemplate>
+                    </Setter>
+                    <Style Selector="^:pointerover /template/ Thumb#thumb">
+                        <Setter Property="Width" Value="8" />
+                    </Style>
+                </Style>
+                <Style Selector="^:horizontal">
+                    <Setter Property="Height" Value="12" />
+                    <Setter Property="Template">
+                        <ControlTemplate>
+                            <Border Background="{TemplateBinding Background}" Padding="2,0">
+                                <Track Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
+                                       Value="{TemplateBinding Value, Mode=TwoWay}" ViewportSize="{TemplateBinding ViewportSize}"
+                                       Orientation="Horizontal">
+                                    <Track.DecreaseButton>
+                                        <RepeatButton Name="PART_PageUpButton" Theme="{StaticResource SlimScrollPageButton}" />
+                                    </Track.DecreaseButton>
+                                    <Track.IncreaseButton>
+                                        <RepeatButton Name="PART_PageDownButton" Theme="{StaticResource SlimScrollPageButton}" />
+                                    </Track.IncreaseButton>
+                                    <Thumb Name="thumb" Theme="{StaticResource SlimScrollThumb}" Height="5" MinWidth="32" VerticalAlignment="Center" />
+                                </Track>
+                            </Border>
+                        </ControlTemplate>
+                    </Setter>
+                    <Style Selector="^:pointerover /template/ Thumb#thumb">
+                        <Setter Property="Height" Value="8" />
+                    </Style>
+                </Style>
+            </ControlTheme>
         </ResourceDictionary>
     </Application.Resources>
 
@@ -161,6 +245,86 @@
             <Setter Property="Fill" Value="{DynamicResource DividerBrush}" />
             <Setter Property="Margin" Value="8,4,8,8" />
         </Style>
+        <Style Selector="Button.rib c|IconPath.chevron">
+            <Setter Property="Width" Value="10" />
+            <Setter Property="Height" Value="10" />
+            <Setter Property="Opacity" Value="0.7" />
+            <Setter Property="Margin" Value="4,5,0,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="StackPanel.ribPanel">
+            <Setter Property="Height" Value="84" />
+            <Setter Property="Margin" Value="8,6,8,0" />
+        </Style>
+        <Style Selector="TextBlock.ribInfo">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="8,0" />
+        </Style>
+
+        <!-- Schmale Befehlsleiste: dieselben Knöpfe, Symbol neben Text, ohne Gruppenbeschriftung -->
+        <Style Selector="Border.ribbon.compact StackPanel.ribPanel">
+            <Setter Property="Height" Value="44" />
+            <Setter Property="Margin" Value="10,0" />
+        </Style>
+        <Style Selector="Border.ribbon.compact Button.rib">
+            <Setter Property="Height" Value="32" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="Padding" Value="10,6" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Border.ribbon.compact Button.rib StackPanel">
+            <Setter Property="Orientation" Value="Horizontal" />
+        </Style>
+        <Style Selector="Border.ribbon.compact Button.rib c|IconPath">
+            <Setter Property="Width" Value="16" />
+            <Setter Property="Height" Value="16" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Border.ribbon.compact Button.rib TextBlock">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="MaxWidth" Value="300" />
+            <Setter Property="TextWrapping" Value="NoWrap" />
+            <Setter Property="Margin" Value="7,0,0,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Border.ribbon.compact Button.rib c|IconPath.chevron">
+            <Setter Property="Width" Value="10" />
+            <Setter Property="Height" Value="10" />
+            <Setter Property="Margin" Value="4,0,0,0" />
+        </Style>
+        <Style Selector="Border.ribbon.compact TextBlock.ribLabel">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="Border.ribbon.compact Rectangle.ribSep">
+            <Setter Property="Height" Value="22" />
+            <Setter Property="Margin" Value="8,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+
+        <!-- Reiter in der Kopfzeile: gewählter Reiter mit Akzentstrich unten -->
+        <Style Selector="Button.ribTab">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0,0,0,2" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="CornerRadius" Value="0" />
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="VerticalAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="FontSize" Value="13" />
+        </Style>
+        <Style Selector="Button.ribTab:pointerover /template/ ContentPresenter">
+            <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
+        </Style>
+        <Style Selector="Button.ribTab.selected">
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="Button.ribTab.selected /template/ ContentPresenter">
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+        </Style>
         <Style Selector="Rectangle.cmdSep">
             <Setter Property="Width" Value="1" />
             <Setter Property="Height" Value="22" />
@@ -180,6 +344,29 @@
         <Style Selector="Button.icon c|IconPath">
             <Setter Property="Width" Value="18" />
             <Setter Property="Height" Value="18" />
+        </Style>
+        <!-- Zustandsanzeige in der Statusleiste: Pille, bei Team-Datenbanken klickbar -->
+        <Style Selector="Button.stateChip">
+            <Setter Property="Background" Value="#22FFFFFF" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="8,2,10,2" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.stateChip:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#3DFFFFFF" />
+        </Style>
+        <Style Selector="Button.stateChip:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#55FFFFFF" />
+        </Style>
+        <!-- Lokale Datei: nichts umzuschalten, sieht aber aus wie bisher -->
+        <Style Selector="Button.stateChip:disabled">
+            <Setter Property="Cursor" Value="Arrow" />
+        </Style>
+        <Style Selector="Button.stateChip:disabled /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#22FFFFFF" />
+            <Setter Property="Opacity" Value="1" />
         </Style>
         <Style Selector="Button.tabClose">
             <Setter Property="Padding" Value="3" />

@@ -12,6 +12,8 @@
     <PackageReference Include="Dapper.AOT" Version="1.1.0" />
     <PackageReference Include="Devolutions.IronRdp" Version="2026.12.1" />
     <PackageReference Include="Microsoft.Data.SqlClient" Version="8.0.0" />
+    <!-- Kommt über SqlClient; 10.0.0 bis 10.0.15 haben eine DoS-Lücke (CVE-2026-128145, GHSA-jhxf-6qff-p2jg) -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0" />
     <PackageReference Include="Npgsql" Version="11.0.0" />
     <PackageReference Include="NSec.Cryptography" Version="26.4.0" />

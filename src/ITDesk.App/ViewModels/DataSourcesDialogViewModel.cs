@@ -8,7 +8,7 @@ using ITDesk.Data.Server;
 namespace ITDesk.App.ViewModels;
 
 /// <summary>Was nach dem Schließen von „Datenquellen verwalten“ passieren soll.</summary>
-public enum DataSourcesAction { None, Open, Edit, AddFile, NewFile, AddServer, SetupServer }
+public enum DataSourcesAction { None, Open, Edit, Add }
 
 /// <summary>Zeile in „Datenquellen verwalten“.</summary>
 public sealed partial class DataSourceRow : ObservableObject
@@ -115,10 +115,8 @@ public sealed partial class DataSourcesDialogViewModel : DialogViewModel
         if (row.CanEdit) Finish(DataSourcesAction.Edit, row.Path);
     }
 
-    [RelayCommand] private void AddFile() => Finish(DataSourcesAction.AddFile);
-    [RelayCommand] private void NewFile() => Finish(DataSourcesAction.NewFile);
-    [RelayCommand] private void AddServer() => Finish(DataSourcesAction.AddServer);
-    [RelayCommand] private void SetupServer() => Finish(DataSourcesAction.SetupServer);
+    /// <summary>Geführt hinzufügen: Assistent fragt Datei oder Team-Server, dann neu anlegen oder vorhandene verbinden.</summary>
+    [RelayCommand] private void Add() => Finish(DataSourcesAction.Add);
 
     [RelayCommand]
     private void Remove(DataSourceRow row)

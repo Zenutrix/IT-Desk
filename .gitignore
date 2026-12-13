@@ -264,6 +264,8 @@ Generated_Code/
 # because we have git ;-)
 _UpgradeReport_Files/
 Backup*/
+# Installationsskripte des IT-Desk-Backup-Dienstes nicht ausblenden (Windows ignoriert die Groß-/Kleinschreibung)
+!tools/backup-service/
 UpgradeLog*.XML
 UpgradeLog*.htm
 ServiceFabricBackup/

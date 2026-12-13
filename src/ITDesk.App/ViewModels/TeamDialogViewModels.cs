@@ -1,164 +1,10 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using ITDesk.Core;
 using ITDesk.Data.Server;
 
 namespace ITDesk.App.ViewModels;
-
-/// <summary>Zeile im Dialog „Berechtigungen“: ein Benutzer der Datenquelle.</summary>
-public sealed partial class FolderAclUserRow(ServerUser user) : ObservableObject
-{
-    public ServerUser User { get; } = user;
-    public string Login => User.Login;
-    public string Name => User.DisplayName ?? User.Login;
-    public bool HasDisplayName => User.DisplayName is not null;
-    public bool IsAdmin => User.Role == ServerRole.Admin;
-    public bool IsSelectable => !IsAdmin;
-    public string RoleText => IsAdmin ? "Administrator – sieht immer alles" : User.Role.Display();
-
-    /// <summary>Darf den Ordner sehen.</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanToggleEdit), nameof(EffectiveEdit))]
-    public partial bool HasAccess { get; set; }
-
-    /// <summary>Darf ändern (zusätzlich zur Rolle; „Nur lesen“ bleibt nur lesen).</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(EffectiveEdit))]
-    public partial bool CanEdit { get; set; } = true;
-
-    public bool CanToggleEdit => HasAccess && !IsAdmin && User.Role != ServerRole.ReadOnly;
-
-    /// <summary>Anzeige: darf tatsächlich ändern (Rolle und Häkchen).</summary>
-    public bool EffectiveEdit => IsAdmin || (HasAccess && CanEdit && User.Role != ServerRole.ReadOnly);
-}
-
-/// <summary>
-/// Ordner → Berechtigungen … (nur Administratoren einer Server-Datenquelle): Ordner samt Unterordnern auf ausgewählte
-/// Benutzer beschränken, wahlweise nur lesend. Ohne Einschränkung gelten die Rollen.
-/// </summary>
-public sealed partial class FolderAclDialogViewModel : DialogViewModel
-{
-    private readonly ServerDataSource _source;
-    private readonly Guid _folderId;
-
-    public FolderAclDialogViewModel(ServerDataSource source, Guid folderId, string folderName)
-    {
-        _source = source;
-        _folderId = folderId;
-        FolderName = folderName;
-        _ = LoadAsync();
-    }
-
-    public override string Title => "Berechtigungen";
-    public string FolderName { get; }
-    public string Subtitle => $"Ordner „{FolderName}“ und alles darin";
-
-    public ObservableCollection<FolderAclUserRow> Users { get; } = [];
-
-    [ObservableProperty]
-    public partial bool IsLoading { get; set; } = true;
-
-    /// <summary>Nur ausgewählte Benutzer (sonst alle laut Rolle).</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsOpen))]
-    public partial bool IsRestricted { get; set; }
-
-    public bool IsOpen
-    {
-        get => !IsRestricted;
-        set => IsRestricted = !value;
-    }
-
-    /// <summary>Hinweis auf Einschränkungen übergeordneter Ordner (gelten zusätzlich).</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasInherited))]
-    public partial string? InheritedText { get; set; }
-
-    public bool HasInherited => InheritedText is not null;
-
-    [ObservableProperty]
-    public partial string? ChangedText { get; set; }
-
-    private async Task LoadAsync()
-    {
-        try
-        {
-            var usersTask = _source.GetUsersAsync();
-            var aclsTask = _source.GetFolderAclsAsync();
-            var folders = (await _source.GetFoldersAsync()).ToDictionary(f => f.Id);
-            var users = await usersTask;
-            var acls = (await aclsTask).ToDictionary(a => a.FolderId);
-
-            var own = acls.GetValueOrDefault(_folderId);
-            IsRestricted = own is not null;
-            if (own is not null)
-                ChangedText = $"Zuletzt geändert am {own.UpdatedAt.ToLocalTime():dd.MM.yyyy HH:mm} von {own.UpdatedBy}";
-
-            Users.Clear();
-            foreach (var u in users.OrderBy(u => u.Role == ServerRole.Admin).ThenBy(u => u.DisplayName ?? u.Login, StringComparer.CurrentCultureIgnoreCase))
-            {
-                var member = own?.Members.FirstOrDefault(m => m.Login == u.Login);
-                Users.Add(new FolderAclUserRow(u)
-                {
-                    HasAccess = u.Role == ServerRole.Admin || member is not null,
-                    CanEdit = member?.CanEdit ?? true,
-                });
-            }
-
-            // Übergeordnete Einschränkungen: Wer dort nicht eingetragen ist, sieht auch diesen Ordner nicht.
-            var inherited = new List<string>();
-            var parent = folders.GetValueOrDefault(_folderId)?.ParentId;
-            for (var depth = 0; parent is { } pid && depth < 1000; depth++)
-            {
-                if (!folders.TryGetValue(pid, out var pf)) break;
-                if (acls.TryGetValue(pid, out var pa))
-                    inherited.Add($"„{pf.Name}“ ({(pa.Members.Count == 0 ? "nur Administratoren" : string.Join(", ", pa.Members.Select(m => m.CanEdit ? m.Login : m.Login + " (lesen)")))})");
-                parent = pf.ParentId;
-            }
-            InheritedText = inherited.Count == 0 ? null
-                : "Zusätzlich gilt die Einschränkung von " + string.Join(", ", inherited)
-                  + ". Wer dort nicht eingetragen ist, sieht diesen Ordner auch mit Häkchen hier nicht.";
-        }
-        catch (Exception ex)
-        {
-            Error = ex.Message;
-        }
-        finally
-        {
-            IsLoading = false;
-        }
-    }
-
-    [RelayCommand]
-    private void SelectAll()
-    {
-        foreach (var u in Users.Where(u => u.IsSelectable)) u.HasAccess = true;
-    }
-
-    [RelayCommand]
-    private void SelectNone()
-    {
-        foreach (var u in Users.Where(u => u.IsSelectable)) u.HasAccess = false;
-    }
-
-    protected override async Task<bool> ValidateAsync()
-    {
-        if (IsLoading) return false;
-        IReadOnlyList<FolderAclMember>? members = IsRestricted
-            ? Users.Where(u => u.IsSelectable && u.HasAccess).Select(u => new FolderAclMember(u.Login, u.CanEdit)).ToList()
-            : null;
-        try
-        {
-            await _source.SetFolderAclAsync(_folderId, members);
-            return true;
-        }
-        catch (Exception ex)
-        {
-            Error = ex.Message;
-            return false;
-        }
-    }
-}
 
 /// <summary>Auswahl im Protokoll-Filter.</summary>
 public sealed record AuditFilterOption(string Name, string[]? Tables)
@@ -166,11 +12,13 @@ public sealed record AuditFilterOption(string Name, string[]? Tables)
     public static IReadOnlyList<AuditFilterOption> Areas { get; } =
     [
         new("Alle Bereiche", null),
+        new("Verbindungen (wer war wann verbunden)", [ServerDataSource.ConnectionsTable]),
         new("Sitzungen", ["entries"]),
         new("Ordner", ["folders"]),
         new("Bibliothek (SSH-Schlüssel, Regelsets)", ["objects"]),
         new("Benutzer", ["users"]),
-        new("Berechtigungen", ["acl_folders", "acl_members"]),
+        new("Berechtigungen", ["acl_folders", "acl_members", "acl_groups", "groups", "group_members"]),
+        new("Sicherungen", ["backups", ServerDataSource.BackupResultsTable]),
     ];
 }
 
@@ -196,26 +44,45 @@ public sealed record AuditRow(string Time, string Login, string Area, string Ite
         r.Table switch
         {
             "entries" => "Sitzung",
+            ServerDataSource.ConnectionsTable => "Verbindung",
             "folders" => "Ordner",
             "objects" => "Bibliothek",
             "users" => "Benutzer",
             "acl_folders" => "Berechtigung",
             "acl_members" => "Berechtigung (Benutzer)",
+            "acl_groups" => "Berechtigung (Gruppe)",
+            "groups" => "Gruppe",
+            "group_members" => "Gruppe (Mitglied)",
+            "backups" or ServerDataSource.BackupResultsTable => "Sicherung",
             _ => r.Table,
         },
-        item,
+        r.Table switch
+        {
+            "backups" => r.Item == "restore" ? "Einspielen" : "Sicherung ziehen",
+            ServerDataSource.BackupResultsTable => r.Item switch
+            {
+                "backup-ok" => "Sicherung: geklappt",
+                "backup-failed" => "Sicherung: fehlgeschlagen",
+                "restore-ok" => "Einspielen: geklappt",
+                "restore-failed" => "Einspielen: fehlgeschlagen",
+                _ => r.Item,
+            },
+            _ => item,
+        },
         r.Operation switch
         {
             "INSERT" => "angelegt",
             "UPDATE" => "geändert",
             "DELETE" => "gelöscht",
             "PURGE" => "endgültig entfernt",
+            "CONNECT" => "verbunden",
+            "BACKUP" => r.Table == "backups" ? "gestartet" : "beendet",
             _ => r.Operation,
         },
         r.Version?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "");
 }
 
-/// <summary>Extras → Protokoll … (nur Administratoren): wer hat wann was geändert, mit Filter und Seiten.</summary>
+/// <summary>Team → Protokoll … (nur Administratoren): wer hat wann was geändert, mit Filter und Seiten.</summary>
 public sealed partial class AuditLogDialogViewModel : DialogViewModel
 {
     private const int PageSize = 100;
@@ -229,13 +96,16 @@ public sealed partial class AuditLogDialogViewModel : DialogViewModel
     private readonly AuditAnchor? _anchor;
     private readonly Action<AuditAnchor>? _saveAnchor;
 
-    public AuditLogDialogViewModel(ServerDataSource source, AuditAnchor? anchor = null, Action<AuditAnchor>? saveAnchor = null)
+    /// <param name="entry">Nur Verbindungen und Änderungen dieser Sitzung zeigen (Kontextmenü „Verbindungsprotokoll …“).</param>
+    public AuditLogDialogViewModel(ServerDataSource source, AuditAnchor? anchor = null, Action<AuditAnchor>? saveAnchor = null,
+        (Guid Id, string Name)? entry = null)
     {
         _source = source;
         _anchor = anchor;
         _saveAnchor = saveAnchor;
+        _entry = entry;
         SelectedLogin = AllLogins;
-        SelectedArea = AuditFilterOption.Areas[0];
+        SelectedArea = entry is null ? AuditFilterOption.Areas[0] : AuditFilterOption.Areas[1];
         SelectedPeriod = AuditPeriodOption.All[0];
         _ready = true;
         _ = InitAsync();
@@ -244,7 +114,11 @@ public sealed partial class AuditLogDialogViewModel : DialogViewModel
     public override string Title => "Protokoll";
     public override string ConfirmText => "Schließen";
     public override Avalonia.Thickness ContentPadding => new(0);
-    public string SourceText => $"{_source.Profile.DisplayName} · Änderungen an Sitzungen, Ordnern, Bibliothek, Benutzern und Berechtigungen";
+    private readonly (Guid Id, string Name)? _entry;
+
+    public string SourceText => _entry is { } e
+        ? $"{_source.Profile.DisplayName} · nur Sitzung „{e.Name}“"
+        : $"{_source.Profile.DisplayName} · Verbindungen und Änderungen an Sitzungen, Ordnern, Bibliothek, Benutzern und Berechtigungen";
 
     public ObservableCollection<string> Logins { get; } = [AllLogins];
     public IReadOnlyList<AuditFilterOption> Areas => AuditFilterOption.Areas;
@@ -327,6 +201,9 @@ public sealed partial class AuditLogDialogViewModel : DialogViewModel
 
     private async Task InitAsync()
     {
+        // Gruppennamen für die Anzeige (der Server kennt sie nur verschlüsselt)
+        try { await _source.GetGroupsAsync(); }
+        catch (Exception) { /* dann erscheinen Gruppen mit ihrer ID */ }
         await LoadAsync();
         await VerifyChain();
         try
@@ -351,6 +228,7 @@ public sealed partial class AuditLogDialogViewModel : DialogViewModel
             Login: SelectedLogin == AllLogins ? null : SelectedLogin,
             Tables: SelectedArea.Tables,
             From: from,
+            Item: _entry?.Id.ToString(),
             Offset: _offset,
             Limit: PageSize);
     }
@@ -401,4 +279,59 @@ public sealed partial class AuditLogDialogViewModel : DialogViewModel
 
     [RelayCommand]
     private Task Refresh() => LoadAsync();
+}
+
+/// <summary>Auswahl im Richtlinien-Dialog: wie lange eine Offline-Kopie ohne Verbindung geöffnet werden darf.</summary>
+public sealed record OfflineDaysOption(int? Days, string Name)
+{
+    public static IReadOnlyList<OfflineDaysOption> All { get; } =
+    [
+        new(null, "Unbegrenzt"),
+        new(1, "1 Tag"),
+        new(3, "3 Tage"),
+        new(7, "1 Woche"),
+        new(14, "2 Wochen"),
+        new(30, "30 Tage"),
+        new(90, "90 Tage"),
+    ];
+}
+
+/// <summary>Team → Richtlinien (nur Administratoren): Regeln, die für alle Benutzer der Team-Datenbank gelten.</summary>
+public sealed partial class TeamPolicyDialogViewModel : DialogViewModel
+{
+    private readonly ServerDataSource _source;
+
+    public TeamPolicyDialogViewModel(ServerDataSource source)
+    {
+        _source = source;
+        OfflineDays = OfflineDaysOption.All.FirstOrDefault(o => o.Days == source.MaxOfflineDays)
+                      ?? new OfflineDaysOption(source.MaxOfflineDays, $"{source.MaxOfflineDays} Tage");
+        if (!OfflineDaysOption.All.Contains(OfflineDays)) Options = [.. OfflineDaysOption.All, OfflineDays];
+        else Options = OfflineDaysOption.All;
+        AllowPasswordManager = source.AllowsPasswordManager;
+    }
+
+    /// <summary>Benutzer dürfen Zugangsdaten in ihren eigenen Bitwarden-Tresor übertragen.</summary>
+    [ObservableProperty] public partial bool AllowPasswordManager { get; set; }
+
+    public override string Title => "Richtlinien";
+
+    public IReadOnlyList<OfflineDaysOption> Options { get; }
+
+    [ObservableProperty] public partial OfflineDaysOption OfflineDays { get; set; }
+
+    protected override async Task<bool> ValidateAsync()
+    {
+        try
+        {
+            if (OfflineDays.Days != _source.MaxOfflineDays) await _source.SetMaxOfflineDaysAsync(OfflineDays.Days);
+            if (AllowPasswordManager != _source.AllowsPasswordManager) await _source.SetAllowPasswordManagerAsync(AllowPasswordManager);
+            return true;
+        }
+        catch (Exception ex) when (ex is DataSourceException or ArgumentException)
+        {
+            Error = ex.Message;
+            return false;
+        }
+    }
 }

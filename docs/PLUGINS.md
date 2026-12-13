@@ -10,7 +10,7 @@ Warum nur Manifeste? IT-Desk ist mit Native AOT gebaut. Fremde .NET-DLLs lassen 
 
 ## Installieren
 
-1. In IT-Desk **Extras → Plugins … → Ordner öffnen**.
+1. In IT-Desk **Werkzeuge → Plugins → Ordner öffnen**.
    - Windows: `%APPDATA%\IT-Desk\plugins`
    - Linux: `~/.config/IT-Desk/plugins`
    - macOS: `~/Library/Application Support/IT-Desk/plugins`

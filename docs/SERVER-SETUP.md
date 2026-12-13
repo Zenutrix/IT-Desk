@@ -8,8 +8,8 @@ Für Microsoft SQL Server gibt es eine eigene Anleitung: [SQLSERVER-SETUP.md](SQ
 
 1. PostgreSQL ab Version 14 installieren (Linux, Windows oder Docker).
 2. Netzwerkzugriff und TLS einrichten.
-3. In IT-Desk beim ersten Start **PostgreSQL → Neue Team-Datenbank einrichten** wählen (später: **Datei → Team-Server einrichten …**). Der Assistent legt Datenbank, Schema, Rollen und den ersten Administrator an.
-4. Als Administrator weitere Benutzer anlegen: **Extras → Benutzer & Rechte …**.
+3. In IT-Desk beim ersten Start **PostgreSQL → Neue Team-Datenbank einrichten** wählen (später: **Datenquelle → Hinzufügen → Neue Team-Datenbank einrichten** oder **Team → Einrichten / aktualisieren**). Der Assistent legt Datenbank, Schema, Rollen und den ersten Administrator an.
+4. Als Administrator weitere Benutzer anlegen: **Team → Benutzer & Rechte**.
 
 ---
 
@@ -36,6 +36,9 @@ Für Microsoft SQL Server gibt es eine eigene Anleitung: [SQLSERVER-SETUP.md](SQ
 - Alle Inhalte (Namen, Hosts, Benutzer, Passwörter, Notizen, SSH-Schlüssel) werden **im Client verschlüsselt**.
 - Der Server und ein DBA sehen nur IDs, Ordnerstruktur, Versionsnummern und Zeitstempel.
 - Ein Datenbank-Backup ist ohne die Passwörter der Benutzer wertlos.
+- Sicherungen nach Zeitplan macht der [Backup-Dienst](wiki/Backup-Dienst.md). Er trägt jedes Ergebnis in die Tabelle
+  `backup_status` ein (Zeitpunkt, Auftrag, Erfolg, Meldung, nächster Termin; keine Inhalte). IT-Desk liest sie beim Abgleich
+  und zeigt Fehler und ausgebliebene Sicherungen allen Benutzern an.
 
 ### Benutzer und Schlüssel
 
@@ -67,7 +70,7 @@ auszutauschen, um so an neue Daten zu kommen. IT-Desk verhindert das:
 
 - **Persönlicher Signaturschlüssel:** Jeder Benutzer erzeugt bei seiner ersten Anmeldung auf seinem eigenen Rechner einen
   hybriden Schlüssel (Ed25519 + ML-DSA-65; eine Signatur gilt nur, wenn beide Teile stimmen). Er ist mit seinem Passwort geschützt; niemand sonst kennt ihn, auch nicht, wer das Konto angelegt hat.
-  Seinen **Fingerabdruck** (z. B. `7K3M-QX2D-9PRT-4HWA`) sieht jeder unter **Extras → Passwort ändern … → Mein Konto**.
+  Seinen **Fingerabdruck** (z. B. `7K3M-QX2D-9PRT-4HWA`) sieht jeder unter **Einstellungen → Sicherheit → Passwort ändern … → Mein Konto**.
 - **Administrator-Log** (Tabelle `admin_log`): legt fest, wer bestätigter Administrator ist. Jede Änderung unterschreibt ein
   bisheriger Administrator; den ersten Eintrag der einrichtende Administrator. IT-Desk merkt sich auf jedem Rechner den zuletzt
   geprüften Stand und akzeptiert nur Logs, die ihn unverändert enthalten.
@@ -113,7 +116,7 @@ Schutz gegen „jetzt mitschneiden oder sichern, später mit einem Quantenrechne
 - Neue Datenquellen, neue Benutzer und zurückgesetzte Passwörter sind von Anfang an hybrid (X25519 + ML-KEM-768 für den
   Team-Schlüssel, Ed25519 + ML-DSA-65 für Signaturen).
 - **Bestehende Datenquellen** stellen sich selbst um, sobald die Datenbank auf Schema-Stand 6 aktualisiert ist
-  (**Datei → Server einrichten …**):
+  (**Team → Einrichten / aktualisieren**):
   1. Jeder Benutzer bekommt seine neuen Schlüssel bei der nächsten Anmeldung mit Passwort.
   2. Meldet sich danach ein bestätigter Administrator an, verpackt IT-Desk den Team-Schlüssel für diese Benutzer hybrid neu.
      Unter **Benutzer & Rechte** zeigt IT-Desk, für wen das schon geschehen ist.
@@ -148,16 +151,19 @@ Zusätzlich lassen sich einzelne Ordner auf bestimmte Benutzer beschränken ([Or
 
 - Jeder Client hält eine **lokale Kopie** der Datenquelle, verschlüsselt wie auf dem Server. Sie liegt unter `%LOCALAPPDATA%\IT-Desk\cache` (Windows) , `~/.local/share/IT-Desk/cache` (Linux) bzw. `~/Library/Application Support/IT-Desk/cache` (macOS), eine Datei pro Server, Datenbank und Benutzer.
 - Ist der Server nicht erreichbar, öffnet IT-Desk die lokale Kopie mit demselben Passwort. Die Statusleiste zeigt „Offline“ und die Zahl der ausstehenden Änderungen.
-- Offline gemachte Änderungen werden nach dem Wiederverbinden automatisch übertragen (sofort von Hand: **Extras → Jetzt abgleichen**).
+- **Bewusst offline arbeiten:** **Datenquelle → Offline arbeiten** trennt die Verbindung, auch wenn der Server erreichbar ist (z. B. im Zug oder bei teurer Verbindung). IT-Desk arbeitet dann nur mit der lokalen Kopie, sammelt Änderungen und versucht nicht ständig neu zu verbinden. **Wieder verbinden** überträgt alles Gesammelte.
+- Offline gemachte Änderungen werden nach dem Wiederverbinden automatisch übertragen (sofort von Hand: **Team → Jetzt abgleichen**).
 - Hat inzwischen jemand anderes **dieselbe Sitzung** geändert, bleibt dessen Fassung erhalten; die eigene landet als Kopie „… (Konflikt Name, Datum)“ daneben. Bei Ordnern und der Bibliothek gilt der Server-Stand, mit Hinweis in der Statusleiste.
+- Haben zwei Leute offline **dieselbe Sitzung gelöscht und geändert**, geht die Änderung nicht verloren: Sie wird als neue Sitzung wiederhergestellt. Eine Änderung überschreibt nie still die Arbeit eines anderen.
 - Wer seinen Zugang verliert, dessen lokale Kopie wird bei der nächsten Verbindung gelöscht. Solange der Server nicht erreichbar ist, kann er sie aber noch öffnen. Das sind dieselben Daten, die er vorher schon sehen durfte. Nach einem Schlüsselwechsel sind neue Daten für ihn trotzdem unlesbar.
+- **Höchstalter der Offline-Kopie:** Unter **Team → Richtlinien** legt ein Administrator fest, wie lange eine Kopie ohne Verbindung geöffnet werden darf (1 Tag bis 90 Tage oder unbegrenzt). Jeder Client merkt sich den Wert beim Abgleich, zusammen mit dem Zeitpunkt der letzten Verbindung, versiegelt mit dem Team-Schlüssel. Ist die Frist abgelaufen oder die Uhr zurückgestellt, löscht IT-Desk die Kopie beim Öffnen. Enthält sie noch nicht übertragene Änderungen, bleibt sie stattdessen gesperrt liegen: Ohne Verbindung öffnet sie nicht mehr, beim nächsten Verbinden werden die Änderungen übertragen. Mit Verbindung geht es normal weiter. Ehrlich gesagt: Das schützt vor dem üblichen Fall (Laptop eines ausgeschiedenen Mitarbeiters), nicht vor jemandem, der die Kopie vorher gezielt ausliest. Wer ausscheidet, sollte deshalb immer auch entfernt werden.
 - Benutzerverwaltung, Passwort ändern und Schlüsselwechsel gehen nur online.
 
 ### Was auf dem Server angelegt wird
 
 | Objekt | Zweck |
 |--------|-------|
-| Schema `itdesk` | Tabellen `folders`, `entries`, `objects`, `users`, `vault`, `key_chain`, `audit`, `schema_info`, `migrations`, `acl_folders`, `acl_members`, `acl_state` |
+| Schema `itdesk` | Tabellen `folders`, `entries`, `objects`, `users`, `vault`, `key_chain`, `audit`, `schema_info`, `migrations`, `acl_folders`, `acl_members`, `acl_groups`, `acl_state`, `groups`, `group_members` |
 | Gruppenrollen | `itd_<datenbank>_readonly`, `itd_<datenbank>_user`, `itd_<datenbank>_admin` (ohne Login) |
 | Funktionen | `itdesk.admin_*` zur Benutzerverwaltung. Admins brauchen dadurch kein `CREATEROLE`. |
 | Login-Rollen | eine pro IT-Desk-Benutzer, z. B. `anna.muster` |
@@ -321,16 +327,20 @@ Damit der Standardmodus („Zertifikat prüfen“) funktioniert, `server.crt` au
 
 ## 5. Einrichten mit dem Assistenten
 
-Die meisten neuen Server sind leer. Der Assistent richtet alles in einem Schritt ein.
+Die meisten neuen Server sind leer. Der Assistent führt in drei Schritten durch die Einrichtung: **Server → Einrichtungskonto → Administrator**.
+Mit **Zurück** kommst du jederzeit einen Schritt zurück.
 
 1. IT-Desk starten.
    - Beim ersten Start: Kachel **PostgreSQL** → **Neue Team-Datenbank einrichten**.
-   - Später: **Datei → Team-Server einrichten …** oder im Verbinden-Dialog **Server einrichten …**.
+   - Später: **Datenquelle → Hinzufügen → Neue Team-Datenbank einrichten** (oder **Team → Einrichten / aktualisieren**) oder im Verbinden-Dialog **Server einrichten …**.
 2. **Server:** Name oder IP, Port (5432) und Datenbank (z. B. `itdesk`) eintragen. Existiert die Datenbank noch nicht, wird sie angelegt.
 3. **Einrichtungskonto:** `postgres` oder ein anderer Superuser.
    - Alternativ geht der Eigentümer der Datenbank, wenn er `CREATEROLE` hat. Um die Datenbank neu anzulegen, braucht er zusätzlich `CREATEDB`.
    - Das Passwort wird nur für die Einrichtung verwendet und **nicht gespeichert**.
-   - Mit **Verbindung prüfen** siehst du vorab Version, Rechte und Zustand der Datenbank.
+   - **Prüfen und weiter** prüft Version, Rechte und Zustand der Datenbank und wählt den nächsten Schritt selbst:
+     leere oder fehlende Datenbank → Administrator anlegen, älterer Stand → [Aktualisieren](#9-updates-und-versionssperre),
+     schon eingerichtet → wahlweise einen weiteren Administrator anlegen.
+   - Darf das Konto nicht einrichten, sagt der Assistent warum und bietet das [SQL-Skript für den DBA](#6-alternative-sql-skript-für-den-dba) an.
 4. **IT-Desk-Administrator:** ein eigenes Konto. Vorgeschlagen wird `admin.<dein Windows-Name>`. Der Würfel-Knopf erzeugt ein sicheres Passwort.
    - Erlaubte Zeichen: Kleinbuchstaben, Ziffern, `.`, `-` und `_`. Der Name beginnt mit einem Buchstaben.
    - Mit **Passwort auf diesem Gerät merken** bist du nach der Einrichtung und bei jedem Start direkt angemeldet.
@@ -352,13 +362,13 @@ Wenn ein Datenbank-Administrator das Schema selbst einspielen soll:
    createdb -h db01 -U postgres -E UTF8 -T template0 itdesk     # falls die Datenbank noch fehlt
    psql -h db01 -U postgres -d itdesk -f itdesk-setup-postgresql.sql
    ```
-4. Danach in IT-Desk mit **Datei → Team-Server hinzufügen …** als Administrator anmelden. Dabei entsteht der Team-Schlüssel.
+4. Danach in IT-Desk mit **Datenquelle → Hinzufügen → Team-Server verbinden** als Administrator anmelden. Dabei entsteht der Team-Schlüssel.
 
 ---
 
 ## 7. Benutzer, Rollen und Passwörter
 
-Benutzer werden unter **Extras → Benutzer & Rechte …** verwaltet. Das Menü sehen nur Administratoren.
+Benutzer werden unter **Team → Benutzer & Rechte** verwaltet. Die Schaltflächen sehen nur Administratoren.
 
 - **Anlegen:** Login, Anzeigename, Rolle und Startpasswort (wird vorgeschlagen).
   - Das Startpasswort wird **einmal angezeigt**. Gib es auf sicherem Weg weiter.
@@ -374,7 +384,7 @@ Benutzer werden unter **Extras → Benutzer & Rechte …** verwaltet. Das Menü 
   - Löscht das Datenbank-Konto.
   - Erzeugt einen neuen Team-Schlüssel und verschlüsselt alle Einträge neu.
   - Ein früher abgegriffener Schlüssel nützt damit für den aktuellen Datenbestand nichts mehr.
-- **Eigenes Passwort ändern:** **Extras → Passwort ändern …**.
+- **Eigenes Passwort ändern:** **Einstellungen → Sicherheit → Passwort ändern …**.
   - Ändert Datenbank-Login und Schutz des persönlichen Schlüssels gemeinsam.
   - Der Server bekommt nur den SCRAM-Hash des abgeleiteten Login-Passworts, nie das Passwort selbst.
 
@@ -382,17 +392,34 @@ Benutzer werden unter **Extras → Benutzer & Rechte …** verwaltet. Das Menü 
 
 ### Ordnerberechtigungen
 
-Administratoren können einzelne Ordner auf bestimmte Benutzer beschränken, z. B. „Kunde A nur für Anna“:
-Rechtsklick auf den Ordner → **Berechtigungen …**.
+Administratoren können Ordner auf bestimmte Gruppen und Benutzer beschränken, z. B. „Kunde A nur für die Techniker“.
+Alles dazu steht in einem Fenster: **Team → Berechtigungen** (oder Rechtsklick auf einen oder mehrere markierte Ordner →
+**Berechtigungen …**). Eingeschränkte Ordner tragen im Baum ein kleines Schloss (nur Administratoren sehen es).
 
-- **Alle Benutzer** (Standard): Es gilt die Rolle jedes Benutzers.
-- **Nur ausgewählte Benutzer**: Nur die angehakten Benutzer sehen den Ordner. Pro Benutzer lässt sich „darf ändern“ abwählen, dann nur lesen und verbinden. Die Rolle „Nur lesen“ bleibt immer nur lesen.
-- Niemand angehakt bedeutet: nur Administratoren. Administratoren sehen immer alles.
+Das Prinzip: **Ordner ohne Regel sehen alle** (laut ihrer Rolle). **Ordner mit Regel sehen nur Administratoren und wem du Zugriff gibst.**
+
+- **Ordner:** Links stehen alle Ordner mit Regel. **„+ Ordner einschränken …“** legt eine neue Regel an; anfangs sehen den Ordner
+  nur Administratoren. Rechts wählst du für jede Gruppe und jeden Benutzer **Kein**, **Lesen** oder **Ändern**.
+  Die Rolle „Nur lesen“ kann nie ändern. Steht jemand direkt und über eine Gruppe drin, gilt das stärkere Recht.
+- **Regel löschen:** das ✕ in der Liste oder „Regel löschen“. Der Ordner ist nach dem Speichern wieder für alle sichtbar.
+- **Schnell vergeben:**
+  - **Für alle: Kein Zugriff / Lesen / Ändern** setzt alle Gruppen und Benutzer des Ordners auf einmal.
+  - **Rechte übernehmen von …** kopiert die Rechte eines anderen Ordners.
+  - **Gleiche Rechte auch für Ordner …** schränkt einen weiteren Ordner mit genau diesen Rechten ein – beliebig oft hintereinander.
+  - **Mehrere Ordner** im Baum markiert → Rechtsklick → Berechtigungen: Sie erscheinen als ein Eintrag, Speichern setzt bei allen dieselben Rechte.
+- **Gruppen:** anlegen, umbenennen, Mitglieder festlegen, löschen (✕ in der Liste). Unter **Ordner dieser Gruppe** vergibst du
+  die Stufe je Ordner direkt bei der Gruppe; **„+ Weiteren Ordner freigeben …“** schränkt einen Ordner ein und gibt ihn der Gruppe
+  zum Lesen frei. Der Gruppenname ist mit dem Team-Schlüssel verschlüsselt; der Server kennt nur ID und Mitglieder. Wird eine
+  Gruppe gelöscht, verschwinden ihre Freigaben, die Ordner bleiben eingeschränkt.
+- **Nach Benutzer:** zeigt für einen Benutzer alle eingeschränkten Ordner mit „lesen und ändern“, „nur lesen“ oder
+  „kein Zugriff“ und auf welchem Weg (direkt, über welche Gruppe, gesperrt durch welchen übergeordneten Ordner).
+- Ohne Regeln führt das Fenster in drei Schritten durch den Einstieg. Unten steht, wie viele Änderungen noch offen sind;
+  sie gelten erst nach **Speichern**.
 - Die Einschränkung gilt für den Ordner **und alles darin**, auch für später angelegte Unterordner und Sitzungen. Ist ein übergeordneter Ordner ebenfalls eingeschränkt, gelten beide.
 - Wer einen Ordner nicht sehen darf, bekommt ihn vom Server gar nicht geliefert; er verschwindet auch aus seiner lokalen Kopie.
 - Einen Ordner, in dem etwas liegt, das der Benutzer nicht ändern darf, kann er nicht löschen.
-- Wird ein Benutzer entfernt, verschwindet er aus allen Berechtigungen. Der Ordner bleibt eingeschränkt und wird nicht plötzlich für alle sichtbar.
-- **SSH-Schlüssel der Bibliothek** stehen zunächst allen Benutzern zur Verfügung. Unter **Extras → SSH-Schlüssel …** lässt sich
+- Wird ein Benutzer entfernt, verschwindet er aus allen Berechtigungen und Gruppen. Der Ordner bleibt eingeschränkt und wird nicht plötzlich für alle sichtbar.
+- **SSH-Schlüssel der Bibliothek** stehen zunächst allen Benutzern zur Verfügung. Unter **Werkzeuge → SSH-Schlüssel** lässt sich
   ein Schlüssel bei „Sichtbar für“ einem Ordner zuordnen. Dann gelten dessen Berechtigungen: Wer den Ordner nicht sehen darf,
   bekommt den Schlüssel vom Server nicht geliefert und kann auch keinen in den Ordner legen.
 
@@ -404,8 +431,17 @@ kann er sich gemerkt haben – bei Bedarf die betroffenen Passwörter ändern.
 
 ### Protokoll
 
-**Extras → Protokoll …** (nur Administratoren) zeigt, wer wann was geändert hat: Sitzungen, Ordner, Bibliothek, Benutzer und
+**Team → Protokoll** (nur Administratoren) zeigt, wer wann was geändert hat: Sitzungen, Ordner, Bibliothek, Benutzer und
 Berechtigungen, neueste zuerst, 100 Einträge pro Seite. Filter nach Benutzer, Bereich und Zeitraum.
+
+**Verbindungsprotokoll** (ab Schema-Stand 7 bzw. 6 bei SQL Server): Jedes Öffnen einer Sitzung landet als „verbunden“ im selben
+Protokoll und damit in der Hash-Kette, Bereich „Verbindungen“. Für eine einzelne Sitzung: Rechtsklick → **Verbindungsprotokoll …**.
+
+- Als Konto steht immer der angemeldete Datenbankbenutzer. Fremde Namen lassen sich nicht eintragen.
+- Protokolliert wird das Öffnen in IT-Desk, nicht die Dauer der Sitzung und nicht, was darin passiert.
+- Offline geöffnete Sitzungen trägt IT-Desk nach, sobald der Server wieder erreichbar ist (dann mit der Uhrzeit des Nachtragens).
+  Wird IT-Desk vorher beendet, fehlen sie.
+- Ältere IT-Desk-Versionen protokollieren nicht, werden aber nicht ausgesperrt.
 
 - Die Einträge schreibt der Server selbst (Trigger), sie lassen sich vom Client nicht unterdrücken.
 - Der Server kennt nur IDs. Die Namen ergänzt IT-Desk aus der lokalen Kopie; für gelöschte Einträge steht dort die ID.
@@ -416,7 +452,7 @@ Berechtigungen, neueste zuerst, 100 Einträge pro Seite. Filter nach Benutzer, B
   Ändert oder löscht jemand mit direktem Datenbankzugriff Einträge, erscheint ein roter Hinweis – auch dann, wenn er die Kette
   danach neu berechnet hat (sofern dieser Rechner das Protokoll vorher schon einmal geprüft hatte).
 
-Technisch: Tabellen `itdesk.acl_folders` (eingeschränkte Ordner) und `itdesk.acl_members` (Benutzer, `can_edit`), zusätzliche
+Technisch: Tabellen `itdesk.acl_folders` (eingeschränkte Ordner), `itdesk.acl_members` (Benutzer, `can_edit`), `itdesk.acl_groups` (Gruppen, `can_edit`) sowie `itdesk.groups` und `itdesk.group_members`, zusätzliche
 **einschränkende** RLS-Richtlinien auf `folders` und `entries` über die Funktion `itdesk.acl_denied()`. Jede Änderung, die die
 Sichtbarkeit verschiebt (Berechtigung, Verschieben von Ordnern oder Sitzungen), erhöht `itdesk.acl_state.stamp`; die Clients
 holen dann einmal vollständig neu ab.
@@ -425,7 +461,22 @@ holen dann einmal vollständig neu ab.
 
 ## 8. Sicherung und Wiederherstellung
 
-Regelmäßig sichern, z. B. täglich per Cron oder Aufgabenplanung:
+**Aus IT-Desk heraus:** **Datenquelle → Sicherung erstellen** schreibt den gesamten Inhalt (Sitzungen samt Passwörtern und
+Einmalcodes, Ordner, SSH-Schlüssel, Anhänge, Regelsets) in eine eigene `.itdesk`-Datei mit eigenem Passwort.
+
+- **Nur Administratoren und nur mit Verbindung.** Bevor die Sicherung beginnt, trägt IT-Desk sie im Protokoll des Servers ein
+  (Bereich „Sicherungen“). Klappt das nicht, gibt es keine Sicherung. Offline oder mit „Offline arbeiten“ ist der Knopf gesperrt.
+- **Die anderen Administratoren werden gewarnt:** Beim nächsten Abgleich zeigt IT-Desk ihnen, wer wann eine Sicherung gezogen oder
+  eingespielt hat, mit Knopf zum Protokoll. Auch das Einspielen in eine Team-Datenbank wird so protokolliert.
+- Grenze: Jeder Benutzer sieht die Sitzungen, die er öffnen darf, auch im Klartext. Abschreiben oder einzeln kopieren kann IT-Desk
+  nicht verhindern. Die Sperre verhindert die bequeme Komplettkopie ohne Spur.
+
+- Die Sicherung lässt sich in IT-Desk wie jede Datei öffnen.
+- **Datenquelle → Sicherung einspielen** überträgt sie in eine **leere** Datenquelle, z. B. einen neu eingerichteten Server.
+  Die IDs bleiben gleich, Verweise (Jump-Host, Schlüssel, Regelsets) stimmen also weiter.
+- Nicht enthalten: Benutzer, Rollen, Ordnerberechtigungen und das Protokoll. Die legst du auf dem neuen Server neu an.
+
+**Auf Datenbankebene** regelmäßig sichern, z. B. täglich per Cron oder Aufgabenplanung:
 
 ```bash
 pg_dump -h db01 -U postgres -Fc -f itdesk-$(date +%F).dump itdesk
@@ -454,13 +505,24 @@ pg_restore -h db01 -U postgres -d itdesk itdesk-2026-12-01.dump
 ## 9. Updates und Versionssperre
 
 - Neue IT-Desk-Versionen bringen bei Bedarf neue **Schema-Stände** mit (Tabelle `itdesk.migrations`).
-- Eingespielt werden sie mit **Datei → Server einrichten …** und dem Einrichtungskonto. Für ein reines Update die Passwortfelder des Administrators leer lassen.
-- Verbinden sich normale Benutzer mit einer älteren Datenbank, weist IT-Desk darauf hin und bietet „Server einrichten“ an.
+- **Geführt aktualisieren:** Meldest du dich an einer Datenbank mit älterem Stand an, öffnet IT-Desk direkt den Assistenten
+  **Datenbank aktualisieren**:
+  1. Einrichtungskonto (`postgres` bzw. `sa`) und Passwort eingeben, **Prüfen und weiter**.
+  2. Der Assistent listet jede Änderung auf, die eingespielt wird, und sagt, ob ältere IT-Desk-Versionen danach noch arbeiten können.
+  3. **Jetzt aktualisieren.** Alles läuft in einer Transaktion: Schlägt etwas fehl, bleibt die Datenbank unverändert.
+  4. Danach bist du automatisch mit deinem eigenen Konto angemeldet.
+- Ohne Anmeldeversuch geht dasselbe über **Team → Einrichten / aktualisieren**: Der Assistent erkennt den älteren Stand selbst.
+- Hat inzwischen ein Kollege aktualisiert, meldet der Assistent nur „aktuell“ und meldet dich an.
 - Schema-Stand 2 ergänzt die Spalte `txid` (Abgleich für die lokale Kopie). Ein Update ist dafür nötig; Daten bleiben unverändert.
 - Schema-Stand 3 bringt die [Ordnerberechtigungen](#ordnerberechtigungen). Ältere IT-Desk-Versionen werden danach **ausgesperrt**
   (sie würden verborgene Ordner in ihrer lokalen Kopie behalten). Deshalb zuerst alle Clients aktualisieren, dann die Datenbank.
 - Schema-Stand 6 bringt die [quantensicheren Verfahren](#quantensichere-verfahren). Ältere IT-Desk-Versionen werden ebenfalls
   **ausgesperrt** (sie würden den Team-Schlüssel wieder klassisch verpacken). Sie öffnen nur noch ihre lokale Kopie, nur lesend.
+- Schema-Stand 7 (SQL Server: 6) bringt das [Verbindungsprotokoll](#protokoll). Ältere Clients bleiben zugelassen, protokollieren
+  aber nicht. Neue Clients verbinden sich erst, wenn die Datenbank aktualisiert ist.
+- Schema-Stand 8 (SQL Server: 7) bringt die **Gruppen** für [Ordnerberechtigungen](#ordnerberechtigungen). Ältere Clients bleiben
+  zugelassen; ihre Benutzer bekommen Gruppenfreigaben trotzdem, weil der Server sie durchsetzt. Ein älterer Admin-Client zeigt
+  Gruppen nicht an, lässt sie beim Speichern aber stehen. Neue Clients verbinden sich erst, wenn die Datenbank aktualisiert ist.
 
 Ältere Programmversionen werden ausgesperrt, sobald die Datenbank eine neuere verlangt:
 
@@ -481,7 +543,7 @@ Für Entwicklung und Tests liegt unter `tools/dev-postgres/` eine fertige Konfig
    ```powershell
    docker compose -f tools/dev-postgres/docker-compose.yml up -d
    ```
-3. In IT-Desk **Datei → Team-Server einrichten …** wählen:
+3. In IT-Desk **Datenquelle → Hinzufügen → Neue Team-Datenbank einrichten** (oder **Team → Einrichten / aktualisieren**) wählen:
    - Server `localhost`, Port `55432`, Datenbank `itdesk`
    - Verbindung „Unverschlüsselt“
    - Einrichtungskonto `postgres` mit dem Passwort aus `.env`
@@ -514,6 +576,6 @@ docker compose -f tools/dev-postgres/docker-compose.yml down -v
 | „Für das Konto … ist in IT-Desk noch kein Zugang eingerichtet“ | Das Datenbank-Konto existiert, wurde aber nicht über IT-Desk angelegt. Ein Administrator legt den Benutzer unter Benutzer & Rechte an. |
 | „Bitte nicht mit einem Superuser anmelden …“ | Für die tägliche Arbeit den IT-Desk-Administrator verwenden, nicht `postgres`. |
 | „Diese Datenbank erfordert eine neuere IT-Desk-Version“ | IT-Desk aktualisieren (Hilfe → Nach Updates suchen). |
-| „Die Datenbank hat einen älteren Schema-Stand“ | Assistent mit dem Einrichtungskonto erneut ausführen. |
+| „Die Datenbank muss einmal aktualisiert werden“ | Der Assistent öffnet sich von selbst. Einrichtungskonto eingeben, **Jetzt aktualisieren**. |
 | „… wurde inzwischen von jemand anderem geändert“ | Normal bei gleichzeitigem Bearbeiten. Die Ansicht wird neu geladen; Änderung erneut vornehmen. |
 | „Auf dem Server gibt es bereits ein Konto …“ | Login-Namen sind serverweit. Anderen Namen wählen. |

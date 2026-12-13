@@ -8,6 +8,8 @@
     <!-- Release-Builds als Native AOT (Maschinencode, keine JIT-Runtime) -->
     <PublishAot>true</PublishAot>
     <InvariantGlobalization>false</InvariantGlobalization>
+    <!-- Für die Windows-Schnittstelle zu Sicherheitsschlüsseln (webauthn.dll) -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>

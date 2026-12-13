@@ -25,6 +25,10 @@ public abstract partial class NodeViewModel : ViewModelBase
     /// <summary>Beim Ziehen: Einfügelinie über bzw. unter der Zeile (Ablegen davor/dahinter).</summary>
     [ObservableProperty] public partial bool DropLineTop { get; set; }
     [ObservableProperty] public partial bool DropLineBottom { get; set; }
+    /// <summary>Kurzes Aufleuchten, wenn die Sprungsuche diesen Knoten gefunden hat.</summary>
+    [ObservableProperty] public partial bool IsFlashing { get; set; }
+    /// <summary>Ordner mit eingeschränkten Berechtigungen (Schloss im Baum, nur für Administratoren sichtbar).</summary>
+    [ObservableProperty] public partial bool IsRestricted { get; set; }
     /// <summary>Eigenes Bild (Favicon) oder Herstellerlogo statt Symbol.</summary>
     public virtual IImage? IconImage => null;
     public bool HasImage => IconImage is not null;

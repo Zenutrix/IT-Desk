@@ -46,7 +46,6 @@ public sealed partial class WebTabViewModel : TabViewModel
     public static bool IsSupported => OperatingSystem.IsWindows() && WebView2Browser.RuntimeVersion() is not null;
 
     public Guid? EntryId { get; }
-    public Uri StartUri => _start;
     public override Geometry Icon => Icons.ForType(_type);
     public override bool HasState => true;
 

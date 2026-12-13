@@ -3,7 +3,7 @@
 #   1. Passwort festlegen:  .env mit  POSTGRES_PASSWORD=<zufälliges Passwort>  neben dieser Datei anlegen
 #      (.env ist in .gitignore und wird nie eingecheckt)
 #   2. Starten:             docker compose -f tools/dev-postgres/docker-compose.yml up -d
-#   3. In IT-Desk:          Datei → Mit Server verbinden … → Host localhost, Port 55432, Datenbank itdesk,
+#   3. In IT-Desk:          Reiter Datenquelle → Team-Server → Host localhost, Port 55432, Datenbank itdesk,
 #                           beim ersten Mal „Server einrichten“ mit Benutzer postgres
 #   Oder mit Demo-Daten:     dotnet run --project tools/DemoData -- --postgres
 #                            (richtet den Server ein, Anmeldung „admin“ mit dem Demo-Passwort aus tools/DemoData)

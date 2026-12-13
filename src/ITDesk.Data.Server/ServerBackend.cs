@@ -43,6 +43,19 @@ public abstract class ServerBackend : IAsyncDisposable
     /// <summary>Liefert <c>true</c>, wenn der Benutzer IT-Desk-Administrator ist.</summary>
     public abstract string IsAdminSql { get; }
 
+    /// <summary>Trägt eine Verbindung in das Protokoll ein (Parameter <c>@item</c>: ID der Sitzung).</summary>
+    public abstract string LogConnectionSql { get; }
+
+    /// <summary>Sicherung protokollieren (Parameter @kind: backup oder restore; nur Administratoren).</summary>
+    public abstract string LogBackupSql { get; }
+
+    /// <summary>Ausgang einer Sicherung protokollieren (Parameter @kind: backup oder restore, @ok; nur Administratoren).</summary>
+    public abstract string LogBackupResultSql { get; }
+
+    /// <summary>Höchstalter der Offline-Kopien setzen (Parameter @days, NULL = unbegrenzt; nur Administratoren).</summary>
+    public abstract string SetOfflinePolicySql { get; }
+    public abstract string SetPasswordManagerPolicySql { get; }
+
     /// <summary>SELECT der Spalten id, parent, kind, version, updated_at, deleted, data, secret, otp einer Tabelle (ohne WHERE).</summary>
     public abstract string SelectRowsSql(string table);
 

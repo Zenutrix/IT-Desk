@@ -3,7 +3,7 @@
 #   1. Passwort festlegen:  .env mit  MSSQL_SA_PASSWORD=<zufälliges Passwort, mind. 8 Zeichen, Groß/Klein/Ziffer>
 #      neben dieser Datei anlegen (.env ist in .gitignore und wird nie eingecheckt)
 #   2. Starten:             docker compose -f tools/dev-mssql/docker-compose.yml up -d
-#   3. In IT-Desk:          Datei → Team-Server einrichten … → Microsoft SQL Server, Host localhost, Port 51433,
+#   3. In IT-Desk:          Reiter Datenquelle → Server einrichten → Microsoft SQL Server, Host localhost, Port 51433,
 #                           Datenbank itdesk, Einrichtungskonto sa, Verbindung „Verschlüsselt, Zertifikat nicht prüfen“
 #   Zurücksetzen (alle Daten weg):  docker compose -f tools/dev-mssql/docker-compose.yml down -v
 #

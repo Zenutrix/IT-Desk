@@ -102,7 +102,7 @@ public partial class MainViewModel
         return true;
     }
 
-    /// <summary>Extras → Plugins: prüfen, aktivieren, deaktivieren.</summary>
+    /// <summary>Werkzeuge → Plugins: prüfen, aktivieren, deaktivieren.</summary>
     [RelayCommand]
     private async Task ManagePlugins()
     {
@@ -117,9 +117,9 @@ public partial class MainViewModel
         if (Plugins.Find(id) is not { } plugin)
         {
             var any = Plugins.FindAny(id);
-            error = any is null ? $"Das Plugin „{id}“ ist nicht installiert (Extras → Plugins)."
-                : Plugins.IsChanged(any) ? $"Das Plugin „{any.Manifest!.Name}“ wurde geändert – prüfe und aktiviere es erneut (Extras → Plugins)."
-                : $"Das Plugin „{any.Manifest!.Name}“ ist nicht aktiviert (Extras → Plugins).";
+            error = any is null ? $"Das Plugin „{id}“ ist nicht installiert (Werkzeuge → Plugins)."
+                : Plugins.IsChanged(any) ? $"Das Plugin „{any.Manifest!.Name}“ wurde geändert – prüfe und aktiviere es erneut (Werkzeuge → Plugins)."
+                : $"Das Plugin „{any.Manifest!.Name}“ ist nicht aktiviert (Werkzeuge → Plugins).";
             return null;
         }
         return plugin.BuildCommand(entry, password, ITDesk.Protocols.Remote.Plugins.PluginDefinition.CurrentPlatform, out error);

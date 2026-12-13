@@ -163,8 +163,15 @@ class SiteAudit(HTMLParser):
         try:
             locs = [node.text for node in ElementTree.parse(self.root / "sitemap.xml").iter()
                     if node.tag.endswith("}loc") or node.tag == "loc"]
-            if locs != [canonical]:
-                self.error(f"Single-page sitemap does not equal canonical: {locs}")
+            # Produktseite zuerst, danach nur Wiki-Seiten, die es auch als Datei gibt (wiki/ = wiki/index.html)
+            if not locs or locs[0] != canonical:
+                self.error(f"Sitemap must start with the canonical product page: {locs}")
+            for loc in locs[1:]:
+                rel = loc[len(canonical):] if loc.startswith(canonical) else ""
+                if not rel.startswith("wiki/"):
+                    self.error(f"Unexpected sitemap URL: {loc}")
+                elif not (self.root / (rel + "index.html" if rel.endswith("/") else rel)).is_file():
+                    self.error(f"Sitemap URL without file: {loc}")
         except (OSError, ElementTree.ParseError) as error:
             self.error(f"Sitemap unreadable: {error}")
         if not self.json_blocks:

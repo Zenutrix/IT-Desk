@@ -36,6 +36,19 @@ public static class TypeAhead
     public static string Append(string buffer, string input, DateTime lastInput, DateTime now) =>
         now - lastInput > ResetAfter ? input : buffer + input;
 
+    /// <summary>Zeit nach dem letzten Tastendruck, bis zum Treffer gesprungen wird (Aufklappen und Scrollen kosten im großen Baum).</summary>
+    public static readonly TimeSpan RevealDelay = TimeSpan.FromMilliseconds(150);
+
+    /// <summary>
+    /// Ordner, die die Sprungsuche für frühere Treffer aufgeklappt hat und die nicht auf dem Pfad zum neuen Treffer liegen.
+    /// Sie werden wieder zugeklappt, sonst wächst der sichtbare Baum mit jedem Sprung.
+    /// </summary>
+    public static List<T> FoldersToCollapse<T>(IEnumerable<T> openedByTypeAhead, IEnumerable<T> pathToHit)
+    {
+        var keep = new HashSet<T>(pathToHit);
+        return openedByTypeAhead.Where(f => !keep.Contains(f)).ToList();
+    }
+
     private static int Scan(IReadOnlyList<string> names, int start, Func<string, bool> match)
     {
         for (var i = 0; i < names.Count; i++)

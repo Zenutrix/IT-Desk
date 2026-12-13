@@ -39,4 +39,17 @@ public class TypeAheadTests
         Assert.Equal("ab", TypeAhead.Append("a", "b", t, t.AddMilliseconds(300)));
         Assert.Equal("b", TypeAhead.Append("a", "b", t, t.AddSeconds(2)));
     }
+
+    [Fact]
+    public void Collapses_folders_opened_for_an_earlier_hit()
+    {
+        // Sprungsuche hat „Kunden“ und darin „Gross“ geöffnet; der neue Treffer liegt unter „Kunden\Klein“
+        Assert.Equal(["Gross"], TypeAhead.FoldersToCollapse(["Kunden", "Gross"], pathToHit: ["Kunden", "Klein"]));
+    }
+
+    [Fact]
+    public void Keeps_folders_on_the_path_to_the_new_hit()
+    {
+        Assert.Empty(TypeAhead.FoldersToCollapse(["Kunden", "Klein"], pathToHit: ["Kunden", "Klein"]));
+    }
 }

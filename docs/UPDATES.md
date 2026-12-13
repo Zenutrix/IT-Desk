@@ -26,6 +26,7 @@ Status:
 | Transport | Nur HTTPS, feste Update-URL in der App (nicht aus der Datenbank oder Datei lesbar → kein Umleiten auf fremde Server) |
 | Kein Downgrade | Manifest-Version muss größer als die installierte sein (verhindert Rollback-Angriffe auf alte, verwundbare Versionen) |
 | Zeitpunkt | Herunterladen im Hintergrund, **installieren erst beim Beenden/Neustart**. Nie während offene Sitzungen laufen |
+| Hinweis | Ist ein Update geladen und geprüft, zeigt IT-Desk ein Fenster mit Version und Neuerungen (`notes` aus dem signierten Manifest). „Beim Beenden installieren“ oder „Noch nicht“. Bei automatischer Prüfung einmal pro Version, bei Sicherheitsupdates immer. Nach der Installation einmal „IT-Desk wurde aktualisiert“ mit denselben Neuerungen |
 | Kanäle | `stable` und `beta`. Admins können Auto-Update per Richtlinie abschalten oder eine Version festpinnen |
 | Rückfall | Vorherige Version bleibt bis zum erfolgreichen Start der neuen erhalten. Startet die neue nicht, wird zurückgerollt |
 

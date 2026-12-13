@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IT-Desk Backup</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style>
+  /* Farben aus dem IT-Desk-Logo-Paket (assets/branding/README-DE.md) */
+  :root {
+    --navy:#142F50; --navy-2:#1B3B63; --blue:#247BCC; --blue-dark:#1C64A8; --sky:#65B4FF; --ink:#0C1828;
+    --page:#F4F7FA; --panel:#FFFFFF; --line:#DCE3EC; --line-strong:#C3CFDD; --text:#15263C; --muted:#5A6B80;
+    --ok:#17804A; --ok-bg:#E6F4EC; --warn:#9A5B00; --warn-bg:#FFF4E0; --bad:#B3262F; --bad-bg:#FCEBEC;
+    --r-sm:6px; --r:10px;
+  }
+  * { box-sizing:border-box; }
+  html, body { margin:0; }
+  body { font:15px/1.55 "Segoe UI", system-ui, -apple-system, sans-serif; background:var(--page); color:var(--text); }
+  h1, h2, h3 { color:var(--navy); line-height:1.25; margin:0; }
+  h1 { font-size:26px; font-weight:650; letter-spacing:-.01em; }
+  h2 { font-size:19px; font-weight:650; }
+  h3 { font-size:16px; font-weight:650; }
+  p { margin:0 0 12px; max-width:68ch; }
+  a { color:var(--blue); }
+  code { font-family:Consolas, "Cascadia Mono", monospace; font-size:13px; background:#EEF2F7; padding:1px 5px; border-radius:4px; }
+  .hidden { display:none !important; }
+  .muted { color:var(--muted); }
+  .small { font-size:13px; }
+
+  /* Kopfzeile */
+  header { background:var(--navy); color:#fff; }
+  header .bar { max-width:1120px; margin:0 auto; padding:14px 24px; display:flex; align-items:center; gap:18px; }
+  header img { height:34px; display:block; }
+  header .product { font-size:15px; color:#C9D8EA; border-left:1px solid #34557D; padding-left:18px; }
+  header .spacer { flex:1; }
+  header .host { font-size:13px; color:#9FB6D1; text-align:right; }
+  header button.quiet { color:#C9D8EA; }
+  header button.quiet:hover { color:#fff; }
+
+  main { max-width:1120px; margin:0 auto; padding:28px 24px 64px; }
+
+  /* Schaltflächen und Felder */
+  button { font:inherit; font-weight:600; border:1px solid var(--line-strong); background:#fff; color:var(--navy); border-radius:var(--r-sm); padding:8px 16px; cursor:pointer; }
+  button:hover { border-color:var(--blue); color:var(--blue-dark); }
+  button.primary { background:var(--blue); border-color:var(--blue); color:#fff; }
+  button.primary:hover { background:var(--blue-dark); border-color:var(--blue-dark); color:#fff; }
+  button.quiet { border-color:transparent; background:transparent; color:var(--blue); padding-left:6px; padding-right:6px; }
+  button.quiet:hover { text-decoration:underline; }
+  button.danger { color:var(--bad); }
+  button.danger:hover { border-color:var(--bad); color:var(--bad); }
+  button:disabled { opacity:.55; cursor:default; }
+  :focus-visible { outline:3px solid var(--sky); outline-offset:2px; }
+  label { display:block; font-size:13px; font-weight:600; color:var(--text); margin:14px 0 4px; }
+  .hint { font-size:13px; color:var(--muted); margin-top:4px; max-width:62ch; }
+  input, select { font:inherit; width:100%; padding:8px 11px; border:1px solid var(--line-strong); border-radius:var(--r-sm); background:#fff; color:var(--text); }
+  input:focus, select:focus { border-color:var(--blue); }
+  .row { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:0 16px; }
+  .row.wide-first { grid-template-columns:2fr 1fr 1.4fr; }
+  .check { display:flex; gap:10px; align-items:flex-start; margin-top:14px; }
+  .check input { width:auto; margin-top:4px; }
+  .check label { margin:0; font-weight:400; }
+  .actions { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+
+  /* Auswahlkacheln */
+  .choices { display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:12px; margin-top:8px; }
+  .choice { position:relative; display:block; border:1.5px solid var(--line-strong); border-radius:var(--r); padding:14px 16px 14px 44px; background:#fff; cursor:pointer; margin:0; font-weight:400; }
+  .choice input { position:absolute; left:16px; top:17px; width:auto; }
+  .choice strong { display:block; color:var(--navy); font-size:15px; }
+  .choice span { display:block; font-size:13px; color:var(--muted); margin-top:2px; }
+  .choice:has(input:checked) { border-color:var(--blue); background:#F1F7FD; }
+
+  /* Meldungen */
+  .note { border-radius:var(--r-sm); padding:10px 14px; margin:14px 0; font-size:14px; max-width:70ch; }
+  .note.info { background:#EAF3FC; color:#13406E; }
+  .note.ok { background:var(--ok-bg); color:var(--ok); }
+  .note.warn { background:var(--warn-bg); color:var(--warn); }
+  .note.bad { background:var(--bad-bg); color:var(--bad); }
+  .note div + div { margin-top:4px; }
+  .checks { list-style:none; padding:0; margin:12px 0; max-width:70ch; }
+  .checks li { display:flex; gap:10px; padding:7px 0; border-bottom:1px solid var(--line); font-size:14px; }
+  .checks .dot { flex:none; width:20px; height:20px; border-radius:50%; color:#fff; font-size:12px; font-weight:700; display:grid; place-items:center; margin-top:1px; }
+  .checks .Ok .dot { background:var(--ok); } .checks .Warning .dot { background:#C88412; } .checks .Problem .dot { background:var(--bad); }
+  details { margin:12px 0; max-width:72ch; }
+  summary { cursor:pointer; color:var(--blue); font-weight:600; font-size:14px; }
+  pre { background:var(--ink); color:#DCE8F5; padding:12px 14px; border-radius:var(--r-sm); overflow:auto; font:13px/1.5 Consolas, "Cascadia Mono", monospace; }
+
+  /* Anmeldung */
+  #login { max-width:520px; margin:48px auto; background:var(--panel); border:1px solid var(--line); border-radius:var(--r); padding:28px 30px; }
+  #login h1 { margin-bottom:10px; }
+
+  /* Übersicht */
+  .overview-head { display:flex; align-items:flex-end; gap:16px; margin-bottom:18px; }
+  .overview-head .spacer { flex:1; }
+  .jobs { background:var(--panel); border:1px solid var(--line); border-radius:var(--r); }
+  .job { display:grid; grid-template-columns:6px 1fr auto; gap:0 18px; padding:18px 20px 18px 0; border-bottom:1px solid var(--line); }
+  .job:last-child { border-bottom:0; }
+  .job .stripe { border-radius:0 3px 3px 0; background:var(--line-strong); }
+  .job.ok .stripe { background:var(--ok); } .job.bad .stripe { background:var(--bad); } .job.running .stripe { background:var(--sky); }
+  .job .what { font-size:14px; color:var(--muted); margin-top:2px; }
+  .job .status { margin-top:8px; font-size:14px; }
+  .job .status b.ok { color:var(--ok); } .job .status b.bad { color:var(--bad); }
+  .job .actions { align-self:center; justify-content:flex-end; }
+  .job .note { margin:10px 0 0; }
+  .empty { background:var(--panel); border:1px solid var(--line); border-radius:var(--r); padding:40px 36px; display:grid; grid-template-columns:1fr 1.1fr; gap:36px; align-items:center; }
+  .empty ol { margin:0; padding-left:20px; color:var(--text); }
+  .empty li { margin:6px 0; }
+  .history { margin-top:34px; }
+  .history h2 { margin-bottom:10px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; background:var(--panel); border:1px solid var(--line); border-radius:var(--r); overflow:hidden; }
+  td, th { text-align:left; padding:9px 14px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { font-weight:600; color:var(--muted); font-size:13px; background:#F8FAFC; }
+  tr:last-child td { border-bottom:0; }
+  td.ok { color:var(--ok); font-weight:600; } td.bad { color:var(--bad); font-weight:600; }
+
+  /* Assistent: dunkle Schrittleiste links, Inhalt rechts */
+  #wizard { display:grid; grid-template-columns:260px 1fr; background:var(--panel); border:1px solid var(--line); border-radius:var(--r); overflow:hidden; min-height:560px; }
+  .rail { background:var(--navy); color:#C9D8EA; padding:26px 0; }
+  .rail h2 { color:#fff; font-size:16px; padding:0 24px 18px; }
+  .rail ol { list-style:none; margin:0; padding:0; counter-reset:step; }
+  .rail li { counter-increment:step; }
+  .rail button { all:unset; box-sizing:border-box; width:100%; display:flex; gap:12px; align-items:center; padding:11px 24px; cursor:pointer; color:#B4C7DE; font-size:15px; }
+  .rail button:focus-visible { outline:3px solid var(--sky); outline-offset:-3px; }
+  .rail button:disabled { cursor:default; color:#6F89A8; }
+  .rail .mark { flex:none; width:26px; height:26px; border-radius:50%; border:1.5px solid #4C6D94; display:grid; place-items:center; font-size:13px; font-weight:700; }
+  .rail .mark::before { content:counter(step); }
+  .rail li.done .mark { border:0; border-radius:0; }
+  .rail li.done .mark::before { content:""; width:22px; height:22px; background:
+      linear-gradient(#fff,#fff) 0 0/100% 36% no-repeat, linear-gradient(#fff,#fff) 0 0/36% 100% no-repeat; }
+  .rail li.done .mark { position:relative; }
+  .rail li.done .mark::after { content:""; position:absolute; right:0; bottom:0; width:16px; height:16px; background:
+      linear-gradient(var(--sky),var(--sky)) 100% 100%/100% 36% no-repeat, linear-gradient(var(--sky),var(--sky)) 100% 100%/36% 100% no-repeat; }
+  .rail li.current button { color:#fff; background:var(--navy-2); box-shadow:inset 4px 0 0 var(--sky); }
+  .rail li.current .mark { border-color:var(--sky); color:#fff; }
+  .rail .leave { margin:26px 24px 0; }
+  .rail .leave button { color:#9FB6D1; padding:0; font-size:14px; text-decoration:underline; }
+  .pane { padding:30px 36px 28px; display:flex; flex-direction:column; }
+  .pane .lead { color:var(--muted); margin:6px 0 18px; }
+  .pane section { flex:1; }
+  .pane footer { display:flex; gap:10px; align-items:center; border-top:1px solid var(--line); margin-top:26px; padding-top:18px; }
+  .pane footer .spacer { flex:1; }
+  .target { border:1px solid var(--line); border-radius:var(--r); padding:4px 18px 16px; margin:14px 0; background:#FBFCFE; }
+  .target-head { display:flex; align-items:center; gap:10px; margin-top:12px; }
+  .target-head h3 { flex:1; }
+  .summary { margin:4px 0 0; padding:0; list-style:none; max-width:72ch; }
+  .summary li { display:grid; grid-template-columns:170px 1fr; gap:12px; padding:8px 0; border-bottom:1px solid var(--line); font-size:14px; }
+  .summary li span:first-child { color:var(--muted); }
+
+  @media (max-width:820px) {
+    #wizard { grid-template-columns:1fr; }
+    .rail { padding:16px 0 8px; } .rail ol { display:flex; overflow-x:auto; } .rail li button span.label { display:none; }
+    .rail h2, .rail .leave { display:none; }
+    .pane { padding:22px 18px; }
+    .empty { grid-template-columns:1fr; padding:26px 22px; }
+    .job { grid-template-columns:6px 1fr; } .job .actions { grid-column:2; justify-content:flex-start; margin-top:12px; }
+    .row.wide-first { grid-template-columns:1fr; }
+    header .product { display:none; }
+  }
+  @media (prefers-reduced-motion:no-preference) { .pane section { animation:in .18s ease-out; } @keyframes in { from { opacity:.4; } } }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <img src="/logo.svg" alt="IT-Desk">
+    <span class="product">Backup-Dienst</span>
+    <span class="spacer"></span>
+    <span class="host" id="host"></span>
+    <button class="quiet hidden" id="logout">Abmelden</button>
+  </div>
+</header>
+
+<main>
+  <!-- Anmeldung -->
+  <section id="login" class="hidden">
+    <h1>Anmelden</h1>
+    <p>Führe auf dem Server diesen Befehl aus. Er öffnet die Seite gleich angemeldet oder zeigt dir einen Link dafür.</p>
+    <p>Linux: <code>sudo itdesk-backup-service --open</code><br>
+       Windows (als Administrator): <code>itdesk-backup-service.exe --open</code></p>
+    <p class="hint">Der Link gilt fünf Minuten und nur einmal. Danach bleibst du in diesem Browser 12 Stunden angemeldet, auch in neuen Tabs.</p>
+    <p id="loginError" class="small" style="color:var(--bad)"></p>
+    <details>
+      <summary>Mit dem Zugangsschlüssel anmelden</summary>
+      <p class="hint">Falls der Link nicht geht: Den Schlüssel zeigt <code>--token</code> statt <code>--open</code> an.</p>
+      <label for="token">Zugangsschlüssel</label>
+      <input id="token" type="password" autocomplete="off">
+      <div class="actions" style="margin-top:12px"><button class="primary" id="loginBtn">Anmelden</button></div>
+    </details>
+  </section>
+
+  <!-- Übersicht -->
+  <section id="overview" class="hidden">
+    <div class="overview-head">
+      <div><h1>Sicherungen</h1><p class="muted" style="margin:4px 0 0">Was wann wohin gesichert wird und wie der letzte Lauf ausging.</p></div>
+      <span class="spacer"></span>
+      <button class="primary" id="newJob">Sicherung einrichten</button>
+    </div>
+    <div id="jobs"></div>
+    <div class="history">
+      <h2>Verlauf</h2>
+      <table><thead><tr><th style="width:190px">Zeit</th><th style="width:180px">Sicherung</th><th style="width:90px">Ergebnis</th><th>Meldung</th></tr></thead><tbody id="history"></tbody></table>
+    </div>
+  </section>
+
+  <!-- Assistent -->
+  <section id="wizard" class="hidden" aria-label="Sicherung einrichten">
+    <nav class="rail" aria-label="Schritte">
+      <h2 id="wizTitle">Sicherung einrichten</h2>
+      <ol id="steps"></ol>
+      <div class="leave"><button id="leave">Abbrechen und zurück zur Übersicht</button></div>
+    </nav>
+    <div class="pane">
+      <!-- 1 Datenbank -->
+      <section data-step="0">
+        <h1>Welche Datenbank soll gesichert werden?</h1>
+        <p class="lead">Das ist die Datenbank deines IT-Desk-Team-Servers.</p>
+        <div class="choices" role="radiogroup" aria-label="Datenbank">
+          <label class="choice"><input type="radio" name="kind" value="PostgreSql"><strong>PostgreSQL</strong><span>Standard beim IT-Desk-Einrichtungsskript</span></label>
+          <label class="choice"><input type="radio" name="kind" value="SqlServer"><strong>Microsoft SQL Server</strong><span>Wenn eure Datenbank auf SQL Server liegt</span></label>
+        </div>
+        <label>Läuft die Datenbank in einem Docker-Container?</label>
+        <div class="choices" role="radiogroup" aria-label="Docker">
+          <label class="choice"><input type="radio" name="docker" value="yes"><strong>Ja, in Docker</strong><span>So richtet es das IT-Desk-Einrichtungsskript ein</span></label>
+          <label class="choice"><input type="radio" name="docker" value="no"><strong>Nein, direkt installiert</strong><span>Der Datenbankserver läuft als normales Programm</span></label>
+        </div>
+        <div id="containerBox">
+          <label for="f-container">Name des Containers</label>
+          <input id="f-container" placeholder="itdesk-postgres">
+          <p class="hint">Steht in der Ausgabe von <code>docker ps</code> in der letzten Spalte.</p>
+        </div>
+        <div class="row wide-first">
+          <div><label for="f-host">Server</label><input id="f-host" placeholder="127.0.0.1"></div>
+          <div><label for="f-port">Port</label><input id="f-port" type="number" min="1" max="65535" placeholder="5432"></div>
+          <div><label for="f-db">Datenbank</label><input id="f-db" placeholder="itdesk"></div>
+        </div>
+        <p class="hint">Läuft die Datenbank auf diesem Rechner, bleibt der Server <code>127.0.0.1</code>. Ein leerer Port heißt Standard (PostgreSQL 5432, SQL Server 1433).</p>
+        <div id="dirBox">
+          <label for="f-dir">Sicherungsordner des SQL Servers auf diesem Rechner</label>
+          <input id="f-dir" placeholder="D:\SQLBackup">
+          <p class="hint">SQL Server schreibt die Sicherung selbst. Der Ordner muss auf diesem Rechner liegen, und das Dienstkonto des SQL Servers muss hineinschreiben dürfen.</p>
+        </div>
+        <div class="check"><input type="checkbox" id="f-trust"><label for="f-trust">Zertifikat des Datenbankservers nicht prüfen (nur wenn die Datenbank auf diesem Rechner läuft)</label></div>
+      </section>
+
+      <!-- 2 Sicherungskonto -->
+      <section data-step="1">
+        <h1>Eigenes Konto für die Sicherung</h1>
+        <p class="lead">Der Dienst meldet sich mit einem eigenen Konto an, nicht mit dem Admin-Konto. Es darf nur sichern und das Ergebnis an IT-Desk melden. Ändern oder löschen kann es nichts.</p>
+        <div class="choices" role="radiogroup" aria-label="Sicherungskonto">
+          <label class="choice"><input type="radio" name="acct" value="create"><strong>Konto anlegen lassen</strong><span>Empfohlen. Du gibst einmal das Admin-Konto ein, der Dienst speichert es nicht.</span></label>
+          <label class="choice"><input type="radio" name="acct" value="existing"><strong>Vorhandenes Konto nutzen</strong><span>Du hast das Sicherungskonto schon selbst angelegt</span></label>
+        </div>
+
+        <div id="acctCreate">
+          <div class="row">
+            <div><label for="a-admin">Admin-Konto der Datenbank</label><input id="a-admin" autocomplete="off"></div>
+            <div><label for="a-adminpw">Kennwort des Admin-Kontos</label><input id="a-adminpw" type="password" autocomplete="off"></div>
+            <div><label for="a-name">Name des Sicherungskontos</label><input id="a-name" value="itdesk_backup" autocomplete="off"></div>
+          </div>
+          <p class="hint">Das Admin-Konto wird nur für diesen einen Schritt benutzt und danach vergessen. Das Kennwort des neuen Kontos erzeugt der Dienst zufällig. Du musst es dir nicht merken.</p>
+          <div class="actions" style="margin-top:14px"><button class="primary" id="createAcct">Sicherungskonto anlegen</button></div>
+        </div>
+
+        <div id="acctExisting">
+          <div class="row">
+            <div><label for="f-user">Sicherungskonto</label><input id="f-user" autocomplete="off" placeholder="itdesk_backup"></div>
+            <div><label for="f-pass">Kennwort</label><input id="f-pass" type="password" autocomplete="new-password"></div>
+          </div>
+          <details>
+            <summary>So legst du das Konto selbst an</summary>
+            <div id="manualSql"></div>
+          </details>
+        </div>
+
+        <div id="acctResult"></div>
+        <div id="checkBox" class="hidden">
+          <h3 style="margin-top:22px">Prüfung</h3>
+          <ul class="checks" id="checkList"></ul>
+        </div>
+        <div class="actions" style="margin-top:6px"><button id="runCheck">Verbindung prüfen</button></div>
+      </section>
+
+      <!-- 3 Ablageorte -->
+      <section data-step="2">
+        <h1>Wohin sollen die Sicherungen?</h1>
+        <p class="lead">Lege mindestens eine Kopie auf ein anderes Gerät, zum Beispiel ein NAS oder einen zweiten Server. Fällt dieser Server aus, ist eine Sicherung nur auf ihm selbst mit weg.</p>
+        <div id="targets"></div>
+        <button id="addTarget">Weiteren Ablageort hinzufügen</button>
+      </section>
+
+      <!-- 4 Zeitplan -->
+      <section data-step="3">
+        <h1>Wann wird gesichert?</h1>
+        <p class="lead">Am besten nachts, wenn niemand arbeitet. Die Uhrzeit gilt für diesen Rechner.</p>
+        <div class="choices" role="radiogroup" aria-label="Zeitplan">
+          <label class="choice"><input type="radio" name="plan" value="night"><strong>Jede Nacht</strong><span>um 02:15 Uhr</span></label>
+          <label class="choice"><input type="radio" name="plan" value="twice"><strong>Zweimal täglich</strong><span>um 02:15 und 13:00 Uhr</span></label>
+          <label class="choice"><input type="radio" name="plan" value="custom"><strong>Eigene Uhrzeiten</strong><span>eine oder mehrere</span></label>
+        </div>
+        <div id="customTimes"><label for="f-times">Uhrzeiten</label><input id="f-times" placeholder="02:15, 13:00"><p class="hint">Im Format HH:MM, mehrere mit Komma getrennt.</p></div>
+        <div class="row" style="max-width:420px">
+          <div><label for="f-keep">Wie viele Sicherungen aufheben?</label><input id="f-keep" type="number" min="1" max="1000"></div>
+        </div>
+        <p class="hint" id="keepHint"></p>
+        <div class="check"><input type="checkbox" id="f-enabled"><label for="f-enabled">Nach Zeitplan sichern. Ohne Haken sicherst du nur von Hand.</label></div>
+      </section>
+
+      <!-- 5 Abschluss -->
+      <section data-step="4">
+        <h1>Fast geschafft</h1>
+        <p class="lead">Prüf die Angaben und gib der Sicherung einen Namen.</p>
+        <div style="max-width:420px"><label for="f-name">Name</label><input id="f-name" placeholder="Nachts"></div>
+        <div class="check"><input type="checkbox" id="f-report"><label for="f-report">Ergebnis an IT-Desk melden. Schlägt eine Sicherung fehl, sehen alle Benutzer einen Hinweis.</label></div>
+        <h3 style="margin-top:24px">Zusammenfassung</h3>
+        <ul class="summary" id="summary"></ul>
+        <div id="problems"></div>
+      </section>
+
+      <footer>
+        <button id="back">Zurück</button>
+        <span class="spacer"></span>
+        <span id="stepError" class="small" style="color:var(--bad)"></span>
+        <button class="primary" id="next">Weiter</button>
+        <button class="hidden" id="saveOnly">Speichern</button>
+        <button class="primary hidden" id="saveRun">Speichern und jetzt sichern</button>
+      </footer>
+    </div>
+  </section>
+</main>
+
+<template id="targetTpl">
+  <div class="target">
+    <div class="target-head"><h3 class="t-title">Ablageort</h3><button class="quiet danger t-remove">Entfernen</button></div>
+    <div class="choices t-kinds">
+      <label class="choice"><input type="radio" value="Folder"><strong>Ordner</strong><span>Auch Netzwerkfreigabe wie \\nas\sicherung</span></label>
+      <label class="choice"><input type="radio" value="Sftp"><strong>SFTP</strong><span>Verschlüsselt per SSH auf einen anderen Server</span></label>
+      <label class="choice"><input type="radio" value="Ftp"><strong>FTP / FTPS</strong><span>Zum Beispiel auf ein NAS</span></label>
+    </div>
+    <div class="row wide-first t-remote">
+      <div><label>Server</label><input class="t-host" placeholder="nas.firma.local"></div>
+      <div><label>Port</label><input class="t-port" type="number" placeholder="Standard"></div>
+      <div class="t-ftp"><label>Verschlüsselung</label><select class="t-mode"><option value="Explicit">FTPS (explizit)</option><option value="Implicit">FTPS (implizit, Port 990)</option><option value="Plain">Ohne, Kennwort im Klartext</option></select></div>
+    </div>
+    <div class="row t-remote">
+      <div><label>Anmeldename</label><input class="t-user" autocomplete="off"></div>
+      <div><label>Kennwort</label><input class="t-pass" type="password" autocomplete="new-password"></div>
+    </div>
+    <label class="t-pathlabel">Ordner</label><input class="t-path">
+    <p class="hint t-pathhint"></p>
+    <p class="hint t-fp"></p>
+    <div class="check t-fpbox hidden"><input type="checkbox" class="t-reset"><label>Fingerabdruck neu lernen. Nur, wenn der Server bewusst neu aufgesetzt wurde.</label></div>
+  </div>
+</template>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+const STEPS = ["Datenbank", "Sicherungskonto", "Ablageorte", "Zeitplan", "Abschluss"];
+const ADMIN = /^(postgres|sa)$/i;
+let signedIn = false;
+sessionStorage.removeItem("itdesk-backup-token"); // ältere Version
+let state = null;
+let w = null; // Assistent: { job, step, reached, account: { mode, done }, check }
+
+// ───────────── Server ─────────────
+// Der Kopf „X-ITDesk-Request“ weist die Anfrage als eine der eigenen Seite aus; angemeldet wird per Cookie.
+async function api(method, path, body) {
+  const r = await fetch(path, { method, headers: { "X-ITDesk-Request": "1", "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  if (r.status === 401) { signOutView(signedIn ? "Deine Anmeldung ist abgelaufen. Hol dir mit --open einen neuen Link." : ""); throw new Error("401"); }
+  if (!r.ok && r.status !== 202 && r.status !== 204) throw new Error("Der Dienst antwortet mit Fehler " + r.status + ".");
+  return r.status === 200 ? r.json() : null;
+}
+function signOutView(message) {
+  signedIn = false; w = null;
+  $("logout").classList.add("hidden"); $("host").textContent = "";
+  $("loginError").textContent = message; show("login");
+}
+async function signIn(kind, value) {
+  const r = await fetch("/auth/" + kind, { method: "POST", headers: { "X-ITDesk-Request": "1", "Content-Type": "text/plain" }, body: value });
+  return r.status === 204;
+}
+function show(view) { for (const v of ["login", "overview", "wizard"]) $(v).classList.toggle("hidden", v !== view); }
+
+// ───────────── Anzeige-Hilfen ─────────────
+const kindName = k => k === "PostgreSql" ? "PostgreSQL" : "SQL Server";
+function when(d) { return d ? new Date(d).toLocaleString("de-DE", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "–"; }
+function ago(d) {
+  const s = (Date.now() - new Date(d)) / 1000, rtf = new Intl.RelativeTimeFormat("de", { numeric: "auto" });
+  if (s < 3600) return rtf.format(-Math.max(1, Math.round(s / 60)), "minute");
+  if (s < 86400 * 2) return rtf.format(-Math.round(s / 3600), "hour");
+  return rtf.format(-Math.round(s / 86400), "day");
+}
+function schedule(j) {
+  if (!j.enabled) return "Nur von Hand";
+  const t = j.times.join(" und ");
+  return j.times.length === 1 ? "Jede Nacht um " + t + " Uhr" : "Täglich um " + t + " Uhr";
+}
+function targetText(t) {
+  if (t.kind === "Folder") return "Ordner " + t.path;
+  return (t.kind === "Sftp" ? "SFTP" : t.ftpMode === "Plain" ? "FTP" : "FTPS") + " auf " + t.host + ", " + t.path;
+}
+
+// ───────────── Übersicht ─────────────
+async function refresh() {
+  try { state = await api("GET", "/api/state"); } catch { return; }
+  signedIn = true; $("logout").classList.remove("hidden");
+  $("host").textContent = "Rechner " + state.host + ", Version " + state.version;
+  if (!w) show("overview");
+  const jobs = $("jobs"); jobs.replaceChildren();
+  if (state.jobs.length === 0) {
+    const box = el("div", "empty");
+    const left = el("div");
+    left.append(el("h2", "", "Noch keine Sicherung eingerichtet"));
+    const p = el("p", "muted", "Der Assistent führt dich in fünf kurzen Schritten durch die Einrichtung. Danach sichert der Dienst automatisch.");
+    p.style.marginTop = "8px";
+    const b = el("button", "primary", "Sicherung einrichten"); b.onclick = () => openWizard(null);
+    left.append(p, b);
+    const ol = el("ol");
+    for (const s of ["Datenbank auswählen", "Eigenes Sicherungskonto anlegen lassen", "Ablageorte festlegen, am besten auf einem anderen Gerät", "Uhrzeit und Aufbewahrung wählen", "Speichern und die erste Sicherung starten"]) ol.append(el("li", "", s));
+    box.append(left, ol);
+    jobs.append(box);
+  } else {
+    const list = el("div", "jobs");
+    for (const v of state.jobs) list.append(jobRow(v));
+    jobs.append(list);
+  }
+  const hist = $("history"); hist.replaceChildren();
+  if (state.history.length === 0) { const tr = el("tr"); const td = el("td", "muted", "Noch keine Läufe."); td.colSpan = 4; tr.append(td); hist.append(tr); }
+  for (const h of state.history) {
+    const tr = el("tr");
+    tr.append(el("td", "", when(h.finished)), el("td", "", h.job), el("td", h.ok ? "ok" : "bad", h.ok ? "Erfolgreich" : "Fehler"), el("td", "", h.message));
+    hist.append(tr);
+  }
+}
+
+function jobRow(v) {
+  const j = v.job;
+  const row = el("div", "job " + (v.running ? "running" : v.lastRun ? (v.lastRun.ok ? "ok" : "bad") : ""));
+  row.append(el("div", "stripe"));
+  const mid = el("div");
+  mid.append(el("h3", "", j.name));
+  mid.append(el("div", "what", kindName(j.kind) + "-Datenbank „" + j.database + "“ auf " + j.host + ". " + schedule(j) + ", " +
+    j.keep + " Sicherungen aufheben, " + (j.targets.length === 1 ? "1 Ablageort" : j.targets.length + " Ablageorte") + "."));
+  const status = el("div", "status");
+  if (v.running) status.append(el("b", "", "Sichert gerade …"));
+  else if (v.lastRun) {
+    status.append(el("b", v.lastRun.ok ? "ok" : "bad", v.lastRun.ok ? "Zuletzt erfolgreich " : "Zuletzt fehlgeschlagen "), ago(v.lastRun.finished));
+    if (!v.lastRun.ok) status.append(el("div", "small muted", v.lastRun.message));
+  } else status.append(el("span", "muted", "Noch nie gelaufen."));
+  if (v.nextRun) status.append(el("span", "muted", ". Nächster Lauf " + when(v.nextRun) + "."));
+  mid.append(status);
+  if (ADMIN.test(j.user)) {
+    const n = el("div", "note warn", "Diese Sicherung nutzt das Admin-Konto „" + j.user + "“. Stell sie auf ein eigenes Sicherungskonto um. Das dauert eine Minute.");
+    const b = el("button", "quiet", "Jetzt umstellen"); b.onclick = () => openWizard(j, 1); n.append(" ", b);
+    mid.append(n);
+  }
+  const actions = el("div", "actions");
+  const run = el("button", "primary", "Jetzt sichern"); run.disabled = v.running;
+  run.onclick = async () => { run.disabled = true; await api("POST", "/api/jobs/" + j.id + "/run"); setTimeout(refresh, 800); };
+  const edit = el("button", "", "Bearbeiten"); edit.onclick = () => openWizard(j);
+  const del = el("button", "danger", "Löschen");
+  del.onclick = async () => { if (confirm("Sicherung „" + j.name + "“ löschen? Die vorhandenen Sicherungsdateien bleiben liegen.")) { await api("DELETE", "/api/jobs/" + j.id); refresh(); } };
+  actions.append(run, edit, del);
+  row.append(mid, actions);
+  return row;
+}
+
+// ───────────── Assistent ─────────────
+function openWizard(job, step) {
+  const j = job ? structuredClone(job) : { id: "", name: "Nachts", kind: "PostgreSql", host: "127.0.0.1", port: 0, database: "itdesk", user: "", password: "",
+    container: "itdesk-postgres", serverBackupDir: "", times: ["02:15"], keep: 14, enabled: true, report: true, trustServerCertificate: true, targets: [], hasPassword: false };
+  j.password = "";
+  const edit = !!job;
+  w = { job: j, edit, step: step || 0, reached: edit ? 4 : 0, account: { mode: edit && !ADMIN.test(j.user) ? "existing" : "create", done: false }, check: null };
+  $("wizTitle").textContent = edit ? "„" + j.name + "“ bearbeiten" : "Sicherung einrichten";
+  // Felder füllen
+  document.querySelector(`input[name=kind][value=${j.kind}]`).checked = true;
+  document.querySelector(`input[name=docker][value=${j.container ? "yes" : "no"}]`).checked = true;
+  $("f-container").value = j.container; $("f-host").value = j.host; $("f-port").value = j.port || ""; $("f-db").value = j.database;
+  $("f-dir").value = j.serverBackupDir; $("f-trust").checked = j.trustServerCertificate;
+  $("f-user").value = ADMIN.test(j.user) ? "" : j.user; $("f-pass").value = "";
+  $("f-pass").placeholder = j.hasPassword && !ADMIN.test(j.user) ? "gespeichert, leer lassen für unverändert" : "";
+  $("a-admin").value = j.kind === "SqlServer" ? "sa" : "postgres"; $("a-adminpw").value = ""; $("a-name").value = "itdesk_backup";
+  document.querySelector(`input[name=acct][value=${w.account.mode}]`).checked = true;
+  $("acctResult").replaceChildren(); $("checkBox").classList.add("hidden");
+  $("targets").replaceChildren(); (j.targets.length ? j.targets : [null]).forEach(addTarget);
+  const plan = j.times.join(",") === "02:15" ? "night" : j.times.join(",") === "02:15,13:00" ? "twice" : "custom";
+  document.querySelector(`input[name=plan][value=${plan}]`).checked = true;
+  $("f-times").value = j.times.join(", "); $("f-keep").value = j.keep; $("f-enabled").checked = j.enabled;
+  $("f-name").value = j.name; $("f-report").checked = j.report;
+  syncDb(); syncAccount(); syncPlan(); go(w.step);
+  show("wizard");
+}
+
+function go(step) {
+  w.step = step; w.reached = Math.max(w.reached, step);
+  document.querySelectorAll(".pane section[data-step]").forEach(s => s.classList.toggle("hidden", +s.dataset.step !== step));
+  const ol = $("steps"); ol.replaceChildren();
+  STEPS.forEach((name, i) => {
+    const li = el("li", i === step ? "current" : i < w.reached || (w.edit && i !== step) ? "done" : "");
+    const b = el("button"); b.disabled = i > w.reached;
+    b.append(el("span", "mark"), el("span", "label", name));
+    if (i === step) b.setAttribute("aria-current", "step");
+    b.onclick = async () => { if (i < step || await validate(step)) go(i); };
+    li.append(b); ol.append(li);
+  });
+  $("back").classList.toggle("hidden", step === 0);
+  const last = step === STEPS.length - 1;
+  $("next").classList.toggle("hidden", last); $("saveOnly").classList.toggle("hidden", !last); $("saveRun").classList.toggle("hidden", !last);
+  $("stepError").textContent = "";
+  if (last) { collect(); summary(); }
+  const h = document.querySelector(`.pane section[data-step="${step}"] h1`); if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); }
+  window.scrollTo({ top: 0 });
+}
+
+const radio = name => document.querySelector(`input[name=${name}]:checked`)?.value;
+
+function syncDb() {
+  const sql = radio("kind") === "SqlServer", docker = radio("docker") === "yes";
+  $("containerBox").classList.toggle("hidden", !docker);
+  $("dirBox").classList.toggle("hidden", !sql || docker);
+  $("f-container").placeholder = sql ? "itdesk-mssql" : "itdesk-postgres";
+  $("f-port").placeholder = sql ? "1433" : "5432";
+  manualSql();
+}
+function syncAccount() {
+  const create = radio("acct") === "create";
+  $("acctCreate").classList.toggle("hidden", !create || w.account.done);
+  $("acctExisting").classList.toggle("hidden", create && !w.account.done);
+  $("runCheck").classList.toggle("hidden", create && !w.account.done);
+}
+function syncPlan() {
+  $("customTimes").classList.toggle("hidden", radio("plan") !== "custom");
+  keepHint();
+}
+function times() {
+  const p = radio("plan");
+  return p === "night" ? ["02:15"] : p === "twice" ? ["02:15", "13:00"] : $("f-times").value.split(/[,; ]+/).filter(Boolean);
+}
+function keepHint() {
+  const keep = parseInt($("f-keep").value) || 0, per = Math.max(1, times().length);
+  const days = Math.floor(keep / per);
+  $("keepHint").textContent = keep > 0 ? `Bei ${per === 1 ? "einer Sicherung" : per + " Sicherungen"} am Tag reicht das ${days === 1 ? "einen Tag" : days + " Tage"} zurück. Ältere löscht der Dienst je Ablageort automatisch.` : "";
+}
+function manualSql() {
+  const name = "itdesk_backup", db = $("f-db").value.trim() || "itdesk";
+  const box = $("manualSql"); box.replaceChildren();
+  if (radio("kind") === "SqlServer") {
+    box.append(el("p", "small", "Als sa ausführen (z. B. in SQL Server Management Studio). Ein eigenes, langes Kennwort einsetzen:"),
+      el("pre", "", `CREATE LOGIN [${name}] WITH PASSWORD = N'<langes Kennwort>', CHECK_POLICY = ON;\nUSE [${db}];\nCREATE USER [${name}] FOR LOGIN [${name}];\nALTER ROLE db_backupoperator ADD MEMBER [${name}];\nGRANT SELECT, INSERT, DELETE ON itdesk.backup_status TO [${name}];`));
+  } else {
+    box.append(el("p", "small", "Als postgres ausführen (z. B. mit psql in der Datenbank " + db + "). Ein eigenes, langes Kennwort einsetzen:"),
+      el("pre", "", `CREATE ROLE ${name} LOGIN BYPASSRLS PASSWORD '<langes Kennwort>';\nGRANT CONNECT ON DATABASE "${db}" TO ${name};\nGRANT pg_read_all_data TO ${name};\nGRANT INSERT, DELETE ON itdesk.backup_status TO ${name};\nGRANT USAGE ON SEQUENCE itdesk.backup_status_id_seq TO ${name};`));
+  }
+  box.append(el("p", "small muted", "BYPASSRLS und pg_read_all_data braucht pg_dump, um alle Daten lesen zu können. Schreiben darf das Konto nur in die Liste der Sicherungsergebnisse."));
+}
+
+function addTarget(t) {
+  t = t || { kind: "Folder", path: "", host: "", port: 0, user: "", ftpMode: "Explicit", fingerprint: "", hasPassword: false };
+  const node = $("targetTpl").content.firstElementChild.cloneNode(true);
+  const q = c => node.querySelector(c);
+  const group = "tk" + Math.random().toString(36).slice(2);
+  node.querySelectorAll(".t-kinds input").forEach(i => { i.name = group; i.checked = i.value === t.kind; i.onchange = sync; });
+  q(".t-path").value = t.path; q(".t-host").value = t.host; q(".t-port").value = t.port || ""; q(".t-user").value = t.user; q(".t-mode").value = t.ftpMode || "Explicit";
+  q(".t-pass").placeholder = t.hasPassword ? "gespeichert, leer lassen für unverändert" : "";
+  q(".t-fp").textContent = t.fingerprint ? "Gemerkter Fingerabdruck des Servers: " + t.fingerprint : "";
+  q(".t-fpbox").classList.toggle("hidden", !t.fingerprint);
+  node.dataset.group = group;
+  function sync() {
+    const k = node.querySelector(".t-kinds input:checked").value;
+    node.querySelectorAll(".t-remote").forEach(e => e.classList.toggle("hidden", k === "Folder"));
+    q(".t-ftp").classList.toggle("hidden", k !== "Ftp");
+    q(".t-pathlabel").textContent = k === "Folder" ? "Ordner" : "Verzeichnis auf dem Server";
+    q(".t-path").placeholder = k === "Folder" ? "/mnt/nas/itdesk-sicherung oder \\\\nas\\sicherung" : "/sicherung/itdesk";
+    q(".t-pathhint").textContent = k === "Folder"
+      ? "Unter Linux eine Netzwerkfreigabe vorher einhängen (z. B. per /etc/fstab). Der Ordner wird angelegt, wenn es ihn noch nicht gibt."
+      : k === "Sftp" ? "Beim ersten Verbinden merkt sich der Dienst den Schlüssel des Servers. Ändert er sich später, bricht die Sicherung ab, damit niemand mithören kann."
+      : "Nimm FTPS, wenn das Gerät es kann. Ohne Verschlüsselung gehen Kennwort und Sicherung lesbar durchs Netz.";
+  }
+  q(".t-remove").onclick = () => { node.remove(); numberTargets(); };
+  $("targets").append(node);
+  sync(); numberTargets();
+}
+function numberTargets() {
+  const all = [...$("targets").children];
+  all.forEach((n, i) => { n.querySelector(".t-title").textContent = all.length === 1 ? "Ablageort" : "Ablageort " + (i + 1); n.querySelector(".t-remove").classList.toggle("hidden", all.length === 1); });
+}
+
+/** Formular in w.job übernehmen. */
+function collect() {
+  const j = w.job, docker = radio("docker") === "yes";
+  j.kind = radio("kind"); j.container = docker ? $("f-container").value.trim() : ""; j.host = $("f-host").value.trim();
+  j.port = parseInt($("f-port").value) || 0; j.database = $("f-db").value.trim();
+  j.serverBackupDir = docker || j.kind !== "SqlServer" ? "" : $("f-dir").value.trim(); j.trustServerCertificate = $("f-trust").checked;
+  if (radio("acct") === "existing" || w.account.done) { j.user = $("f-user").value.trim(); if ($("f-pass").value) j.password = $("f-pass").value; }
+  j.targets = [...$("targets").children].map(n => ({
+    kind: n.querySelector(".t-kinds input:checked").value, path: n.querySelector(".t-path").value.trim(), host: n.querySelector(".t-host").value.trim(),
+    port: parseInt(n.querySelector(".t-port").value) || 0, user: n.querySelector(".t-user").value.trim(), password: n.querySelector(".t-pass").value,
+    ftpMode: n.querySelector(".t-mode").value, fingerprint: "", resetFingerprint: n.querySelector(".t-reset").checked }));
+  j.times = times(); j.keep = parseInt($("f-keep").value) || 14; j.enabled = $("f-enabled").checked;
+  j.name = $("f-name").value.trim(); j.report = $("f-report").checked;
+  return j;
+}
+
+/** Schritt prüfen, bevor es weitergeht. */
+async function validate(step) {
+  const j = collect(), err = m => { $("stepError").textContent = m; return false; };
+  if (step === 0) {
+    if (radio("docker") === "yes" && !j.container) return err("Gib den Namen des Containers an.");
+    if (!j.host) return err("Gib den Server an (auf diesem Rechner 127.0.0.1).");
+    if (!/^[A-Za-z0-9_]{1,63}$/.test(j.database)) return err("Datenbank: nur Buchstaben, Ziffern und _ (z. B. itdesk).");
+    if (j.kind === "SqlServer" && !j.container && !j.serverBackupDir) return err("Gib den Sicherungsordner des SQL Servers an.");
+  }
+  if (step === 1) {
+    if (!j.user) return err(radio("acct") === "create" ? "Leg zuerst das Sicherungskonto an." : "Gib das Sicherungskonto an.");
+    if (ADMIN.test(j.user)) return err("„" + j.user + "“ ist das Admin-Konto. Nimm ein eigenes Sicherungskonto.");
+    if (!j.password && !(w.edit && w.job.hasPassword)) return err("Gib das Kennwort des Sicherungskontos an.");
+    if (!w.check || !w.check.ok) {
+      await runCheck();
+      if (!w.check) return false;
+      if (!w.check.ok && !confirm("Die Prüfung hat Probleme gefunden (siehe Liste). Trotzdem weiter? Die Sicherung wird dann voraussichtlich fehlschlagen.")) return false;
+    }
+  }
+  if (step === 2) {
+    if (j.targets.length === 0) return err("Leg mindestens einen Ablageort an.");
+    for (const t of j.targets) {
+      if (!t.path) return err("Bei jedem Ablageort einen Ordner bzw. ein Verzeichnis angeben.");
+      if (t.kind !== "Folder" && (!t.host || !t.user)) return err("Bei SFTP und FTP Server und Anmeldename angeben.");
+    }
+  }
+  if (step === 3) {
+    if (j.times.length === 0 || !j.times.every(t => /^([01]?\d|2[0-3]):[0-5]\d$/.test(t))) return err("Uhrzeiten im Format HH:MM, mehrere mit Komma.");
+    if (j.keep < 1 || j.keep > 1000) return err("Zwischen 1 und 1000 Sicherungen aufheben.");
+  }
+  return true;
+}
+
+async function createAccount() {
+  collect();
+  const b = $("createAcct"); b.disabled = true; b.textContent = "Wird angelegt …";
+  const res = $("acctResult"); res.replaceChildren();
+  try {
+    const r = await api("POST", "/api/account", { kind: w.job.kind, host: w.job.host, port: w.job.port, database: w.job.database,
+      adminUser: $("a-admin").value.trim(), adminPassword: $("a-adminpw").value, trustServerCertificate: w.job.trustServerCertificate,
+      accountName: $("a-name").value.trim() });
+    if (!r.ok) { res.append(el("div", "note bad", r.message)); return; }
+    $("a-adminpw").value = "";
+    w.account.done = true; w.job.user = r.user; w.job.password = r.password; w.check = null;
+    $("f-user").value = r.user; $("f-pass").value = ""; $("f-pass").placeholder = "vom Dienst erzeugt, wird mit der Sicherung gespeichert";
+    res.append(el("div", "note ok", r.message + " Das Admin-Konto wurde nicht gespeichert."));
+    syncAccount();
+    await runCheck();
+  } catch (e) { res.append(el("div", "note bad", e.message)); }
+  finally { b.disabled = false; b.textContent = "Sicherungskonto anlegen"; }
+}
+
+async function runCheck() {
+  const j = collect();
+  const b = $("runCheck"); b.disabled = true; b.textContent = "Wird geprüft …";
+  try {
+    w.check = await api("POST", "/api/check", j);
+    const list = $("checkList"); list.replaceChildren();
+    for (const i of w.check.items) {
+      const li = el("li", i.level);
+      li.append(el("span", "dot", i.level === "Ok" ? "✓" : "!"), el("span", "", i.text));
+      list.append(li);
+    }
+    $("checkBox").classList.remove("hidden");
+  } catch (e) { w.check = null; $("stepError").textContent = e.message; }
+  finally { b.disabled = false; b.textContent = "Verbindung erneut prüfen"; }
+}
+
+function summary() {
+  const j = w.job, ul = $("summary"); ul.replaceChildren();
+  const add = (k, v) => { const li = el("li"); li.append(el("span", "", k), el("span", "", v)); ul.append(li); };
+  add("Datenbank", kindName(j.kind) + ", „" + j.database + "“ auf " + j.host + (j.port ? ":" + j.port : "") + (j.container ? ", Container " + j.container : ""));
+  add("Sicherungskonto", j.user);
+  j.targets.forEach((t, i) => add(j.targets.length === 1 ? "Ablageort" : "Ablageort " + (i + 1), targetText(t)));
+  add("Zeitplan", schedule(j));
+  add("Aufbewahren", j.keep + " Sicherungen je Ablageort");
+}
+
+async function save(runNow) {
+  const j = collect();
+  if (!j.name) { $("stepError").textContent = "Gib der Sicherung einen Namen."; return; }
+  const r = await api("POST", "/api/jobs", j);
+  const box = $("problems"); box.replaceChildren();
+  if (!r.ok) { const n = el("div", "note bad"); r.problems.forEach(p => n.append(el("div", "", p))); box.append(n); return; }
+  if (runNow) await api("POST", "/api/jobs/" + r.id + "/run");
+  w = null; await refresh(); show("overview");
+  if (runNow) setTimeout(refresh, 1000);
+}
+
+// ───────────── Ereignisse ─────────────
+$("loginBtn").onclick = async () => {
+  if (await signIn("key", $("token").value.trim())) { $("token").value = ""; $("loginError").textContent = ""; refresh(); }
+  else $("loginError").textContent = "Der Schlüssel stimmt nicht.";
+};
+$("logout").onclick = async () => { await fetch("/auth/logout", { method: "POST", headers: { "X-ITDesk-Request": "1" } }); signOutView(""); };
+$("token").onkeydown = e => { if (e.key === "Enter") $("loginBtn").click(); };
+$("newJob").onclick = () => openWizard(null);
+$("leave").onclick = () => { if (confirm("Einrichtung abbrechen? Nicht gespeicherte Angaben gehen verloren.")) { w = null; show("overview"); refresh(); } };
+$("back").onclick = () => go(w.step - 1);
+$("next").onclick = async () => { $("next").disabled = true; try { if (await validate(w.step)) go(w.step + 1); } finally { $("next").disabled = false; } };
+$("saveOnly").onclick = () => save(false);
+$("saveRun").onclick = () => save(true);
+$("addTarget").onclick = () => addTarget();
+$("createAcct").onclick = createAccount;
+$("runCheck").onclick = runCheck;
+document.querySelectorAll("input[name=kind]").forEach(i => i.onchange = () => {
+  const sql = radio("kind") === "SqlServer";
+  if (!w.edit) { $("f-container").value = sql ? "itdesk-mssql" : "itdesk-postgres"; }
+  $("a-admin").value = sql ? "sa" : "postgres";
+  w.check = null; syncDb();
+});
+document.querySelectorAll("input[name=docker]").forEach(i => i.onchange = syncDb);
+document.querySelectorAll("input[name=acct]").forEach(i => i.onchange = () => { w.account.done = false; w.check = null; $("acctResult").replaceChildren(); syncAccount(); });
+document.querySelectorAll("input[name=plan]").forEach(i => i.onchange = syncPlan);
+for (const id of ["f-host", "f-port", "f-db", "f-container", "f-dir", "f-user", "f-pass"]) $(id).addEventListener("input", () => { if (w) w.check = null; });
+$("f-db").addEventListener("input", manualSql);
+$("f-keep").oninput = keepHint; $("f-times").oninput = keepHint;
+
+// Anmeldelink aus „--open“: Code einlösen und sofort aus der Adresszeile und dem Verlauf entfernen.
+(async () => {
+  const code = location.hash.startsWith("#code=") ? location.hash.slice(6) : "";
+  if (code) {
+    history.replaceState(null, "", "/");
+    if (!(await signIn("link", code))) { signOutView("Dieser Link ist abgelaufen oder wurde schon benutzt. Hol dir mit --open einen neuen."); return; }
+  }
+  await refresh();
+})();
+setInterval(() => { if (signedIn && !w && !$("overview").classList.contains("hidden")) refresh(); }, 5000);
+</script>
+</body>
+</html>

@@ -64,6 +64,37 @@ public class HighlightTemplateTests
                 Assert.True(TextHighlighter.TryCompile(r, out _, out var err), $"{name}: {r.Pattern}: {err}");
     }
 
+    private static string[] Marked(string template, string line)
+    {
+        var rules = TextHighlighter.Templates.First(t => t.Name == template).Rules;
+        return [.. new TextHighlighter(rules).Match(line).Select(s => line.Substring(s.Start, s.Length))];
+    }
+
+    [Theory]
+    [InlineData("Cisco IOS / NX-OS", "%LINEPROTO-5-UPDOWN: Line protocol on Interface GigabitEthernet0/1, changed state to down", "%LINEPROTO-5-UPDOWN", "down")]
+    [InlineData("Cisco IOS / NX-OS", "Router(config-if)# no shutdown", "Router(config-if)#", "no shutdown")]
+    [InlineData("Aruba AOS-CX / AOS-S", "1/1/12  up  1000  auto  --  vlan 20", "1/1/12", "up")]
+    [InlineData("Juniper Junos", "ge-0/0/1  up  down  inet 10.1.1.1/30", "ge-0/0/1", "down")]
+    [InlineData("MikroTik RouterOS", "[admin@MikroTik] /interface> print  ether1 disabled", "[admin@MikroTik] /interface>", "disabled")]
+    [InlineData("FortiGate", "action=deny policyid=12 srcip=192.168.1.5", "action=deny", "192.168.1.5")]
+    [InlineData("Debian / Ubuntu", "E: Unable to locate package nginxx", "E:", "Unable to locate package")]
+    [InlineData("Debian / Ubuntu", "nginx.service - A high performance web server  Active: active (running)", "nginx.service", "active (running)")]
+    [InlineData("RHEL / Rocky / Alma", "SELinux is preventing /usr/sbin/httpd from name_bind access", "SELinux is preventing", "/usr/sbin/httpd")]
+    [InlineData("Docker / Kubernetes", "web-7d4b9c-x2 0/1 CrashLoopBackOff 5 3m", "CrashLoopBackOff", "0/1")]
+    public void Vendor_templates_mark_typical_output(string template, string line, string first, string second)
+    {
+        var marked = Marked(template, line);
+        Assert.Contains(first, marked);
+        Assert.Contains(second, marked);
+    }
+
+    [Fact]
+    public void Template_names_are_unique()
+    {
+        var names = TextHighlighter.Templates.Select(t => t.Name).ToList();
+        Assert.Equal(names.Count, names.Distinct().Count());
+    }
+
     [Fact]
     public void Whole_word_rule_respects_word_boundaries()
     {

@@ -7,9 +7,9 @@ eigenes Konto und Rechte pro Benutzer, lokale Kopie für den Offline-Betrieb.
 **Kurzfassung:**
 
 1. SQL Server 2016 SP1 oder neuer bereitstellen (auch Express), TCP aktivieren, gemischte Authentifizierung einschalten.
-2. In IT-Desk beim ersten Start **SQL Server → Neue Team-Datenbank einrichten** wählen (später: **Datei → Team-Server einrichten …**, Datenbankserver „Microsoft SQL Server“).
+2. In IT-Desk beim ersten Start **SQL Server → Neue Team-Datenbank einrichten** wählen (später: **Datenquelle → Hinzufügen → Neue Team-Datenbank einrichten** (oder **Team → Einrichten / aktualisieren**), Datenbankserver „Microsoft SQL Server“).
 3. Einrichtungskonto `sa` (oder ein anderes sysadmin-Konto) angeben. Der Assistent legt Datenbank, Schema, Rollen und den ersten Administrator an.
-4. Als Administrator weitere Benutzer anlegen: **Extras → Benutzer & Rechte …**.
+4. Als Administrator weitere Benutzer anlegen: **Team → Benutzer & Rechte**.
 
 ---
 
@@ -122,11 +122,11 @@ Unter Linux: `mssql-conf set network.tlscert` und `network.tlskey`, siehe Micros
 
 1. IT-Desk starten.
    - Beim ersten Start: Kachel **SQL Server** → **Neue Team-Datenbank einrichten**.
-   - Später: **Datei → Team-Server einrichten …**, oben als Datenbankserver **Microsoft SQL Server** wählen.
+   - Später: **Datenquelle → Hinzufügen → Neue Team-Datenbank einrichten** (oder **Team → Einrichten / aktualisieren**), oben als Datenbankserver **Microsoft SQL Server** wählen.
 2. **Server:** Name oder IP, Port (1433) und Datenbank (z. B. `itdesk`). Fehlt die Datenbank, wird sie angelegt.
 3. **Einrichtungskonto:** `sa` oder ein anderes sysadmin-Konto.
    - Es wird nur für die Einrichtung verwendet und **nicht gespeichert**.
-   - **Verbindung prüfen** zeigt vorab Version, Rechte und Zustand der Datenbank.
+   - **Prüfen und weiter** prüft Version, Rechte und Zustand der Datenbank und wählt den nächsten Schritt: Administrator anlegen oder aktualisieren.
 4. **IT-Desk-Administrator:** ein eigenes Konto. Vorgeschlagen wird `admin.<dein Windows-Name>`. Der Würfel-Knopf erzeugt ein sicheres Passwort.
    - Erlaubte Zeichen: Kleinbuchstaben, Ziffern, `.`, `-` und `_`. Der Name beginnt mit einem Buchstaben.
    - Das Passwort muss der Kennwortrichtlinie des Servers genügen, falls diese aktiv ist.
@@ -152,13 +152,13 @@ Wenn ein Datenbank-Administrator selbst einspielen soll:
      (beginnt mit `Itd1-`). IT-Desk zeigt es nach dem Speichern des Skripts im Assistenten an.
    - In SSMS geht es im **SQLCMD-Modus** (Menü Abfrage), mit `:setvar ITDESK_ADMIN_PASSWORD "…"` am Anfang.
    - `-C` vertraut dem Serverzertifikat. Mit geprüftem Zertifikat weglassen.
-4. Danach in IT-Desk mit **Datei → Team-Server hinzufügen …** als Administrator anmelden. Dabei entsteht der Team-Schlüssel.
+4. Danach in IT-Desk mit **Datenquelle → Hinzufügen → Team-Server verbinden** als Administrator anmelden. Dabei entsteht der Team-Schlüssel.
 
 ---
 
 ## 7. Benutzer, Rollen und Passwörter
 
-Benutzer verwaltet ein IT-Desk-Administrator in **Extras → Benutzer & Rechte …**. Rechte auf dem SQL Server selbst braucht er dafür nicht.
+Benutzer verwaltet ein IT-Desk-Administrator in **Team → Benutzer & Rechte**. Rechte auf dem SQL Server selbst braucht er dafür nicht.
 
 | Rolle | Darf |
 |-------|------|
@@ -193,7 +193,7 @@ Rechtsklick auf den Ordner → **Berechtigungen …**.
 - Wer einen Ordner nicht sehen darf, bekommt ihn vom Server gar nicht geliefert; er verschwindet auch aus seiner lokalen Kopie.
 - Einen Ordner, in dem etwas liegt, das der Benutzer nicht ändern darf, kann er nicht löschen.
 - Wird ein Benutzer entfernt, verschwindet er aus allen Berechtigungen. Der Ordner bleibt eingeschränkt und wird nicht plötzlich für alle sichtbar.
-- **SSH-Schlüssel der Bibliothek** lassen sich unter **Extras → SSH-Schlüssel …** bei „Sichtbar für“ einem Ordner zuordnen.
+- **SSH-Schlüssel der Bibliothek** lassen sich unter **Werkzeuge → SSH-Schlüssel** bei „Sichtbar für“ einem Ordner zuordnen.
   Dann gelten dessen Berechtigungen (Schema-Stand 4: dieselben Prädikate wie für Sitzungen, jetzt auch auf `objects`).
 
 **Wichtig zur Verschlüsselung:** Alle Benutzer einer Datenquelle teilen sich einen Team-Schlüssel. Die Ordnerberechtigung wird vom
@@ -204,7 +204,7 @@ kann er sich gemerkt haben – bei Bedarf die betroffenen Passwörter ändern.
 
 ### Protokoll
 
-**Extras → Protokoll …** (nur Administratoren) zeigt, wer wann was geändert hat: Sitzungen, Ordner, Bibliothek, Benutzer und
+**Team → Protokoll** (nur Administratoren) zeigt, wer wann was geändert hat: Sitzungen, Ordner, Bibliothek, Benutzer und
 Berechtigungen, neueste zuerst, 100 Einträge pro Seite. Filter nach Benutzer, Bereich und Zeitraum.
 
 - Die Einträge schreibt der Server selbst (Trigger), sie lassen sich vom Client nicht unterdrücken.
@@ -265,7 +265,7 @@ Unter `tools/dev-mssql/` liegt eine fertige Konfiguration mit der Developer-Edit
    ```powershell
    docker compose -f tools/dev-mssql/docker-compose.yml up -d
    ```
-3. In IT-Desk **Datei → Team-Server einrichten …** wählen:
+3. In IT-Desk **Datenquelle → Hinzufügen → Neue Team-Datenbank einrichten** (oder **Team → Einrichten / aktualisieren**) wählen:
    - Datenbankserver „Microsoft SQL Server“
    - Server `localhost`, Port `51433`, Datenbank `itdesk`
    - Verbindung „Verschlüsselt, Zertifikat nicht prüfen“
@@ -299,6 +299,6 @@ docker compose -f tools/dev-mssql/docker-compose.yml down -v
 | „IT-Desk ist in der Datenbank … noch nicht eingerichtet“ | Assistent ausführen (Abschnitt 5). |
 | „Das Passwort erfüllt die Kennwortrichtlinie des SQL Servers nicht …“ | Länger oder komplexer wählen. Die Richtlinie kommt von Windows bzw. `mssql-conf`. |
 | „Diese Datenbank erfordert eine neuere IT-Desk-Version“ | IT-Desk aktualisieren (Hilfe → Nach Updates suchen). |
-| „Die Datenbank hat einen älteren Schema-Stand“ | Assistent mit dem Einrichtungskonto erneut ausführen. |
+| „Die Datenbank muss einmal aktualisiert werden“ | Der Assistent öffnet sich von selbst. Konto `sa` eingeben, **Jetzt aktualisieren**. |
 | „… wurde inzwischen von jemand anderem geändert“ | Normal bei gleichzeitigem Bearbeiten. Die Ansicht wird neu geladen. Die Änderung danach erneut vornehmen. |
 | „Diesen Benutzer gibt es bereits.“ | Anderen Namen wählen. |

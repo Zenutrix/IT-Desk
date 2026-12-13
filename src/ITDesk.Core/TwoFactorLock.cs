@@ -17,6 +17,9 @@ public sealed class TwoFactorConfig
 
     /// <summary>Zeitschritt des zuletzt akzeptierten Codes – derselbe Code gilt nur einmal.</summary>
     public long LastStep { get; set; }
+
+    /// <summary>Zusätzlich registrierte Sicherheitsschlüssel (YubiKey, Windows Hello). Code und Wiederherstellung gelten weiter.</summary>
+    public List<SecurityKeyInfo> SecurityKeys { get; set; } = [];
 }
 
 public enum TwoFactorOutcome { Ok, OkRecovery, Wrong, Reused }

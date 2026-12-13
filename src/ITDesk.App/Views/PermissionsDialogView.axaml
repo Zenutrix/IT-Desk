@@ -1,0 +1,415 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ITDesk.App.ViewModels"
+             xmlns:srv="using:ITDesk.Data.Server"
+             xmlns:c="using:ITDesk.App.Controls"
+             x:Class="ITDesk.App.Views.PermissionsDialogView"
+             x:DataType="vm:PermissionsDialogViewModel"
+             Width="980" Height="680">
+    <UserControl.Styles>
+        <!-- Stufenwahl „Kein | Lesen | Ändern“ als zusammenhängende Knöpfe -->
+        <Style Selector="Border.seg">
+            <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="ClipToBounds" Value="True" />
+        </Style>
+        <Style Selector="Border.seg Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="CornerRadius" Value="0" />
+            <Setter Property="Padding" Value="11,4" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="MinWidth" Value="62" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Border.seg Button.selected /template/ ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="Foreground" Value="White" />
+        </Style>
+        <Style Selector="Border.seg Button.selected.none /template/ ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource CardHoverBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+        </Style>
+        <Style Selector="TextBlock.stepNo">
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+            <Setter Property="Width" Value="22" />
+        </Style>
+    </UserControl.Styles>
+
+    <Grid RowDefinitions="Auto,Auto,*,Auto,Auto">
+
+        <!-- Kopf -->
+        <Grid ColumnDefinitions="Auto,*" Margin="0,0,0,10">
+            <Border Width="44" Height="44" CornerRadius="10" Background="{DynamicResource CardHoverBrush}">
+                <c:IconPath Data="{x:Static c:Icons.Lock}" Brush="{DynamicResource AccentTextBrush}" Width="24" Height="24" />
+            </Border>
+            <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" />
+                    <ProgressBar IsIndeterminate="True" Width="60" MinWidth="60" Height="4" IsVisible="{Binding IsLoading}" VerticalAlignment="Center" />
+                </StackPanel>
+                <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                           Text="Ordner ohne Regel sehen alle. Ordner mit Regel sehen nur die, denen du Zugriff gibst. Administratoren sehen immer alles." />
+            </StackPanel>
+        </Grid>
+
+        <!-- Bereiche -->
+        <Border Grid.Row="1" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1" Height="38" Margin="0,0,0,12">
+            <StackPanel Orientation="Horizontal" Spacing="2">
+                <Button Classes="ribTab" Classes.selected="{Binding IsFoldersTab}" Command="{Binding ShowTabCommand}" CommandParameter="folders" Content="Ordner" />
+                <Button Classes="ribTab" Classes.selected="{Binding IsGroupsTab}" Command="{Binding ShowTabCommand}" CommandParameter="groups" Content="Gruppen" />
+                <Button Classes="ribTab" Classes.selected="{Binding IsUsersTab}" Command="{Binding ShowTabCommand}" CommandParameter="users" Content="Nach Benutzer" />
+            </StackPanel>
+        </Border>
+
+        <!-- ============ Ordner ============ -->
+        <Grid Grid.Row="2" ColumnDefinitions="300,*" IsVisible="{Binding IsFoldersTab}">
+            <Grid RowDefinitions="Auto,*,Auto">
+                <TextBlock Classes="muted" FontSize="12" Text="Ordner mit Regel" Margin="2,0,0,6" />
+                <ListBox Grid.Row="1" ItemsSource="{Binding Folders}" SelectedItem="{Binding SelectedFolder}">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:PermissionFolderRow">
+                            <Grid ColumnDefinitions="*,Auto" Margin="0,2">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Classes="muted" FontSize="11" Text="{Binding Path}" IsVisible="{Binding HasPath}" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Classes="muted" FontSize="12" Text="{Binding Summary}" />
+                                </StackPanel>
+                                <Button Grid.Column="1" Classes="icon" VerticalAlignment="Center" Margin="6,0,0,0"
+                                        ToolTip.Tip="Regel löschen – der Ordner ist danach wieder für alle sichtbar"
+                                        Command="{Binding $parent[ListBox].((vm:PermissionsDialogViewModel)DataContext).RemoveFolderCommand}" CommandParameter="{Binding}">
+                                    <c:IconPath Data="{x:Static c:Icons.Close}" Width="12" Height="12" />
+                                </Button>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <ComboBox Grid.Row="2" ItemsSource="{Binding AddableFolders}" SelectedItem="{Binding FolderToAdd}" Margin="0,8,0,0"
+                          HorizontalAlignment="Stretch" PlaceholderText="+ Ordner einschränken …" MaxDropDownHeight="360">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:PermissionsDialogViewModel+FolderChoice">
+                            <TextBlock Text="{Binding Path}" />
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+            </Grid>
+
+            <!-- Rechte des gewählten Ordners -->
+            <ScrollViewer Grid.Column="1" Margin="16,0,0,0" IsVisible="{Binding HasSelectedFolder}">
+                <StackPanel Margin="0,0,8,0">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <StackPanel>
+                            <TextBlock Text="{Binding SelectedFolder.Title}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+                            <TextBlock Classes="muted" FontSize="12" Text="{Binding SelectedFolder.Path}" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <Button Grid.Column="1" Command="{Binding RemoveFolderCommand}" CornerRadius="6" Padding="10,5" VerticalAlignment="Top"
+                                IsVisible="{Binding SelectedFolder.IsRestricted}"
+                                ToolTip.Tip="Der Ordner ist nach dem Speichern wieder für alle Benutzer sichtbar">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <c:IconPath Data="{x:Static c:Icons.Delete}" Width="14" Height="14" Brush="{DynamicResource DangerBrush}" />
+                                <TextBlock Text="Regel löschen" />
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+
+                    <Border Classes="card" Margin="0,10,0,0" IsVisible="{Binding SelectedFolder.NoteText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                        <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Text="{Binding SelectedFolder.NoteText}" />
+                    </Border>
+                    <Border Classes="card" Margin="0,10,0,0" IsVisible="{Binding SelectedFolder.InheritedText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                        <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Text="{Binding SelectedFolder.InheritedText}" />
+                    </Border>
+
+                    <!-- Noch offen (aus dem Baum gewählt) -->
+                    <Border Classes="card" Margin="0,10,0,0" IsVisible="{Binding !SelectedFolder.IsRestricted}">
+                        <StackPanel Spacing="8">
+                            <TextBlock TextWrapping="Wrap" Text="Diesen Ordner sehen zurzeit alle Benutzer (es gilt ihre Rolle)." />
+                            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                                       Text="Schränkst du ihn ein, sehen ihn danach nur Administratoren und wem du Zugriff gibst – samt allem darin, auch später angelegten Unterordnern." />
+                            <Button Classes="primary" Content="Ordner einschränken" Command="{Binding RestrictCommand}" HorizontalAlignment="Left" />
+                        </StackPanel>
+                    </Border>
+
+                    <StackPanel IsVisible="{Binding SelectedFolder.IsRestricted}" Margin="0,12,0,0">
+                        <!-- Schnell -->
+                        <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,0,0,10">
+                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Classes="muted" FontSize="12" Text="Für alle:" VerticalAlignment="Center" />
+                                <Button Content="Kein Zugriff" Command="{Binding SetAllCommand}" CommandParameter="none" CornerRadius="6" Padding="10,4" FontSize="12" />
+                                <Button Content="Lesen" Command="{Binding SetAllCommand}" CommandParameter="read" CornerRadius="6" Padding="10,4" FontSize="12" />
+                                <Button Content="Ändern" Command="{Binding SetAllCommand}" CommandParameter="edit" CornerRadius="6" Padding="10,4" FontSize="12" />
+                            </StackPanel>
+                            <ComboBox Grid.Column="2" ItemsSource="{Binding CopySources}" SelectedItem="{Binding CopySource}" Width="230"
+                                      PlaceholderText="Rechte übernehmen von …" MaxDropDownHeight="320"
+                                      ToolTip.Tip="Gleiche Rechte wie bei einem anderen Ordner">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:PermissionFolderRow">
+                                        <TextBlock Text="{Binding Title}" />
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </Grid>
+
+                        <!-- Wer hat Zugriff? -->
+                        <Border Classes="card" Margin="0">
+                            <StackPanel>
+                                <TextBlock Text="Wer hat Zugriff?" FontWeight="SemiBold" Margin="0,0,0,8" />
+                                <ItemsControl ItemsSource="{Binding SelectedFolder.Grants}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:PermissionGrant">
+                                            <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,4">
+                                                <Panel Width="18" VerticalAlignment="Center">
+                                                    <c:IconPath Data="{x:Static c:Icons.Users}" Width="15" Height="15" IsVisible="{Binding IsGroup}"
+                                                                Brush="{DynamicResource AccentTextBrush}" />
+                                                    <c:IconPath Data="{x:Static c:Icons.User}" Width="15" Height="15" IsVisible="{Binding !IsGroup}" />
+                                                </Panel>
+                                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="8,0,12,0">
+                                                    <TextBlock Text="{Binding Name}" />
+                                                    <TextBlock Classes="muted" FontSize="12" Text="{Binding Detail}" />
+                                                </StackPanel>
+                                                <Border Grid.Column="2" Classes="seg" VerticalAlignment="Center" IsVisible="{Binding IsSelectable}">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <Button Classes="none" Classes.selected="{Binding IsNone}" Content="Kein" Command="{Binding SetLevelCommand}" CommandParameter="none" />
+                                                        <Button Classes.selected="{Binding IsRead}" Content="Lesen" Command="{Binding SetLevelCommand}" CommandParameter="read" />
+                                                        <Button Classes.selected="{Binding IsEdit}" Content="Ändern" Command="{Binding SetLevelCommand}" CommandParameter="edit"
+                                                                IsEnabled="{Binding EditAllowed}"
+                                                                ToolTip.Tip="Mitglieder mit der Rolle „Nur lesen“ können trotzdem nie ändern." />
+                                                    </StackPanel>
+                                                </Border>
+                                                <TextBlock Grid.Column="2" Classes="muted" FontSize="12" Text="immer alles" VerticalAlignment="Center"
+                                                           IsVisible="{Binding IsAdmin}" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0"
+                                           Text="Steht jemand direkt und über eine Gruppe drin, gilt das stärkere Recht. Bei niemandem: nur Administratoren sehen den Ordner." />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Auf weitere Ordner übertragen -->
+                        <Grid ColumnDefinitions="Auto,*" Margin="0,12,0,0">
+                            <ComboBox ItemsSource="{Binding AddableFolders}" SelectedItem="{Binding ApplyTarget}" Width="300" MaxDropDownHeight="320"
+                                      PlaceholderText="Gleiche Rechte auch für Ordner …"
+                                      ToolTip.Tip="Schränkt einen weiteren Ordner mit genau diesen Rechten ein">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:PermissionsDialogViewModel+FolderChoice">
+                                        <TextBlock Text="{Binding Path}" />
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                            <TextBlock Grid.Column="1" Classes="muted" FontSize="12" Text="{Binding AppliedText}" Margin="10,0,0,0"
+                                       VerticalAlignment="Center" TextWrapping="Wrap" />
+                        </Grid>
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Geführter Einstieg ohne Regeln -->
+            <StackPanel Grid.Column="1" Margin="16,0,0,0" Spacing="14" IsVisible="{Binding !HasSelectedFolder}" MaxWidth="560" HorizontalAlignment="Left">
+                <TextBlock Text="So vergibst du Berechtigungen" FontSize="16" FontWeight="SemiBold" />
+                <Grid ColumnDefinitions="Auto,*">
+                    <TextBlock Classes="stepNo" Text="1" />
+                    <StackPanel Grid.Column="1" Spacing="6">
+                        <TextBlock Text="Gruppen anlegen (empfohlen)" FontWeight="SemiBold" />
+                        <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                                   Text="Zum Beispiel „Techniker“ oder „Buchhaltung“. Kommt jemand Neues dazu, nimmst du ihn nur in die Gruppe auf." />
+                        <Button Command="{Binding NewGroupCommand}" CornerRadius="6" Padding="10,5" HorizontalAlignment="Left">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <c:IconPath Data="{x:Static c:Icons.Plus}" Width="14" Height="14" />
+                                <TextBlock Text="Neue Gruppe" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+                <Grid ColumnDefinitions="Auto,*">
+                    <TextBlock Classes="stepNo" Text="2" />
+                    <StackPanel Grid.Column="1" Spacing="6">
+                        <TextBlock Text="Ordner einschränken" FontWeight="SemiBold" />
+                        <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                                   Text="Links unten „Ordner einschränken …“ wählen – oder Ordner im Baum markieren und im Rechtsklick „Berechtigungen …“." />
+                    </StackPanel>
+                </Grid>
+                <Grid ColumnDefinitions="Auto,*">
+                    <TextBlock Classes="stepNo" Text="3" />
+                    <StackPanel Grid.Column="1" Spacing="6">
+                        <TextBlock Text="Zugriff wählen und speichern" FontWeight="SemiBold" />
+                        <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                                   Text="Für jede Gruppe und jeden Benutzer „Kein“, „Lesen“ oder „Ändern“. Mit „Gleiche Rechte auch für …“ überträgst du sie auf weitere Ordner." />
+                    </StackPanel>
+                </Grid>
+            </StackPanel>
+        </Grid>
+
+        <!-- ============ Gruppen ============ -->
+        <Grid Grid.Row="2" ColumnDefinitions="260,*" IsVisible="{Binding IsGroupsTab}">
+            <Grid RowDefinitions="Auto,*,Auto">
+                <TextBlock Classes="muted" FontSize="12" Text="Gruppen" Margin="2,0,0,6" />
+                <ListBox Grid.Row="1" ItemsSource="{Binding Groups}" SelectedItem="{Binding SelectedGroup}">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:PermissionGroupRow">
+                            <Grid ColumnDefinitions="*,Auto" Margin="0,2">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Classes="muted" FontSize="12" Text="{Binding Summary}" />
+                                </StackPanel>
+                                <Button Grid.Column="1" Classes="icon" VerticalAlignment="Center" Margin="6,0,0,0"
+                                        ToolTip.Tip="Gruppe löschen – ihre Freigaben verschwinden mit, die Ordner bleiben eingeschränkt"
+                                        Command="{Binding $parent[ListBox].((vm:PermissionsDialogViewModel)DataContext).DeleteGroupCommand}" CommandParameter="{Binding}">
+                                    <c:IconPath Data="{x:Static c:Icons.Close}" Width="12" Height="12" />
+                                </Button>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <Button Grid.Row="2" Command="{Binding NewGroupCommand}" HorizontalAlignment="Stretch" Margin="0,8,0,0" CornerRadius="6" Padding="10,6">
+                    <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+                        <c:IconPath Data="{x:Static c:Icons.Plus}" Width="14" Height="14" />
+                        <TextBlock Text="Neue Gruppe" />
+                    </StackPanel>
+                </Button>
+            </Grid>
+
+            <ScrollViewer Grid.Column="1" Margin="16,0,0,0" IsVisible="{Binding HasSelectedGroup}">
+                <StackPanel Margin="0,0,8,0">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <StackPanel>
+                            <TextBlock Classes="muted" FontSize="12" Text="Name" Margin="0,0,0,4" />
+                            <TextBox Text="{Binding SelectedGroup.Name}" MaxLength="100" />
+                        </StackPanel>
+                        <Button Grid.Column="1" Command="{Binding DeleteGroupCommand}" CornerRadius="6" Padding="10,6" Margin="12,0,0,0" VerticalAlignment="Bottom"
+                                ToolTip.Tip="Die Freigaben der Gruppe verschwinden mit. Die Ordner bleiben eingeschränkt.">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <c:IconPath Data="{x:Static c:Icons.Delete}" Width="14" Height="14" Brush="{DynamicResource DangerBrush}" />
+                                <TextBlock Text="Gruppe löschen" />
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+                    <TextBlock Foreground="{DynamicResource DangerBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0"
+                               IsVisible="{Binding SelectedGroup.NameUnreadable}"
+                               Text="Der Name ließ sich nicht entschlüsseln (Team-Schlüssel mit einer älteren Version gewechselt). Gib ihn neu ein." />
+                    <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,12"
+                               Text="Der Name wird verschlüsselt gespeichert; der Server kennt nur die Mitglieder." />
+
+                    <Grid ColumnDefinitions="*,16,*">
+                        <Border Classes="card" Margin="0">
+                            <StackPanel>
+                                <TextBlock Text="Mitglieder" FontWeight="SemiBold" Margin="0,0,0,6" />
+                                <ItemsControl ItemsSource="{Binding SelectedGroup.Members}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:PermissionMemberRow">
+                                            <CheckBox IsChecked="{Binding IsMember}" Margin="0,2">
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <TextBlock Text="{Binding Name}" />
+                                                    <TextBlock Classes="muted" Text="{Binding Login}" IsVisible="{Binding HasDisplayName}" />
+                                                </StackPanel>
+                                            </CheckBox>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0"
+                                           Text="Administratoren fehlen hier, sie sehen ohnehin alles." />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Grid.Column="2" Classes="card" Margin="0">
+                            <StackPanel>
+                                <TextBlock Text="Ordner dieser Gruppe" FontWeight="SemiBold" Margin="0,0,0,6" />
+                                <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding HasNoGroupFolders}"
+                                           Text="Noch keine eingeschränkten Ordner. Wähle unten einen aus, um ihn dieser Gruppe freizugeben." />
+                                <ItemsControl ItemsSource="{Binding SelectedGroupFolders}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:GroupFolderAccess">
+                                            <Grid ColumnDefinitions="*,Auto" Margin="0,4">
+                                                <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
+                                                    <TextBlock Text="{Binding Folder.Title}" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Classes="muted" FontSize="11" Text="{Binding Folder.Path}" IsVisible="{Binding Folder.HasPath}"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                                <Border Grid.Column="1" Classes="seg" VerticalAlignment="Center">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <Button Classes="none" Classes.selected="{Binding Grant.IsNone}" Content="Kein" Command="{Binding Grant.SetLevelCommand}" CommandParameter="none" />
+                                                        <Button Classes.selected="{Binding Grant.IsRead}" Content="Lesen" Command="{Binding Grant.SetLevelCommand}" CommandParameter="read" />
+                                                        <Button Classes.selected="{Binding Grant.IsEdit}" Content="Ändern" Command="{Binding Grant.SetLevelCommand}" CommandParameter="edit" />
+                                                    </StackPanel>
+                                                </Border>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <ComboBox ItemsSource="{Binding AddableFolders}" SelectedItem="{Binding GroupFolderToAdd}" Margin="0,8,0,0"
+                                          HorizontalAlignment="Stretch" PlaceholderText="+ Weiteren Ordner freigeben …" MaxDropDownHeight="320"
+                                          ToolTip.Tip="Schränkt den Ordner ein und gibt ihn dieser Gruppe zum Lesen frei">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:PermissionsDialogViewModel+FolderChoice">
+                                            <TextBlock Text="{Binding Path}" />
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </StackPanel>
+            </ScrollViewer>
+            <StackPanel Grid.Column="1" Margin="16,0,0,0" Spacing="10" IsVisible="{Binding !HasSelectedGroup}" MaxWidth="520" HorizontalAlignment="Left">
+                <TextBlock Text="Noch keine Gruppen" FontSize="16" FontWeight="SemiBold" />
+                <TextBlock Classes="muted" TextWrapping="Wrap"
+                           Text="Mit Gruppen gibst du Ordner mehreren Kollegen auf einmal frei. Kommt jemand Neues dazu, nimmst du ihn nur in die Gruppe auf." />
+                <Button Classes="primary" Command="{Binding NewGroupCommand}" HorizontalAlignment="Left" Content="Erste Gruppe anlegen" />
+            </StackPanel>
+        </Grid>
+
+        <!-- ============ Nach Benutzer ============ -->
+        <Grid Grid.Row="2" ColumnDefinitions="260,*" IsVisible="{Binding IsUsersTab}">
+            <Grid RowDefinitions="Auto,*">
+                <TextBlock Classes="muted" FontSize="12" Text="Benutzer" Margin="2,0,0,6" />
+                <ListBox Grid.Row="1" ItemsSource="{Binding Users}" SelectedItem="{Binding SelectedUser}">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="srv:ServerUser">
+                            <StackPanel Margin="0,2">
+                                <TextBlock Text="{Binding DisplayName, FallbackValue=''}" FontWeight="SemiBold"
+                                           IsVisible="{Binding DisplayName, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                <TextBlock Text="{Binding Login}" FontSize="12" Classes="muted" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </Grid>
+
+            <ScrollViewer Grid.Column="1" Margin="16,0,0,0">
+                <StackPanel Margin="0,0,8,0">
+                    <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Text="{Binding UserAccessHint}" Margin="0,0,0,8" />
+                    <ItemsControl ItemsSource="{Binding UserAccess}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:PermissionUserAccess">
+                                <Border Classes="card" Margin="0,0,0,6" Padding="12,8">
+                                    <Grid ColumnDefinitions="*,Auto">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Folder}" TextWrapping="Wrap" />
+                                            <TextBlock Classes="muted" FontSize="12" Text="{Binding Via}" TextWrapping="Wrap"
+                                                       IsVisible="{Binding Via, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="1" Text="{Binding Access}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="12,0,0,0"
+                                                   Classes.muted="{Binding Denied}" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+
+        <TextBlock Grid.Row="3" Text="{Binding Error}" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" Margin="0,10,0,0"
+                   IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+        <Grid Grid.Row="4" ColumnDefinitions="*,Auto" Margin="0,14,0,0">
+            <TextBlock Classes="muted" FontSize="12" Text="{Binding PendingText}" VerticalAlignment="Center" TextWrapping="Wrap" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                <Button Content="Abbrechen" Command="{Binding CancelCommand}" CornerRadius="6" Padding="14,7" />
+                <Button Classes="primary" Content="{Binding ConfirmText}" Command="{Binding ConfirmCommand}" />
+            </StackPanel>
+        </Grid>
+    </Grid>
+</UserControl>

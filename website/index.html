@@ -117,6 +117,7 @@
       <a href="#plugins">Plugins</a>
       <a href="#download">Download</a>
       <a href="#fragen">Fragen</a>
+      <a href="wiki/index.html">Wiki</a>
       <a class="gh" href="https://github.com/Zenutrix/IT-Desk"><svg aria-hidden="true"><use href="#i-github"/></svg>GitHub</a>
     </nav>
   </div>
@@ -187,8 +188,13 @@
           <tr><th scope="row">Eigene Datei</th><td>Argon2id (64 MiB Speicher, 3 Durchläufe) leitet aus dem Master-Passwort den Schlüssel ab, der den Datei-Schlüssel verpackt</td><td>Macht das Durchprobieren von Passwörtern teuer.</td></tr>
           <tr><th scope="row">Team</th><td>Der Team-Schlüssel wird je Person verpackt, hybrid mit X25519 und ML-KEM-768 (FIPS 203), danach HKDF-SHA256 und XChaCha20-Poly1305</td><td>Keine gemeinsamen Passwörter; Zugang lässt sich pro Person entziehen. Auch wer heute mitschneidet, um später mit einem Quantencomputer zu entschlüsseln, geht leer aus.</td></tr>
           <tr><th scope="row">Administratoren</th><td>Doppelte Signaturen mit Ed25519 und ML-DSA-65 (FIPS 204) über Schlüsselkette und öffentliche Schlüssel; neue Administratoren werden per Fingerabdruck bestätigt</td><td>Ein untergeschobener Team-Schlüssel wird erkannt und abgelehnt, auch wenn jemand mit Datenbankrechten mithilft.</td></tr>
+          <tr><th scope="row">Anmeldung</th><td>Optional zweiter Faktor beim Start: Einmalcode aus einer Authenticator-App oder ein Sicherheitsschlüssel wie YubiKey (FIDO2, unter Windows)</td><td>Ein gestohlenes Master-Passwort allein öffnet IT-Desk nicht.</td></tr>
           <tr><th scope="row">Datenbank-Login</th><td>Das Login-Passwort wird aus deinem Passwort abgeleitet; der Server bekommt nie dein eigentliches Passwort</td><td>Wer die Datenbank verwaltet, kann damit deinen privaten Schlüssel nicht öffnen.</td></tr>
           <tr><th scope="row">Rechte</th><td>Ordnerrechte setzt die Datenbank selbst durch (Rollen und Zeilenfilter)</td><td>Eine manipulierte App bekommt trotzdem nur, was sie sehen darf.</td></tr>
+          <tr><th scope="row">Offline-Kopie</th><td>Lokale Kopie verschlüsselt wie auf dem Server; Höchstalter ohne Verbindung pro Team einstellbar, Stand mit dem Team-Schlüssel versiegelt</td><td>Nach Ablauf löscht IT-Desk die Kopie auf dem Gerät, etwa auf dem Laptop von jemandem, der das Team verlassen hat.</td></tr>
+          <tr><th scope="row">Sicherungen</th><td>Komplettsicherungen der Team-Datenbank nur für Administratoren und nur mit Verbindung; jede wird vorher auf dem Server protokolliert</td><td>Die anderen Administratoren bekommen einen Hinweis. Eine Komplettkopie ohne Spur ist so nicht möglich.</td></tr>
+          <tr><th scope="row">Server</th><td>Einrichtungsskript für Debian und Ubuntu: Datenbank in Docker mit TLS, Firewall nur für dein Netz, SSH-Absicherung, automatische Updates und tägliche Sicherung</td><td>Ein sauber abgesicherter Team-Server in wenigen Minuten statt einer langen Checkliste.</td></tr>
+          <tr><th scope="row">Backup-Dienst</th><td>Eigener Dienst für Linux und Windows sichert die Team-Datenbank nach Zeitplan in einen Ordner, per SFTP oder FTP. Weboberfläche nur auf dem Server selbst, mit Zugangsschlüssel</td><td>Schlägt eine Sicherung fehl oder bleibt sie aus, zeigt IT-Desk das allen im Team an. Niemand merkt erst im Notfall, dass es keine Sicherung gibt.</td></tr>
           <tr><th scope="row">Gegenstellen</th><td>SSH-Host-Schlüssel und RDP-Zertifikate werden gemerkt und bei Änderung gemeldet</td><td>Erkennt umgeleitete Verbindungen.</td></tr>
           <tr><th scope="row">Updates</th><td>Release-Manifest mit Ed25519 signiert, jede Datei per SHA-256 geprüft, kein Downgrade</td><td>Installiert nur echte Updates; der öffentliche Schlüssel ist fest in der App.</td></tr>
           <tr><th scope="row">Umstellung</th><td>Bestehende Konten bekommen beim nächsten Anmelden ihre quantensicheren Schlüssel; danach nimmt das Team nur noch hybrid verpackte Schlüssel an</td><td>Kein Zurückfallen auf das ältere Verfahren, auch nicht durch eine manipulierte Datenbank.</td></tr>
@@ -213,6 +219,7 @@
             <li>Wer deinen Rechner kontrolliert, während die Datenquelle offen ist, kommt an die Daten.</li>
             <li>Wer die Datenbank verwaltet, kann Daten nicht lesen, aber löschen oder den Zugang sperren. Mach Sicherungen.</li>
             <li>Vergisst du das Master-Passwort deiner Datei, gibt es keinen Weg zurück. Im Team kann ein Administrator dein Passwort zurücksetzen.</li>
+            <li>Wer eine Sitzung sehen darf, kann ihre Daten abschreiben. Protokoll und Sicherungs-Sperre verhindern die bequeme Komplettkopie, nicht das Abschreiben.</li>
             <li>IT-Desk ist eine Beta und noch nicht extern geprüft.</li>
           </ul>
           <p class="muted">Sicherheitslücke gefunden? Bitte nicht als öffentliches Issue melden, sondern vertraulich über GitHub (Security → Report a vulnerability).</p>
@@ -249,6 +256,10 @@
         <figure>
           <img src="assets/screenshots/hell.webp" width="1440" height="900" loading="lazy" decoding="async" alt="IT-Desk im hellen Design">
           <figcaption><b>Hell und dunkel</b>Folgt dem System oder fest eingestellt.</figcaption>
+        </figure>
+        <figure>
+          <img src="assets/screenshots/befehlskatalog.webp" width="1440" height="900" loading="lazy" decoding="async" alt="Katalog der Befehlsbausteine mit Gruppen und Auswahlkästchen">
+          <figcaption><b>Befehlsbausteine aus dem Katalog</b>Fertige Befehle für Linux, Windows, Cisco und mehr anhaken und übernehmen. Ein Klick schickt sie ins Terminal.</figcaption>
         </figure>
       </div>
 
@@ -378,7 +389,7 @@
       <div class="road">
         <div class="done">
           <h3>Entwicklung <span class="state">Erledigt</span></h3>
-          <ul><li>RDP und SSH direkt in Tabs, abdockbar</li><li>Verschlüsselte Datei und Team-Server mit Offline-Kopie</li><li>Quantensicherer Schlüsselaustausch im Team</li><li>Über 25 Sitzungstypen, Plugins (Manifeste)</li><li>Import aus RDM mit Passwörtern aus CSV</li><li>SFTP mit Warteschlange, Dateianhänge je Eintrag</li></ul>
+          <ul><li>RDP und SSH direkt in Tabs, abdockbar</li><li>Verschlüsselte Datei und Team-Server mit Offline-Kopie</li><li>Quantensicherer Schlüsselaustausch im Team</li><li>Über 25 Sitzungstypen, Plugins (Manifeste)</li><li>Import aus RDM mit Passwörtern aus CSV</li><li>SFTP mit Warteschlange, Dateianhänge je Eintrag</li><li>Anmeldung mit YubiKey, Backup-Dienst mit Meldung an alle</li></ul>
         </div>
         <div class="now">
           <h3>Beta 0.1.0 <span class="state">In Vorbereitung</span></h3>

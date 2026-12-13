@@ -70,7 +70,7 @@ public sealed partial class PluginRow : ObservableObject
     private static string PlatformName(PluginPlatform p) => p switch { PluginPlatform.Windows => "Windows", PluginPlatform.MacOS => "macOS", _ => "Linux" };
 }
 
-/// <summary>Extras → Plugins: installierte Manifest-Plugins prüfen, aktivieren und deaktivieren.</summary>
+/// <summary>Werkzeuge → Plugins: installierte Manifest-Plugins prüfen, aktivieren und deaktivieren.</summary>
 public sealed partial class PluginsDialogViewModel : DialogViewModel
 {
     private readonly PluginRegistry _registry;

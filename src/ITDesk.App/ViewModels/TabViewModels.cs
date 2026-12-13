@@ -466,7 +466,6 @@ public sealed class ForwardRow(ForwardStatus status)
 {
     public ForwardStatus Status { get; } = status;
     public string Text => Status.Forward.ToString();
-    public string Spec => PortForwardSpec.Format(Status.Forward);
 
     public string StateText => Status.State switch
     {

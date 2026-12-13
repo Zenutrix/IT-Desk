@@ -13,8 +13,9 @@ public sealed record TlsOption(TlsMode Mode, string Name)
 {
     public static IReadOnlyList<TlsOption> All { get; } =
     [
-        new(TlsMode.VerifyFull, "Verschlüsselt, Zertifikat prüfen (empfohlen)"),
-        new(TlsMode.Require, "Verschlüsselt, Zertifikat nicht prüfen"),
+        new(TlsMode.Pinned, "Verschlüsselt, Zertifikat per Fingerabdruck (empfohlen)"),
+        new(TlsMode.VerifyFull, "Verschlüsselt, Zertifikat über eigene Zertifizierungsstelle"),
+        new(TlsMode.Require, "Verschlüsselt, Zertifikat nicht prüfen (nicht empfohlen)"),
         new(TlsMode.Disable, "Unverschlüsselt (nur Test / localhost)"),
     ];
 
@@ -117,7 +118,7 @@ public abstract partial class ServerDialogBase : DialogViewModel
     {
         if (_tlsChosen) return;
         _autoTls = true;
-        Tls = TlsOption.For(IsLoopback(value) ? TlsMode.Disable : TlsMode.VerifyFull);
+        Tls = TlsOption.For(IsLoopback(value) ? TlsMode.Disable : TlsMode.Pinned);
         _autoTls = false;
     }
 
@@ -137,6 +138,129 @@ public abstract partial class ServerDialogBase : DialogViewModel
     public partial TlsOption Tls { get; set; } = TlsOption.All[0];
 
     public bool IsUnencrypted => Tls.Mode == TlsMode.Disable;
+
+    // ───────────── Verbindungscode und Zertifikat ─────────────
+
+    /// <summary>Fingerabdruck aus einem eingefügten Verbindungscode: Passt das Zertifikat dazu, ist keine Rückfrage nötig.</summary>
+    private string? _codeFingerprint;
+
+    /// <summary>Eingefügter Verbindungscode (vom Einrichtungsskript oder als Einladung vom Administrator).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasCode))]
+    public partial string ConnectionCodeText { get; set; } = "";
+
+    /// <summary>Rückmeldung zum Code: erkannt (Ziel) oder unlesbar.</summary>
+    [ObservableProperty]
+    public partial string? CodeHint { get; set; }
+
+    public bool HasCode => _codeFingerprint is not null;
+
+    partial void OnConnectionCodeTextChanged(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) { _codeFingerprint = null; CodeHint = null; return; }
+        if (!ConnectionCode.TryParse(value, out var code))
+        {
+            _codeFingerprint = null;
+            CodeHint = "Das ist kein gültiger Verbindungscode. Er beginnt mit itdesk://verbinden?";
+            return;
+        }
+        _codeFingerprint = code.Fingerprint;
+        KindOption = ServerKindOption.For(code.Kind);
+        Host = code.Host;
+        Port = code.Port.ToString(CultureInfo.InvariantCulture);
+        Database = code.Database;
+        Tls = TlsOption.For(TlsMode.Pinned);
+        _tlsChosen = true;
+        if (code.User is not null) CodeUser(code.User);
+        CertificatePending = false;
+        CodeHint = $"Erkannt: {ServerProfile.ProductName(code.Kind)} auf {code.Host}:{code.Port}, Datenbank {code.Database}. Dem Zertifikat wird vertraut, wenn der Fingerabdruck passt.";
+    }
+
+    /// <summary>Benutzername aus einer Einladung übernehmen (nur beim Verbinden).</summary>
+    protected virtual void CodeUser(string user) { }
+
+    private byte[]? _pendingCertificate;
+    private ServerProfile? _pendingProfile;
+
+    /// <summary>Das Zertifikat des Servers muss bestätigt werden (erstes Verbinden ohne Code oder geändertes Zertifikat).</summary>
+    [ObservableProperty]
+    public partial bool CertificatePending { get; set; }
+
+    /// <summary>Der Server zeigte schon einmal ein anderes Zertifikat (deutlichere Warnung).</summary>
+    [ObservableProperty]
+    public partial bool CertificateChanged { get; set; }
+
+    /// <summary>Fingerabdruck zum Vergleichen, in Vierergruppen.</summary>
+    [ObservableProperty]
+    public partial string? PendingFingerprint { get; set; }
+
+    /// <summary>Zweite Stufe der Bestätigung: „Wirklich vertrauen?“</summary>
+    [ObservableProperty]
+    public partial bool TrustSecondStep { get; set; }
+
+    /// <summary>
+    /// Vor dem Verbinden: Bei „Fingerabdruck“ muss das Zertifikat des Servers vertraut sein. Passt es zum Verbindungscode,
+    /// wird es still übernommen; sonst zeigt der Dialog den Fingerabdruck und fragt zweimal nach.
+    /// </summary>
+    protected async Task<bool> EnsureCertificateAsync(ServerProfile profile)
+    {
+        if (profile.Tls != TlsMode.Pinned) return true;
+        var trusted = ServerCertificates.TrustedFingerprint(profile);
+        if (trusted is not null && (_codeFingerprint is null || ServerCertificates.Matches(trusted, _codeFingerprint))) return true;
+        byte[] der;
+        try { der = await ServerCertificates.FetchAsync(profile); }
+        catch (DataSourceException ex) { Error = ex.Message; return false; }
+        return AcceptOrAsk(profile, der, changed: trusted is not null);
+    }
+
+    /// <summary>Server meldet ein (anderes) Zertifikat: übernehmen, wenn es zum Code passt, sonst nachfragen.</summary>
+    protected bool AcceptOrAsk(ServerProfile profile, byte[] der, bool changed)
+    {
+        var fp = ServerCertificates.Fingerprint(der);
+        if (_codeFingerprint is not null)
+        {
+            if (ServerCertificates.Matches(fp, _codeFingerprint))
+            {
+                ServerCertificates.Trust(profile, der);
+                return true;
+            }
+            Error = "Der Server zeigt ein anderes Zertifikat als im Verbindungscode angegeben. Verbinde dich nicht und frag deinen " +
+                    "Administrator: Entweder ist der Code veraltet, oder jemand schaltet sich dazwischen.";
+            return false;
+        }
+        _pendingCertificate = der;
+        _pendingProfile = profile;
+        PendingFingerprint = ServerCertificates.Format(fp);
+        CertificateChanged = changed;
+        TrustSecondStep = false;
+        CertificatePending = true;
+        Error = null;
+        return false;
+    }
+
+    /// <summary>Erster Klick: zweite Rückfrage zeigen. Zweiter Klick: Zertifikat merken und erneut versuchen.</summary>
+    [RelayCommand]
+    private async Task TrustCertificate()
+    {
+        if (!TrustSecondStep) { TrustSecondStep = true; return; }
+        if (_pendingCertificate is null || _pendingProfile is null) return;
+        ServerCertificates.Trust(_pendingProfile, _pendingCertificate);
+        _pendingCertificate = null;
+        _pendingProfile = null;
+        CertificatePending = false;
+        TrustSecondStep = false;
+        await ConfirmCommand.ExecuteAsync(null);
+    }
+
+    [RelayCommand]
+    private void RejectCertificate()
+    {
+        _pendingCertificate = null;
+        _pendingProfile = null;
+        CertificatePending = false;
+        TrustSecondStep = false;
+        Error = "Nicht verbunden. Frag deinen Administrator nach dem Verbindungscode oder dem richtigen Fingerabdruck.";
+    }
 
     /// <summary>Profil aus den Eingaben; bei Fehler wird <see cref="DialogViewModel.Error"/> gesetzt und null geliefert.</summary>
     protected ServerProfile? BuildProfile(string user)
@@ -167,6 +291,8 @@ public sealed partial class ServerConnectDialogViewModel : ServerDialogBase
     }
 
     public override string Title => "Mit Server verbinden";
+
+    protected override void CodeUser(string user) => Username = user;
     public override string ConfirmText => "Verbinden";
     public bool HasPreset { get; }
 
@@ -270,6 +396,7 @@ public sealed partial class ServerConnectDialogViewModel : ServerDialogBase
         LegacyLogin = false;
         var confirmed = _confirmedUsers;
         TrustUsers = null;
+        if (!await EnsureCertificateAsync(profile)) return false;
         try
         {
             Opened = await ServerDataSource.OpenAsync(profile, Password, allowLegacyLogin: _allowLegacyLogin, confirmedUsers: confirmed);
@@ -320,6 +447,11 @@ public sealed partial class ServerConnectDialogViewModel : ServerDialogBase
         {
             Error = ex.Message;
             TrustUsers = ex.Logins;
+        }
+        catch (ServerCertificateException ex) when (ex.Presented is not null)
+        {
+            if (AcceptOrAsk(profile, ex.Presented, ex.Changed)) return await ValidateAsync();
+            if (CertificatePending) Error = ex.Message;
         }
         catch (Exception ex) when (ex is DataSourceException or ArgumentException or InvalidDataSourceException)
         {
@@ -593,7 +725,8 @@ public sealed partial class ServerSetupDialogViewModel : ServerDialogBase
         switch (Step)
         {
             case SetupStep.Server:
-                if (BuildProfile(SetupUser.Trim().Length > 0 ? SetupUser : SetupAccountHint) is null) return false;
+                if (BuildProfile(SetupUser.Trim().Length > 0 ? SetupUser : SetupAccountHint) is not { } serverProfile) return false;
+                if (!await EnsureCertificateAsync(serverProfile)) return false;
                 ProbeText = null;
                 Step = SetupStep.Account;
                 return false;
@@ -838,11 +971,16 @@ public sealed partial class ServerUsersDialogViewModel : DialogViewModel
 {
     private readonly ServerDataSource _source;
     private readonly Func<string?, Task> _copy;
+    private readonly Func<string, Task>? _copyPlain;
 
-    public ServerUsersDialogViewModel(ServerDataSource source, Func<string?, Task> copy)
+    /// <summary>Download-Seite für Einladungen.</summary>
+    public const string DownloadUrl = "https://schoepf-tirol.at/Project/IT%20Desk/download.html";
+
+    public ServerUsersDialogViewModel(ServerDataSource source, Func<string?, Task> copy, Func<string, Task>? copyPlain = null)
     {
         _source = source;
         _copy = copy;
+        _copyPlain = copyPlain;
         NewPassword = NewStartPassword();
         _ = LoadAsync();
     }
@@ -881,6 +1019,40 @@ public sealed partial class ServerUsersDialogViewModel : DialogViewModel
     public partial string IssuedFor { get; set; } = "";
 
     public bool HasIssued => IssuedPassword is not null;
+
+    /// <summary>Login, für das gerade ein Startpasswort vergeben wurde (für die Einladung).</summary>
+    private string? _issuedLogin;
+
+    /// <summary>
+    /// Einladung zum Weitergeben: Download, Verbindungscode mit Login, Ablauf. Ohne Passwort – das geht getrennt weiter.
+    /// Nur mit angeheftetem Zertifikat (sonst gäbe es keinen Fingerabdruck für den Code).
+    /// </summary>
+    public string? InvitationText => _issuedLogin is { } login && Invitation(_source.Profile, login) is { } code
+        ? $"""
+          Du hast Zugang zur IT-Desk-Datenbank „{_source.Profile.Database}“.
+
+          1. IT-Desk installieren: {DownloadUrl}
+          2. In IT-Desk: Team-Server → „Mit vorhandener Team-Datenbank verbinden“ und diesen Verbindungscode einfügen:
+             {code}
+          3. Mit deinem Startpasswort anmelden (bekommst du getrennt) und ein eigenes Passwort festlegen.
+          """
+        : null;
+
+    public bool HasInvitation => InvitationText is not null;
+
+    internal static string? Invitation(ServerProfile profile, string login) =>
+        profile.Tls == TlsMode.Pinned && ServerCertificates.TrustedFingerprint(profile) is { } fp
+            ? new ConnectionCode(profile.Kind, profile.Host, profile.Port, profile.Database, fp, login).ToString()
+            : null;
+
+    [RelayCommand]
+    private async Task CopyInvitation()
+    {
+        if (InvitationText is not { } text) return;
+        if (_copyPlain is not null) await _copyPlain(text);
+        else await _copy(text);
+        Notice = "Einladung kopiert. Schick sie per Mail oder Chat, das Startpasswort getrennt (z. B. mündlich oder per SMS).";
+    }
 
     [ObservableProperty]
     public partial string NewLogin { get; set; } = "";
@@ -940,7 +1112,10 @@ public sealed partial class ServerUsersDialogViewModel : DialogViewModel
         {
             await _source.CreateUserAsync(login, NewDisplayName, NewRole.Role, NewPassword);
             IssuedFor = $"Startpasswort für „{login}“";
+            _issuedLogin = login;
             IssuedPassword = NewPassword;
+            OnPropertyChanged(nameof(InvitationText));
+            OnPropertyChanged(nameof(HasInvitation));
             NewLogin = NewDisplayName = "";
             NewPassword = NewStartPassword();
             await LoadAsync();
@@ -980,7 +1155,10 @@ public sealed partial class ServerUsersDialogViewModel : DialogViewModel
         {
             await _source.ResetUserPasswordAsync(row.Login, pw);
             IssuedFor = $"Neues Startpasswort für „{row.Login}“";
+            _issuedLogin = row.Login;
             IssuedPassword = pw;
+            OnPropertyChanged(nameof(InvitationText));
+            OnPropertyChanged(nameof(HasInvitation));
             await LoadAsync();
         });
     }

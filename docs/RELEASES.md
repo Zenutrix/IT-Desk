@@ -58,7 +58,7 @@ dotnet run --project tools/ReleaseTool -- keygen --out C:\sicher\itdesk-update-k
 3. Warten, bis der Workflow **Release** fertig ist. Danach existiert ein Release-Entwurf mit Paketen, `itdesk-manifest.json` und `SHA256SUMS.txt`.
 4. Manifest lokal signieren, im Repository-Ordner (`git` und `gh` müssen angemeldet sein):
    ```powershell
-   gh release download v1.2.3 -p "itdesk-manifest.json" -D rel
+   gh release download v1.2.3 -p "itdesk-manifest.json" -p "itdesk-server-setup.sh" -p "itdesk-backup-service-linux-x64.tar.gz" -D rel
    dotnet run --project tools/ReleaseTool -- sign --key C:\sicher\itdesk-update-key.txt --manifest rel\itdesk-manifest.json
    dotnet run --project tools/ReleaseTool -- verify --pub <öffentlicher-schlüssel> --manifest rel\itdesk-manifest.json
    gh release upload v1.2.3 rel\itdesk-manifest.json.sig
@@ -74,10 +74,14 @@ dotnet run --project tools/ReleaseTool -- keygen --out C:\sicher\itdesk-update-k
    ```powershell
    gh release edit v1.2.3 --draft=false
    ```
-6. Nur bei Beta: Manifest und Signatur zusätzlich an das Sammel-Release `channel-beta` hängen. Dieses Pre-Release wird einmalig angelegt und dient nur als feste Adresse.
+6. Nur bei Beta: Manifest, Signatur und die Downloads mit festem Namen zusätzlich an das Sammel-Release `channel-beta` hängen. Dieses Pre-Release wird einmalig angelegt und dient nur als feste Adresse – für die Update-Prüfung der App und für die `curl`-Befehle im Wiki.
    ```powershell
-   gh release upload channel-beta rel\itdesk-manifest.json rel\itdesk-manifest.json.sig --clobber
+   gh release upload channel-beta rel\itdesk-manifest.json rel\itdesk-manifest.json.sig rel\itdesk-server-setup.sh rel\itdesk-backup-service-linux-x64.tar.gz --clobber
    ```
+   Bei einem stabilen Release ist nichts zu tun: `…/releases/latest/download/<Datei>` zeigt automatisch darauf.
+7. Website: In `website/download.html` und im Abschnitt `#download-kurz` von `website/index.html` Version, Datum und
+   Dateigrößen anpassen (`gh release view v1.2.3 --json assets`), ebenso den Hinweis oben auf der Startseite und
+   `softwareVersion` im JSON-LD. Danach `python website/tools/check_site.py` und die Website hochladen.
 
 ## Wichtige Updates erzwingen
 

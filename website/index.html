@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>IT-Desk | Sicherer Open-Source Remote Connection Manager</title>
-<meta name="description" content="RDP, SSH und Fernwartung zentral verwalten: IT-Desk für Windows, Linux und macOS. Ende-zu-Ende verschlüsselt, im Team zusätzlich quantensicher, ohne Pflichtkonto. Erste Beta in Vorbereitung.">
+<meta name="description" content="RDP, SSH und Fernwartung zentral verwalten: IT-Desk für Windows und Linux. Ende-zu-Ende verschlüsselt, im Team quantensicher, ohne Pflichtkonto. Kostenlos und quelloffen, jetzt als Beta.">
 <meta property="og:title" content="IT-Desk | Sicherer Open-Source Remote Connection Manager">
-<meta property="og:description" content="RDP, SSH und Fernwartung zentral verwalten: IT-Desk für Windows, Linux und macOS. Ende-zu-Ende verschlüsselt, im Team zusätzlich quantensicher, ohne Pflichtkonto. Erste Beta in Vorbereitung.">
+<meta property="og:description" content="RDP, SSH und Fernwartung zentral verwalten: IT-Desk für Windows und Linux. Ende-zu-Ende verschlüsselt, im Team quantensicher, ohne Pflichtkonto. Kostenlos und quelloffen, jetzt als Beta.">
 <meta property="og:image" content="https://schoepf-tirol.at/Project/IT%20Desk/assets/brand/social.png">
 <meta property="og:type" content="website">
 <link rel="canonical" href="https://schoepf-tirol.at/Project/IT%20Desk/">
@@ -19,7 +19,7 @@
 <meta property="og:image:alt" content="IT-Desk – Deine Systeme. Ein Arbeitsplatz.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="IT-Desk | Sicherer Open-Source Remote Connection Manager">
-<meta name="twitter:description" content="RDP, SSH und Fernwartung zentral verwalten: IT-Desk für Windows, Linux und macOS. Ende-zu-Ende verschlüsselt, im Team zusätzlich quantensicher, ohne Pflichtkonto. Erste Beta in Vorbereitung.">
+<meta name="twitter:description" content="RDP, SSH und Fernwartung zentral verwalten: IT-Desk für Windows und Linux. Ende-zu-Ende verschlüsselt, im Team quantensicher, ohne Pflichtkonto. Kostenlos und quelloffen, jetzt als Beta.">
 <meta name="twitter:image" content="https://schoepf-tirol.at/Project/IT%20Desk/assets/brand/social.png">
 <meta name="twitter:image:alt" content="IT-Desk – Deine Systeme. Ein Arbeitsplatz.">
 <meta name="theme-color" content="#0C1828">
@@ -49,7 +49,7 @@
       "@id": "https://schoepf-tirol.at/Project/IT%20Desk/#webpage",
       "url": "https://schoepf-tirol.at/Project/IT%20Desk/",
       "name": "IT-Desk | Sicherer Open-Source Remote Connection Manager",
-      "description": "RDP, SSH und Fernwartung zentral verwalten: IT-Desk für Windows, Linux und macOS. Ende-zu-Ende verschlüsselt, im Team zusätzlich quantensicher, ohne Pflichtkonto. Erste Beta in Vorbereitung.",
+      "description": "RDP, SSH und Fernwartung zentral verwalten: IT-Desk für Windows und Linux. Ende-zu-Ende verschlüsselt, im Team quantensicher, ohne Pflichtkonto. Kostenlos und quelloffen, jetzt als Beta.",
       "inLanguage": "de",
       "isPartOf": {
         "@id": "https://schoepf-tirol.at/Project/IT%20Desk/#website"
@@ -63,9 +63,13 @@
       "@id": "https://schoepf-tirol.at/Project/IT%20Desk/#software",
       "name": "IT-Desk",
       "url": "https://schoepf-tirol.at/Project/IT%20Desk/",
-      "description": "Quelloffener Remote Connection Manager mit Ende-zu-Ende verschlüsselter Verwaltung von RDP, SSH und weiteren Verbindungen. Erste öffentliche Beta in Vorbereitung; noch kein Download verfügbar.",
+      "description": "Quelloffener Remote Connection Manager mit Ende-zu-Ende verschlüsselter Verwaltung von RDP, SSH und weiteren Verbindungen. Ein Produkt aus Österreich, von IT für IT.",
+      "softwareVersion": "0.3.0-beta.1",
+      "downloadUrl": "https://schoepf-tirol.at/Project/IT%20Desk/download.html",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" },
+      "author": { "@type": "Person", "name": "Thomas Schöpf", "url": "https://schoepf-tirol.at", "address": { "@type": "PostalAddress", "addressRegion": "Tirol", "addressCountry": "AT" } },
       "applicationCategory": "UtilitiesApplication",
-      "operatingSystem": "Windows, Linux, macOS",
+      "operatingSystem": "Windows, Linux",
       "license": "https://www.gnu.org/licenses/gpl-3.0.html",
       "isAccessibleForFree": true,
       "image": "https://schoepf-tirol.at/Project/IT%20Desk/assets/brand/social.png",
@@ -77,7 +81,8 @@
         "Quantensicherer Schlüsselaustausch im Team (X25519 + ML-KEM-768)",
         "Sitzungen in eigene Fenster abdocken, auch auf einen zweiten Bildschirm",
         "Import aus Remote Desktop Manager mit Vorschau",
-        "Erweiterbare Sitzungstypen mit Plugins"
+        "Erweiterbare Sitzungstypen mit Plugins",
+        "Team-Server-Einrichtung per Skript mit Verbindungscode statt Zertifikatsverteilung"
       ],
       "subjectOf": {
         "@id": "https://schoepf-tirol.at/Project/IT%20Desk/#source"
@@ -104,21 +109,20 @@
   <symbol id="i-github" viewBox="0 0 16 16"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></symbol>
 </svg>
 
-<div class="notice"><div class="wrap"><span>BETA 0.1.0 / IN VORBEREITUNG</span><a href="#download">Zum aktuellen Stand ↗</a></div></div>
+<div class="notice"><div class="wrap"><span>IT-Desk 0.3.0-beta.1 ist da, für Windows und Linux.</span><a href="download.html">Jetzt herunterladen</a></div></div>
 
 <header class="top">
   <div class="wrap">
     <a class="logo" href="#"><img src="assets/brand/IT-Desk-horizontal-hell.svg" alt="IT-Desk" width="600" height="152"></a>
     <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="main-nav" hidden>Menü <span aria-hidden="true">☰</span></button>
     <nav id="main-nav" aria-label="Hauptnavigation">
-      <a href="#sicherheit">Sicherheit</a>
+      <a href="#teams">Für Teams</a>
       <a href="#funktionen">Funktionen</a>
-      <a href="#technik">Technik</a>
-      <a href="#plugins">Plugins</a>
-      <a href="#download">Download</a>
+      <a href="#sicherheit">Sicherheit</a>
       <a href="#fragen">Fragen</a>
       <a href="wiki/index.html">Wiki</a>
       <a class="gh" href="https://github.com/Zenutrix/IT-Desk"><svg aria-hidden="true"><use href="#i-github"/></svg>GitHub</a>
+      <a class="nav-dl" href="download.html">Download</a>
     </nav>
   </div>
 </header>
@@ -127,10 +131,16 @@
   <div class="hero">
     <div class="wrap">
       <div class="hero-heading">
-        <div><p class="eyebrow">IT-DESK / OPEN-SOURCE REMOTE CONNECTION MANAGER</p><h1>Von hier aus<span>.</span></h1></div>
+        <div><p class="eyebrow">Remote-Connection-Manager für IT-Teams</p><h1>Von hier aus<span>.</span></h1></div>
         <img class="hero-mark" src="assets/brand/IT-Desk-signet-hell.svg" alt="" width="128" height="128">
       </div>
-      <div class="hero-intro"><p>Der Arbeitsplatz für deine Infrastruktur.<br><span>RDP, SSH und Fernwartung. Ende-zu-Ende verschlüsselt.</span></p><a class="text-link" href="#sicherheit">Deine Daten bleiben deine <span aria-hidden="true">↘</span></a></div>
+      <div class="hero-intro"><p>Der Arbeitsplatz für deine Infrastruktur.<br><span>RDP, SSH und Fernwartung in einem Programm. Ende-zu-Ende verschlüsselt, auf deinem eigenen Server.</span></p>
+        <div class="hero-actions">
+          <a class="btn primary" href="download.html">Kostenlos herunterladen</a>
+          <a class="btn" href="wiki/Erste-Schritte.html">Erste Schritte</a>
+          <p>Windows und Linux · Version 0.3.0-beta.1 · Ein Produkt aus Österreich</p>
+        </div>
+      </div>
       <section class="workspace" id="workspace" aria-labelledby="workspace-title">
         <div class="workspace-console">
           <div class="workspace-side">
@@ -148,89 +158,41 @@
             <figcaption><span id="product-caption" aria-live="polite">01 / Deine Verbindungen, nach Kunden und Geräten geordnet.</span><button class="expand-view" type="button" hidden>Vergrößern <span aria-hidden="true">↗</span></button></figcaption>
           </figure>
         </div>
-        <div class="workspace-bottom"><svg class="connection-trace" viewBox="0 0 1000 60" preserveAspectRatio="none" aria-hidden="true"><path class="trace-base" pathLength="1000" d="M0 5H180L205 30H780L805 55H1000"/><path class="trace-packet" pathLength="1000" d="M0 5H180L205 30H780L805 55H1000"/></svg><span>ECHTE OBERFLÄCHE. ERFUNDENE DEMO-DATEN.</span><a href="https://github.com/Zenutrix/IT-Desk">Quellcode ansehen <span aria-hidden="true">↗</span></a><button class="motion-toggle" type="button" aria-pressed="false" hidden>Animationen pausieren</button><span>WINDOWS / LINUX / macOS</span></div>
+        <div class="workspace-bottom"><span>Echte Oberfläche, erfundene Demo-Daten.</span></div>
       </section>
     </div>
   </div>
 
-  <div class="trust-band"><div class="wrap"><p><span>01 / SCHUTZ</span>Ende-zu-Ende verschlüsselt</p><p><span>02 / KONTROLLE</span>Deine Datei. Dein Server.</p><p><span>03 / TRANSPARENZ</span>Quelloffen. GPL-3.0.</p><a href="#sicherheit">Das Sicherheitsmodell <span aria-hidden="true">↓</span></a></div></div>
+  <div class="trust-band"><div class="wrap"><p><span>Kosten</span>Kostenlos, auch in der Firma</p><p><span>Kontrolle</span>Deine Datei. Dein Server.</p><p><span>Transparenz</span>Quelloffen. GPL-3.0.</p><a href="#teams">Warum IT-Desk <span aria-hidden="true">↓</span></a></div></div>
 
-  <section id="sicherheit" class="white" aria-labelledby="sicherheit-titel">
+  <section id="teams" aria-labelledby="teams-titel">
     <div class="wrap">
-      <div class="security-layout">
-        <div class="security-story">
-          <p class="section-index">01 / DIE VERTRAUENSGRENZE</p>
-          <h2 id="sicherheit-titel">Hier hört<br>der Klartext auf<span>.</span></h2>
-          <p class="intro muted">IT-Desk verschlüsselt deine Zugangsdaten auf deinem Rechner, bevor sie gespeichert werden. Auch Hosts, Benutzernamen und Ordnernamen.</p>
-          <p class="security-footnote">Der Server speichert den verschlüsselten Datensatz. Den Inhalt öffnet dein Client mit dem passenden Schlüssel. Im Team ist der Schlüsselaustausch zusätzlich gegen künftige Quantencomputer abgesichert.</p>
-          <a class="text-link" href="#security-limits">Schutz und Grenzen verstehen <span aria-hidden="true">↘</span></a>
+      <div class="teams-lead">
+        <div>
+          <h2 id="teams-titel">Gebaut für den Betrieb.</h2>
+          <p class="intro muted">Für IT-Abteilungen, Systemhäuser und alle, die viele Server und Kunden betreuen. Ohne Lizenz pro Kopf, ohne Hersteller-Cloud, mit den Kontrollen, die ein Team braucht.</p>
         </div>
-        <div class="vault-demo" aria-label="Illustration des verschlüsselten Datensatzes">
-          <div class="vault-header"><span>DATENSATZ / alpha-dc01</span><span>ILLUSTRATION</span></div>
-          <div class="vault-fields" role="group" aria-label="Demo-Feld auswählen" hidden>
-            <button type="button" data-field="name" aria-pressed="true">Name</button><button type="button" data-field="host" aria-pressed="false">Host</button><button type="button" data-field="user" aria-pressed="false">Benutzer</button>
-          </div>
-          <div class="vault-source"><span>AUF DEINEM RECHNER</span><strong id="vault-value">alpha-dc01</strong><small id="vault-field-label">Name des Eintrags</small></div>
-          <div class="vault-boundary" aria-hidden="true"><i></i><span>↓</span><b>XChaCha20-Poly1305</b><i></i></div>
-          <div class="vault-destination"><span>IN DER DATENBANK / FELD „data“</span><code>8f3a91c2 e07b4d55 a1f0c94e<br>2b7d0a63 f81c5e29 6d04bc82<br><span>… verschlüsselter Datensatz …</span></code></div>
-          <p id="vault-explanation" aria-live="polite">Der Name steckt gemeinsam mit Host, Benutzer und Passwort im verschlüsselten Datensatz.</p>
-          <div class="vault-footer">SCHEMATISCHE DARSTELLUNG / KEINE LIVE-VERSCHLÜSSELUNG</div>
-        </div>
+        <p class="origin"><b>Ein Produkt aus Österreich. Von IT für IT.</b><span>Entwickelt in Tirol von Thomas Schöpf, aus dem Alltag in der Administration.</span></p>
       </div>
-      <div class="security-principles"><div><span class="principle-number">LOKAL</span><h3>Dein Speicher.</h3><p>Eine verschlüsselte .itdesk-Datei oder dein eigener PostgreSQL- beziehungsweise SQL-Server.</p></div><div><span class="principle-number">UNABHÄNGIG</span><h3>Deine Entscheidung.</h3><p>Kein Pflichtkonto beim Hersteller, keine Hersteller-Cloud und keine Telemetrie.</p></div><div><span class="principle-number">ÜBERPRÜFBAR</span><h3>Offener Quellcode.</h3><p>Verfahren und Grenzen sind öffentlich. Die Beta ist noch nicht extern sicherheitsgeprüft.</p></div></div>
-
-      <details class="security-details"><summary>Die Kryptografie im Detail <span>Verfahren, Schlüssel &amp; Schutzmechanismen</span></summary>
-      <table class="sheet">
-        <caption>Verfahren im Einzelnen</caption>
-        <thead><tr><th scope="col">Bereich</th><th scope="col">Verfahren</th><th scope="col">Wozu</th></tr></thead>
-        <tbody>
-          <tr><th scope="row">Inhalte</th><td>XChaCha20-Poly1305 mit 192-Bit-Zufallsnonce; Zweck und Datensatz-ID als zusätzliche Authentifizierungsdaten</td><td>Verschlüsselt und schützt vor Manipulation; verschlüsselte Datensätze lassen sich nicht unbemerkt vertauschen.</td></tr>
-          <tr><th scope="row">Eigene Datei</th><td>Argon2id (64 MiB Speicher, 3 Durchläufe) leitet aus dem Master-Passwort den Schlüssel ab, der den Datei-Schlüssel verpackt</td><td>Macht das Durchprobieren von Passwörtern teuer.</td></tr>
-          <tr><th scope="row">Team</th><td>Der Team-Schlüssel wird je Person verpackt, hybrid mit X25519 und ML-KEM-768 (FIPS 203), danach HKDF-SHA256 und XChaCha20-Poly1305</td><td>Keine gemeinsamen Passwörter; Zugang lässt sich pro Person entziehen. Auch wer heute mitschneidet, um später mit einem Quantencomputer zu entschlüsseln, geht leer aus.</td></tr>
-          <tr><th scope="row">Administratoren</th><td>Doppelte Signaturen mit Ed25519 und ML-DSA-65 (FIPS 204) über Schlüsselkette und öffentliche Schlüssel; neue Administratoren werden per Fingerabdruck bestätigt</td><td>Ein untergeschobener Team-Schlüssel wird erkannt und abgelehnt, auch wenn jemand mit Datenbankrechten mithilft.</td></tr>
-          <tr><th scope="row">Anmeldung</th><td>Optional zweiter Faktor beim Start: Einmalcode aus einer Authenticator-App oder ein Sicherheitsschlüssel wie YubiKey (FIDO2, unter Windows)</td><td>Ein gestohlenes Master-Passwort allein öffnet IT-Desk nicht.</td></tr>
-          <tr><th scope="row">Datenbank-Login</th><td>Das Login-Passwort wird aus deinem Passwort abgeleitet; der Server bekommt nie dein eigentliches Passwort</td><td>Wer die Datenbank verwaltet, kann damit deinen privaten Schlüssel nicht öffnen.</td></tr>
-          <tr><th scope="row">Rechte</th><td>Ordnerrechte setzt die Datenbank selbst durch (Rollen und Zeilenfilter)</td><td>Eine manipulierte App bekommt trotzdem nur, was sie sehen darf.</td></tr>
-          <tr><th scope="row">Offline-Kopie</th><td>Lokale Kopie verschlüsselt wie auf dem Server; Höchstalter ohne Verbindung pro Team einstellbar, Stand mit dem Team-Schlüssel versiegelt</td><td>Nach Ablauf löscht IT-Desk die Kopie auf dem Gerät, etwa auf dem Laptop von jemandem, der das Team verlassen hat.</td></tr>
-          <tr><th scope="row">Sicherungen</th><td>Komplettsicherungen der Team-Datenbank nur für Administratoren und nur mit Verbindung; jede wird vorher auf dem Server protokolliert</td><td>Die anderen Administratoren bekommen einen Hinweis. Eine Komplettkopie ohne Spur ist so nicht möglich.</td></tr>
-          <tr><th scope="row">Server</th><td>Einrichtungsskript für Debian und Ubuntu: Datenbank in Docker mit TLS, Firewall nur für dein Netz, SSH-Absicherung, automatische Updates und tägliche Sicherung</td><td>Ein sauber abgesicherter Team-Server in wenigen Minuten statt einer langen Checkliste.</td></tr>
-          <tr><th scope="row">Backup-Dienst</th><td>Eigener Dienst für Linux und Windows sichert die Team-Datenbank nach Zeitplan in einen Ordner, per SFTP oder FTP. Weboberfläche nur auf dem Server selbst, mit Zugangsschlüssel</td><td>Schlägt eine Sicherung fehl oder bleibt sie aus, zeigt IT-Desk das allen im Team an. Niemand merkt erst im Notfall, dass es keine Sicherung gibt.</td></tr>
-          <tr><th scope="row">Gegenstellen</th><td>SSH-Host-Schlüssel und RDP-Zertifikate werden gemerkt und bei Änderung gemeldet</td><td>Erkennt umgeleitete Verbindungen.</td></tr>
-          <tr><th scope="row">Updates</th><td>Release-Manifest mit Ed25519 signiert, jede Datei per SHA-256 geprüft, kein Downgrade</td><td>Installiert nur echte Updates; der öffentliche Schlüssel ist fest in der App.</td></tr>
-          <tr><th scope="row">Umstellung</th><td>Bestehende Konten bekommen beim nächsten Anmelden ihre quantensicheren Schlüssel; danach nimmt das Team nur noch hybrid verpackte Schlüssel an</td><td>Kein Zurückfallen auf das ältere Verfahren, auch nicht durch eine manipulierte Datenbank.</td></tr>
-          <tr><th scope="row">Bibliothek</th><td>NSec auf libsodium, BouncyCastle für ML-KEM und ML-DSA</td><td>Geprüfte Implementierungen, keine selbst gebaute Kryptografie.</td></tr>
-        </tbody>
-      </table>
-      </details>
-
-      <div class="honest" id="security-limits">
-        <div>
-          <h3>Was ein Datenbankbetreiber sieht</h3>
-          <ul>
-            <li>Anmeldenamen und Rollen der Benutzer</li>
-            <li>wie viele Einträge und Ordner es gibt, ihre IDs und Größen</li>
-            <li>welcher Eintrag in welchem Ordner liegt und wer welchen Ordner sehen darf, damit die Datenbank Rechte durchsetzen kann</li>
-            <li>wann wer etwas geändert hat (Protokoll mit IDs, ohne Namen)</li>
-          </ul>
-        </div>
-        <div>
-          <h3>Wo die Grenzen liegen</h3>
-          <ul>
-            <li>Wer deinen Rechner kontrolliert, während die Datenquelle offen ist, kommt an die Daten.</li>
-            <li>Wer die Datenbank verwaltet, kann Daten nicht lesen, aber löschen oder den Zugang sperren. Mach Sicherungen.</li>
-            <li>Vergisst du das Master-Passwort deiner Datei, gibt es keinen Weg zurück. Im Team kann ein Administrator dein Passwort zurücksetzen.</li>
-            <li>Wer eine Sitzung sehen darf, kann ihre Daten abschreiben. Protokoll und Sicherungs-Sperre verhindern die bequeme Komplettkopie, nicht das Abschreiben.</li>
-            <li>IT-Desk ist eine Beta und noch nicht extern geprüft.</li>
-          </ul>
-          <p class="muted">Sicherheitslücke gefunden? Bitte nicht als öffentliches Issue melden, sondern vertraulich über GitHub (Security → Report a vulnerability).</p>
-        </div>
+      <div class="benefits">
+        <div><h3>Keine Lizenzkosten</h3><p>Kostenlos für beliebig viele Benutzer, auch kommerziell. Keine Abo-Falle, keine Funktionen hinter einer Bezahlschranke.</p></div>
+        <div><h3>Deine Daten bleiben bei dir</h3><p>Eine verschlüsselte Datei oder dein eigener PostgreSQL- bzw. SQL-Server. Kein Konto beim Hersteller, keine Telemetrie.</p></div>
+        <div><h3>Rechte und Nachweis</h3><p>Rollen, Ordnerrechte pro Gruppe, durchgesetzt von der Datenbank. Jede Änderung im verketteten Protokoll.</p></div>
+        <div><h3>Team-Server in zehn Minuten</h3><p>Ein geführtes Skript richtet Ubuntu oder Debian ein. Kollegen bekommen eine Einladung mit Verbindungscode, ohne Zertifikate zu verteilen.</p></div>
+        <div><h3>Ausfallsicher</h3><p>Offline-Kopie für unterwegs, Backup-Dienst mit Meldung an das ganze Team, wenn eine Sicherung fehlt.</p></div>
+        <div><h3>Einfach zu verteilen</h3><p>Installer ohne Adminrechte, signierte Updates, per Intune oder GPO steuerbar. Umstieg aus Remote Desktop Manager mit Vorschau.</p></div>
+      </div>
+      <div class="start" aria-label="So startest du">
+        <div><h3>Herunterladen</h3><p>Installer für Windows oder Paket für Linux. Keine Registrierung.</p><a href="download.html">Zum Download</a></div>
+        <div><h3>Allein oder im Team</h3><p>Allein reicht eine verschlüsselte Datei. Fürs Team richtest du einen Server mit dem Skript ein.</p><a href="wiki/Linux-Server-einrichten.html">Server einrichten</a></div>
+        <div><h3>Kollegen einladen</h3><p>Benutzer anlegen, Einladung kopieren, fertig. Rechte vergibst du pro Ordner.</p><a href="wiki/Erste-Schritte.html">Erste Schritte im Wiki</a></div>
       </div>
     </div>
   </section>
 
   <section id="funktionen" aria-labelledby="funktionen-titel">
     <div class="wrap">
-      <p class="section-index">02 / IM ALLTAG</p><h2 id="funktionen-titel">Vom Kundenbaum<br>bis zur Kommandozeile.</h2>
+      <h2 id="funktionen-titel">Vom Kundenbaum<br>bis zur Kommandozeile.</h2>
       <p class="intro muted">Links der Baum mit Kunden, Standorten und Geräten, rechts die Sitzungen in Tabs. Alle Bilder zeigen erfundene Demo-Daten.</p>
       <div class="gallery">
         <figure>
@@ -277,6 +239,108 @@
     </div>
   </section>
 
+  <section id="sicherheit" class="white" aria-labelledby="sicherheit-titel">
+    <div class="wrap">
+      <div class="security-layout">
+        <div class="security-story">
+          <h2 id="sicherheit-titel">Hier hört<br>der Klartext auf<span>.</span></h2>
+          <p class="intro muted">IT-Desk verschlüsselt deine Zugangsdaten auf deinem Rechner, bevor sie gespeichert werden. Auch Hosts, Benutzernamen und Ordnernamen.</p>
+          <p class="security-footnote">Der Server speichert den verschlüsselten Datensatz. Den Inhalt öffnet dein Client mit dem passenden Schlüssel. Im Team ist der Schlüsselaustausch zusätzlich gegen künftige Quantencomputer abgesichert.</p>
+          <a class="text-link" href="#security-limits">Schutz und Grenzen verstehen <span aria-hidden="true">↘</span></a>
+        </div>
+        <div class="vault-demo" aria-label="Illustration des verschlüsselten Datensatzes">
+          <div class="vault-header"><span>DATENSATZ / alpha-dc01</span><span>ILLUSTRATION</span></div>
+          <div class="vault-fields" role="group" aria-label="Demo-Feld auswählen" hidden>
+            <button type="button" data-field="name" aria-pressed="true">Name</button><button type="button" data-field="host" aria-pressed="false">Host</button><button type="button" data-field="user" aria-pressed="false">Benutzer</button>
+          </div>
+          <div class="vault-source"><span>AUF DEINEM RECHNER</span><strong id="vault-value">alpha-dc01</strong><small id="vault-field-label">Name des Eintrags</small></div>
+          <div class="vault-boundary" aria-hidden="true"><i></i><span>↓</span><b>XChaCha20-Poly1305</b><i></i></div>
+          <div class="vault-destination"><span>IN DER DATENBANK / FELD „data“</span><code>8f3a91c2 e07b4d55 a1f0c94e<br>2b7d0a63 f81c5e29 6d04bc82<br><span>… verschlüsselter Datensatz …</span></code></div>
+          <p id="vault-explanation" aria-live="polite">Der Name steckt gemeinsam mit Host, Benutzer und Passwort im verschlüsselten Datensatz.</p>
+          <div class="vault-footer">SCHEMATISCHE DARSTELLUNG / KEINE LIVE-VERSCHLÜSSELUNG</div>
+        </div>
+      </div>
+      <div class="security-principles"><div><span class="principle-number">LOKAL</span><h3>Dein Speicher.</h3><p>Eine verschlüsselte .itdesk-Datei oder dein eigener PostgreSQL- beziehungsweise SQL-Server.</p></div><div><span class="principle-number">UNABHÄNGIG</span><h3>Deine Entscheidung.</h3><p>Kein Pflichtkonto beim Hersteller, keine Hersteller-Cloud und keine Telemetrie.</p></div><div><span class="principle-number">ÜBERPRÜFBAR</span><h3>Offener Quellcode.</h3><p>Verfahren und Grenzen sind öffentlich. Die Beta ist noch nicht extern sicherheitsgeprüft.</p></div></div>
+
+      <details class="security-details"><summary>Die Kryptografie im Detail <span>Verfahren, Schlüssel &amp; Schutzmechanismen</span></summary>
+      <table class="sheet">
+        <caption>Verfahren im Einzelnen</caption>
+        <thead><tr><th scope="col">Bereich</th><th scope="col">Verfahren</th><th scope="col">Wozu</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Inhalte</th><td>XChaCha20-Poly1305 mit 192-Bit-Zufallsnonce; Zweck und Datensatz-ID als zusätzliche Authentifizierungsdaten</td><td>Verschlüsselt und schützt vor Manipulation; verschlüsselte Datensätze lassen sich nicht unbemerkt vertauschen.</td></tr>
+          <tr><th scope="row">Eigene Datei</th><td>Argon2id (64 MiB Speicher, 3 Durchläufe) leitet aus dem Master-Passwort den Schlüssel ab, der den Datei-Schlüssel verpackt</td><td>Macht das Durchprobieren von Passwörtern teuer.</td></tr>
+          <tr><th scope="row">Team</th><td>Der Team-Schlüssel wird je Person verpackt, hybrid mit X25519 und ML-KEM-768 (FIPS 203), danach HKDF-SHA256 und XChaCha20-Poly1305</td><td>Keine gemeinsamen Passwörter; Zugang lässt sich pro Person entziehen. Auch wer heute mitschneidet, um später mit einem Quantencomputer zu entschlüsseln, geht leer aus.</td></tr>
+          <tr><th scope="row">Administratoren</th><td>Doppelte Signaturen mit Ed25519 und ML-DSA-65 (FIPS 204) über Schlüsselkette und öffentliche Schlüssel; neue Administratoren werden per Fingerabdruck bestätigt</td><td>Ein untergeschobener Team-Schlüssel wird erkannt und abgelehnt, auch wenn jemand mit Datenbankrechten mithilft.</td></tr>
+          <tr><th scope="row">Anmeldung</th><td>Optional zweiter Faktor beim Start: Einmalcode aus einer Authenticator-App oder ein Sicherheitsschlüssel wie YubiKey (FIDO2, unter Windows)</td><td>Ein gestohlenes Master-Passwort allein öffnet IT-Desk nicht.</td></tr>
+          <tr><th scope="row">Datenbank-Login</th><td>Das Login-Passwort wird aus deinem Passwort abgeleitet; der Server bekommt nie dein eigentliches Passwort</td><td>Wer die Datenbank verwaltet, kann damit deinen privaten Schlüssel nicht öffnen.</td></tr>
+          <tr><th scope="row">Rechte</th><td>Ordnerrechte setzt die Datenbank selbst durch (Rollen und Zeilenfilter)</td><td>Eine manipulierte App bekommt trotzdem nur, was sie sehen darf.</td></tr>
+          <tr><th scope="row">Offline-Kopie</th><td>Lokale Kopie verschlüsselt wie auf dem Server; Höchstalter ohne Verbindung pro Team einstellbar, Stand mit dem Team-Schlüssel versiegelt</td><td>Nach Ablauf löscht IT-Desk die Kopie auf dem Gerät, etwa auf dem Laptop von jemandem, der das Team verlassen hat.</td></tr>
+          <tr><th scope="row">Sicherungen</th><td>Komplettsicherungen der Team-Datenbank nur für Administratoren und nur mit Verbindung; jede wird vorher auf dem Server protokolliert</td><td>Die anderen Administratoren bekommen einen Hinweis. Eine Komplettkopie ohne Spur ist so nicht möglich.</td></tr>
+          <tr><th scope="row">Server</th><td>Geführtes Einrichtungsskript für Ubuntu und Debian: Datenbank in Docker mit TLS, Firewall nur für deine Netze (Büro, VPN, Außenstellen), SSH-Absicherung, automatische Updates und tägliche Sicherung</td><td>Ein sauber abgesicherter Team-Server in wenigen Minuten statt einer langen Checkliste.</td></tr>
+          <tr><th scope="row">Server-Zertifikat</th><td>Verbindungscode mit SHA-256-Fingerabdruck des Server-Zertifikats; ohne Code doppelte Bestätigung beim ersten Verbinden, danach Sperre bei jeder Änderung</td><td>Schutz vor umgeleiteten Verbindungen, ohne Zertifikate auf jeden Arbeitsplatz zu verteilen.</td></tr>
+          <tr><th scope="row">Backup-Dienst</th><td>Eigener Dienst für Linux und Windows sichert die Team-Datenbank nach Zeitplan in einen Ordner, per SFTP oder FTP. Weboberfläche nur auf dem Server selbst, mit Zugangsschlüssel</td><td>Schlägt eine Sicherung fehl oder bleibt sie aus, zeigt IT-Desk das allen im Team an. Niemand merkt erst im Notfall, dass es keine Sicherung gibt.</td></tr>
+          <tr><th scope="row">Gegenstellen</th><td>SSH-Host-Schlüssel und RDP-Zertifikate werden gemerkt und bei Änderung gemeldet</td><td>Erkennt umgeleitete Verbindungen.</td></tr>
+          <tr><th scope="row">Updates</th><td>Release-Manifest mit Ed25519 signiert, jede Datei per SHA-256 geprüft, kein Downgrade</td><td>Installiert nur echte Updates; der öffentliche Schlüssel ist fest in der App.</td></tr>
+          <tr><th scope="row">Umstellung</th><td>Bestehende Konten bekommen beim nächsten Anmelden ihre quantensicheren Schlüssel; danach nimmt das Team nur noch hybrid verpackte Schlüssel an</td><td>Kein Zurückfallen auf das ältere Verfahren, auch nicht durch eine manipulierte Datenbank.</td></tr>
+          <tr><th scope="row">Bibliothek</th><td>NSec auf libsodium, BouncyCastle für ML-KEM und ML-DSA</td><td>Geprüfte Implementierungen, keine selbst gebaute Kryptografie.</td></tr>
+        </tbody>
+      </table>
+      </details>
+
+      <div class="honest" id="security-limits">
+        <div>
+          <h3>Was ein Datenbankbetreiber sieht</h3>
+          <ul>
+            <li>Anmeldenamen und Rollen der Benutzer</li>
+            <li>wie viele Einträge und Ordner es gibt, ihre IDs und Größen</li>
+            <li>welcher Eintrag in welchem Ordner liegt und wer welchen Ordner sehen darf, damit die Datenbank Rechte durchsetzen kann</li>
+            <li>wann wer etwas geändert hat (Protokoll mit IDs, ohne Namen)</li>
+          </ul>
+        </div>
+        <div>
+          <h3>Wo die Grenzen liegen</h3>
+          <ul>
+            <li>Wer deinen Rechner kontrolliert, während die Datenquelle offen ist, kommt an die Daten.</li>
+            <li>Wer die Datenbank verwaltet, kann Daten nicht lesen, aber löschen oder den Zugang sperren. Mach Sicherungen.</li>
+            <li>Vergisst du das Master-Passwort deiner Datei, gibt es keinen Weg zurück. Im Team kann ein Administrator dein Passwort zurücksetzen.</li>
+            <li>Wer eine Sitzung sehen darf, kann ihre Daten abschreiben. Protokoll und Sicherungs-Sperre verhindern die bequeme Komplettkopie, nicht das Abschreiben.</li>
+            <li>IT-Desk ist eine Beta und noch nicht extern geprüft.</li>
+          </ul>
+          <p class="muted">Sicherheitslücke gefunden? Bitte nicht als öffentliches Issue melden, sondern vertraulich über GitHub (Security → Report a vulnerability).</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="download-kurz" class="dark" aria-labelledby="download-titel">
+    <div class="wrap">
+      <h2 id="download-titel">Jetzt ausprobieren.</h2>
+      <p class="intro muted">Version 0.3.0-beta.1 (Beta). Der Windows-Installer braucht keine Adminrechte und hält IT-Desk danach selbst aktuell.</p>
+      <div class="dl-quick">
+        <a class="btn primary" href="https://github.com/Zenutrix/IT-Desk/releases/download/v0.3.0-beta.1/ITDesk-0.3.0-beta.1-win-x64-Setup.exe"><span>Windows<small>Installer für Windows 10 und 11, 47 MB</small></span><span aria-hidden="true">↓</span></a>
+        <a class="btn" href="https://github.com/Zenutrix/IT-Desk/releases/download/v0.3.0-beta.1/ITDesk-0.3.0-beta.1-win-x64.zip"><span>Windows portabel<small>ZIP ohne Installation, 37 MB</small></span><span aria-hidden="true">↓</span></a>
+        <a class="btn" href="https://github.com/Zenutrix/IT-Desk/releases/download/v0.3.0-beta.1/ITDesk-0.3.0-beta.1-linux-x64.tar.gz"><span>Linux<small>x64, tar.gz, 35 MB</small></span><span aria-hidden="true">↓</span></a>
+      </div>
+      <p class="dl-more">Server-Skript, Backup-Dienst, Prüfsummen und ältere Versionen: <a href="download.html">alle Downloads</a>. macOS folgt.</p>
+    </div>
+  </section>
+
+  <section id="wunsch" aria-labelledby="wunsch-titel">
+    <div class="wrap">
+      <div class="wish">
+        <div>
+          <h2 id="wunsch-titel">Dir fehlt etwas?</h2>
+          <p>Schlag eine Funktion vor oder meld einen Fehler. Jeder Vorschlag wird gelesen; was vielen hilft, kommt auf den Fahrplan. Lieber direkt? Schreib an <a href="mailto:thomas@schoepf-tirol.at?subject=IT-Desk%3A%20Anfrage">thomas@schoepf-tirol.at</a>.</p>
+        </div>
+        <div class="wish-actions">
+          <a class="btn primary" href="https://github.com/Zenutrix/IT-Desk/issues/new?template=funktionswunsch.yml">Funktion vorschlagen</a>
+          <a class="btn" href="https://github.com/Zenutrix/IT-Desk/issues/new?template=fehler.yml">Fehler melden</a>
+          <a class="btn" href="mailto:thomas@schoepf-tirol.at?subject=IT-Desk%3A%20Anfrage">Per E-Mail anfragen</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section id="sitzungstypen" class="dark" aria-labelledby="typen-titel">
     <div class="wrap">
       <h2 id="typen-titel">Sitzungstypen</h2>
@@ -301,7 +365,7 @@
     <div class="wrap">
       <div class="split">
         <div>
-          <p class="section-index">03 / UNTER DER HAUBE</p><h2 id="technik-titel">Maschinencode.<br>Kein Umweg.</h2>
+          <h2 id="technik-titel">Maschinencode.<br>Kein Umweg.</h2>
           <p class="muted">IT-Desk ist mit .NET als Native AOT kompiliert: eine fertige Maschinencode-Datei, kein Interpreter, kein eingebauter Browser für die Oberfläche. Das Ziel ist wenig Speicher, wenig CPU und ein schneller Start. Die Installationsgröße ist dafür zweitrangig.</p>
           <p class="muted">Über 770 automatische Tests sichern das ab; die Team-Server-Szenarien laufen gegen echte PostgreSQL- und SQL-Server-Instanzen.</p>
         </div>
@@ -332,7 +396,7 @@
 
   <section id="plugins" aria-labelledby="plugins-titel">
     <div class="wrap">
-      <p class="section-index">04 / WEITERGEDACHT</p><h2 id="plugins-titel">Platz für dein Werkzeug.</h2>
+      <h2 id="plugins-titel">Platz für dein Werkzeug.</h2>
       <p class="intro muted">Dir fehlt ein Programm? Ein Plugin bringt es als neuen Sitzungstyp in IT-Desk, ohne dass jemand IT-Desk selbst ändern muss. Plugins sind Manifeste: eine JSON-Datei mit Feldern und einem Programmaufruf. Sie enthalten keinen Code, deshalb kannst du jedes Plugin vollständig lesen, bevor du es aktivierst.</p>
       <div class="split">
         <div>
@@ -384,39 +448,22 @@
 
   <section id="fahrplan" class="white" aria-labelledby="fahrplan-titel">
     <div class="wrap">
-      <p class="section-index">05 / DER NÄCHSTE SCHRITT</p><h2 id="fahrplan-titel">Gute Software wächst.</h2>
-      <p class="intro muted">Die Grundfunktionen laufen im Alltag. Vor der ersten öffentlichen Beta werden Installer und automatische Updates abgeschlossen.</p>
+      <h2 id="fahrplan-titel">Gute Software wächst.</h2>
+      <p class="intro muted">Die Grundfunktionen laufen im Alltag. Die Beta ist veröffentlicht; jetzt geht es um Rückmeldungen und den Weg zu Version 1.0.</p>
       <div class="road">
         <div class="done">
-          <h3>Entwicklung <span class="state">Erledigt</span></h3>
-          <ul><li>RDP und SSH direkt in Tabs, abdockbar</li><li>Verschlüsselte Datei und Team-Server mit Offline-Kopie</li><li>Quantensicherer Schlüsselaustausch im Team</li><li>Über 25 Sitzungstypen, Plugins (Manifeste)</li><li>Import aus RDM mit Passwörtern aus CSV</li><li>SFTP mit Warteschlange, Dateianhänge je Eintrag</li><li>Anmeldung mit YubiKey, Backup-Dienst mit Meldung an alle</li></ul>
+          <h3>Erledigt <span class="state">Beta 0.3.0-beta.1</span></h3>
+          <ul><li>RDP und SSH direkt in Tabs, abdockbar</li><li>Verschlüsselte Datei und Team-Server mit Offline-Kopie</li><li>Quantensicherer Schlüsselaustausch im Team</li><li>Installer, signierte automatische Updates</li><li>Import aus RDM mit Passwörtern aus CSV</li><li>Backup-Dienst mit Meldung an alle</li><li>Geführtes Server-Skript, Verbindungscode statt Zertifikaten</li></ul>
         </div>
         <div class="now">
-          <h3>Beta 0.1.0 <span class="state">In Vorbereitung</span></h3>
-          <ul><li>Installer für Windows, Pakete für Linux und macOS</li><li>Signierte automatische Updates</li><li>Rückmeldungen über GitHub</li></ul>
+          <h3>Jetzt <span class="state">In Arbeit</span></h3>
+          <ul><li>Rückmeldungen aus der Beta</li><li>Paket für macOS</li><li>Plugin-Programme</li></ul>
         </div>
         <div>
           <h3>Danach <span class="state">Geplant</span></h3>
-          <ul><li>Plugin-Programme</li><li>Externe Sicherheitsprüfung</li><li>Signierter Windows-Installer (SmartScreen)</li><li>Version 1.0 mit stabilem Update-Kanal</li></ul>
+          <ul><li>Externe Sicherheitsprüfung</li><li>Signierter Windows-Installer (SmartScreen)</li><li>Version 1.0 mit stabilem Update-Kanal</li></ul>
         </div>
       </div>
-    </div>
-  </section>
-
-  <section id="download" class="dark" aria-labelledby="download-titel">
-    <div class="wrap">
-      <p class="section-index">06 / BALD AUF DEINEM DESKTOP</p><h2 id="download-titel">Der nächste Zugriff<br>beginnt hier.</h2>
-      <p class="intro muted">Die erste Beta ist noch nicht veröffentlicht. Diese Pakete wird es geben:</p>
-      <table class="dl">
-        <thead><tr><th scope="col">System</th><th scope="col">Paket</th><th scope="col">Stand</th></tr></thead>
-        <tbody>
-          <tr><td>Windows 10 und 11 (x64), Installer</td><td><code>ITDesk-0.1.0-beta.1-win-x64-Setup.exe</code></td><td class="soon">Noch nicht verfügbar</td></tr>
-          <tr><td>Windows, portabel</td><td><code>ITDesk-0.1.0-beta.1-win-x64.zip</code></td><td class="soon">Noch nicht verfügbar</td></tr>
-          <tr><td>Linux (x64)</td><td><code>ITDesk-0.1.0-beta.1-linux-x64.tar.gz</code></td><td class="soon">Noch nicht verfügbar</td></tr>
-          <tr><td>macOS (Apple Silicon)</td><td><code>ITDesk-0.1.0-beta.1-osx-arm64.tar.gz</code></td><td class="soon">Noch nicht verfügbar</td></tr>
-        </tbody>
-      </table>
-      <p class="muted" style="margin-top:20px">Sobald die Beta erscheint, findest du alle Pakete mit Prüfsummen auf <a href="https://github.com/Zenutrix/IT-Desk/releases">GitHub unter Releases</a>. Über „Watch“ und „Releases“ bekommst du dort eine Nachricht. Der Windows-Installer braucht keine Adminrechte und hält IT-Desk danach selbst aktuell.</p>
     </div>
   </section>
 
@@ -427,11 +474,12 @@
         <details><summary>Was kostet IT-Desk?</summary><p>Nichts. IT-Desk ist quelloffen unter der GNU General Public License v3.0. Du darfst es privat und in der Firma frei nutzen, ändern und weitergeben.</p></details>
         <details><summary>Brauche ich einen Server?</summary><p>Nein. Allein arbeitest du mit einer verschlüsselten .itdesk-Datei, zum Beispiel im Dokumente-Ordner oder auf einem Netzlaufwerk. Einen Datenbankserver brauchst du nur, wenn mehrere Personen dieselben Sitzungen nutzen.</p></details>
         <details><summary>Sieht der Datenbankserver meine Passwörter?</summary><p>Nein. Alles wird auf deinem Rechner verschlüsselt, bevor es den Server erreicht. Was der Betreiber trotzdem sieht, steht oben unter <a href="#sicherheit">Sicherheit</a>.</p></details>
-        <details><summary>Kann ich aus Remote Desktop Manager umsteigen?</summary><p>Ja. Exportiere in RDM als .rdm-Datei ohne Hauptschlüssel und öffne sie in IT-Desk unter Datei → Importieren. Willst du Passwörter und Domänen mitnehmen, wähle zusätzlich den CSV-Export von RDM. Die Vorschau zeigt jeden Eintrag mit allen Problemen; du entscheidest, ob die Ordnerstruktur übernommen wird. Übernommen wird erst nach deiner Bestätigung, verschlüsselt im Format von IT-Desk. Befehle und Skripte werden nie übernommen. Lösche beide Exportdateien danach.</p></details>
+        <details><summary>Kann ich aus Remote Desktop Manager umsteigen?</summary><p>Ja. Exportiere in RDM als .rdm-Datei ohne Hauptschlüssel und öffne sie in IT-Desk unter Datenquelle → Importieren. Willst du Passwörter und Domänen mitnehmen, wähle zusätzlich den CSV-Export von RDM. Die Vorschau zeigt jeden Eintrag mit allen Problemen; du entscheidest, ob die Ordnerstruktur übernommen wird. Übernommen wird erst nach deiner Bestätigung, verschlüsselt im Format von IT-Desk. Befehle und Skripte werden nie übernommen. Lösche beide Exportdateien danach.</p></details>
         <details><summary>Ist IT-Desk gegen Quantencomputer geschützt?</summary><p>Im Team ja: Der Team-Schlüssel wird hybrid mit X25519 und ML-KEM-768 verpackt, Administratoren signieren doppelt mit Ed25519 und ML-DSA-65. Ein Angreifer müsste beide Verfahren brechen. Die Inhalte selbst sind mit XChaCha20-Poly1305 und 256-Bit-Schlüsseln verschlüsselt, die auch gegen Quantencomputer als sicher gelten. Bestehende Teams stellen sich beim Anmelden automatisch um.</p></details>
         <details><summary>Wie schreibe ich ein Plugin?</summary><p>Eine plugin.json reicht. Aufbau, Feldarten und Regeln stehen in der <a href="https://github.com/Zenutrix/IT-Desk/blob/main/docs/PLUGINS.md">Plugin-Dokumentation</a>. Programmieren musst du dafür nicht.</p></details>
+        <details><summary>Muss ich Zertifikate auf die Arbeitsplätze verteilen?</summary><p>Nein. Das Einrichtungsskript gibt einen Verbindungscode aus, der den Fingerabdruck des Server-Zertifikats enthält. IT-Desk prüft das Zertifikat damit genau, ohne Zertifizierungsstelle. Kollegen bekommen den Code mit ihrer Einladung. Hat deine Firma eine eigene Zertifizierungsstelle, kannst du sie trotzdem verwenden.</p></details>
         <details><summary>Funktioniert IT-Desk ohne Internet?</summary><p>Ja. IT-Desk braucht kein Konto und keine Cloud. Mit einem Team-Server arbeitest du offline mit einer verschlüsselten lokalen Kopie weiter.</p></details>
-        <details><summary>Was ist in der Beta noch eingeschränkt?</summary><p>Unter macOS und Linux starten einige Typen extern, etwa Weboberflächen oder WinBox. RD-Gateway, Drucker und mehrere Monitore nutzen bei RDP das externe mstsc oder FreeRDP.</p></details>
+        <details><summary>Was ist in der Beta noch eingeschränkt?</summary><p>Für macOS gibt es noch kein Paket. Unter Linux starten einige Typen extern, etwa Weboberflächen oder WinBox. RD-Gateway, Drucker und mehrere Monitore nutzen bei RDP das externe mstsc oder FreeRDP.</p></details>
       </div>
     </div>
   </section>
@@ -441,8 +489,8 @@
   <div class="wrap footer-brand"><img src="assets/brand/IT-Desk-wortmarke-hell.svg" alt="IT-Desk" width="480" height="128"><span>Offen verbinden.</span><a href="#inhalt" aria-label="Zum Seitenanfang">↑</a></div>
   <div class="wrap">
     <img src="assets/brand/IT-Desk-horizontal-hell.svg" alt="IT-Desk" width="102" height="26">
-    <span>Quelloffen unter der GPL-3.0 auf <a href="https://github.com/Zenutrix/IT-Desk">GitHub</a>. Alle Screenshots zeigen erfundene Demo-Daten.</span>
-    <a class="credit" href="https://schoepf-tirol.at">By Schoepf-Tirol</a>
+    <span class="made-in"><a href="https://schoepf-tirol.at">By Thomas Schöpf <span class="heart" aria-hidden="true">❤️</span> Tirol</a><span>Ein Produkt aus Österreich. Von IT für IT.</span><span>Quelloffen unter der GPL-3.0 auf <a href="https://github.com/Zenutrix/IT-Desk">GitHub</a>.</span></span>
+    <button class="motion-toggle" type="button" aria-pressed="false" hidden>Animationen pausieren</button>
   </div>
 </footer>
 <dialog class="image-dialog" aria-labelledby="image-dialog-title">

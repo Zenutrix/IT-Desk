@@ -1,0 +1,31 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ITDesk.App.ViewModels"
+             x:Class="ITDesk.App.Views.CertificateTrustPanel"
+             x:DataType="vm:ServerDialogBase">
+    <!-- Erstes Verbinden ohne Verbindungscode oder geändertes Zertifikat: Fingerabdruck zeigen, zweimal nachfragen. -->
+    <Border IsVisible="{Binding CertificatePending}" Margin="0,12,0,0" Padding="12" CornerRadius="6"
+            Classes.changed="{Binding CertificateChanged}" BorderThickness="1"
+            BorderBrush="{DynamicResource DividerBrush}">
+        <Border.Styles>
+            <Style Selector="Border.changed"><Setter Property="BorderBrush" Value="{DynamicResource DangerBrush}" /></Style>
+        </Border.Styles>
+        <StackPanel Spacing="8">
+            <TextBlock FontWeight="SemiBold" Text="Neuer Server – Zertifikat bestätigen" IsVisible="{Binding !CertificateChanged}" />
+            <TextBlock FontWeight="SemiBold" Foreground="{DynamicResource DangerBrush}" Text="Achtung: Das Zertifikat des Servers hat sich geändert"
+                       IsVisible="{Binding CertificateChanged}" />
+            <TextBlock TextWrapping="Wrap" FontSize="12"
+                       Text="Vergleich diesen Fingerabdruck mit dem, den das Einrichtungsskript am Server angezeigt hat (oder frag deinen Administrator). Stimmt er überein, merkt sich IT-Desk das Zertifikat und fragt nie wieder." />
+            <SelectableTextBlock Text="{Binding PendingFingerprint}" FontFamily="Cascadia Mono, Consolas, Menlo, monospace" FontSize="13" TextWrapping="Wrap" />
+            <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource DangerBrush}" IsVisible="{Binding TrustSecondStep}"
+                       Text="Wirklich vertrauen? Stimmt der Fingerabdruck nicht, kann jemand im Netz deine Anmeldung mitlesen. Deine Einträge selbst bleiben verschlüsselt." />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Content="Stimmt überein – vertrauen" Command="{Binding TrustCertificateCommand}" CornerRadius="6" Padding="12,7"
+                        IsVisible="{Binding !TrustSecondStep}" />
+                <Button Classes="danger" Content="Ja, vertrauen und verbinden" Command="{Binding TrustCertificateCommand}" CornerRadius="6" Padding="12,7"
+                        IsVisible="{Binding TrustSecondStep}" />
+                <Button Content="Stimmt nicht – abbrechen" Command="{Binding RejectCertificateCommand}" CornerRadius="6" Padding="12,7" />
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</UserControl>

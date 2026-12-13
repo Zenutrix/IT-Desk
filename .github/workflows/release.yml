@@ -171,6 +171,15 @@ jobs:
           done
           [ -f "dist/ITDesk-$V-osx-arm64.tar.gz" ] || echo "::warning::Kein macOS-Paket – Release erscheint ohne macOS."
 
+      # Feste Dateinamen ohne Version: So bleibt die curl-Adresse in der Anleitung immer gleich
+      # (…/releases/latest/download/<Datei> bzw. …/releases/download/channel-beta/<Datei>).
+      - name: Downloads mit festem Namen
+        shell: bash
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          cp tools/server-setup/itdesk-server-setup.sh dist/itdesk-server-setup.sh
+          cp "dist/itdesk-backup-service-$V-linux-x64.tar.gz" dist/itdesk-backup-service-linux-x64.tar.gz
+
       - name: Manifest erzeugen (unsigniert)
         shell: bash
         run: |

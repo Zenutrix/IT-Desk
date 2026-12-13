@@ -6,13 +6,15 @@
 
 **IT-Desk** ist ein quelloffener Remote-Connection-Manager für Windows, macOS und Linux. Du organisierst RDP-, SSH-, Web- und viele weitere Sitzungen in Ordnern und öffnest sie direkt in Tabs. Die Daten liegen in einer verschlüsselten `.itdesk`-Datei oder im Team auf PostgreSQL bzw. Microsoft SQL Server, Ende-zu-Ende verschlüsselt und mit lokaler Kopie für den Offline-Betrieb.
 
-> **Status: Beta.** IT-Desk ist nutzbar, aber noch nicht fertig. Fehler und Wünsche bitte als [Issue](https://github.com/Zenutrix/IT-Desk/issues) melden.
+> **Status: Beta.** IT-Desk ist nutzbar, aber noch nicht fertig. [Funktion vorschlagen](https://github.com/Zenutrix/IT-Desk/issues/new?template=funktionswunsch.yml) · [Fehler melden](https://github.com/Zenutrix/IT-Desk/issues/new?template=fehler.yml) · Anfragen: [thomas@schoepf-tirol.at](mailto:thomas@schoepf-tirol.at)
+>
+> Ein Produkt aus Österreich, von IT für IT. By Thomas Schöpf ❤️ Tirol · [schoepf-tirol.at](https://schoepf-tirol.at/Project/IT%20Desk/)
 
 ![IT-Desk Hauptfenster](docs/screenshots/hauptfenster.png)
 
 ## Herunterladen
 
-Die aktuelle Version gibt es unter [Releases](https://github.com/Zenutrix/IT-Desk/releases).
+Die aktuelle Version gibt es auf der [Download-Seite](https://schoepf-tirol.at/Project/IT%20Desk/download.html) und unter [Releases](https://github.com/Zenutrix/IT-Desk/releases). Wie es danach weitergeht: [Erste Schritte](docs/wiki/Erste-Schritte.md).
 
 | System | Datei | Hinweis |
 |---|---|---|
@@ -20,7 +22,15 @@ Die aktuelle Version gibt es unter [Releases](https://github.com/Zenutrix/IT-Des
 | Windows, portabel | `ITDesk-<version>-win-x64.zip` | Entpacken und `ITDesk.exe` starten |
 | Linux (x64) | `ITDesk-<version>-linux-x64.tar.gz` | Entpacken und `ITDesk` starten |
 | macOS (Apple Silicon) | `ITDesk-<version>-osx-arm64.tar.gz` | derzeit ausgesetzt, folgt mit einem späteren Release |
+| Team-Server (Ubuntu/Debian) | `itdesk-server-setup.sh` | Geführte Einrichtung der Team-Datenbank, siehe [Wiki](docs/wiki/Linux-Server-einrichten.md) |
 | Backup-Dienst (Server) | `itdesk-backup-service-<version>-linux-x64.tar.gz` / `-win-x64.zip` | Sicherung der Team-Datenbank nach Zeitplan, siehe [Wiki](docs/wiki/Backup-Dienst.md) |
+
+Team-Server auf Ubuntu 24.04/26.04 oder Debian 13 einrichten:
+
+```bash
+curl -fsSLO https://github.com/Zenutrix/IT-Desk/releases/download/channel-beta/itdesk-server-setup.sh
+sudo bash itdesk-server-setup.sh
+```
 
 Beta-Versionen sind als Vorabversion markiert. Prüfsummen stehen in `SHA256SUMS.txt`. Wie Updates signiert und verteilt werden, steht in [docs/RELEASES.md](docs/RELEASES.md).
 
@@ -99,7 +109,7 @@ dotnet run --project tools/DemoData -- --postgres
 | `tools/ReleaseTool` | Signaturschlüssel, Release-Manifest erzeugen/signieren/prüfen |
 | `src/ITDesk.BackupService` | Backup-Dienst für den Datenbankserver (Weboberfläche, Zeitplan, Ziele) |
 | `tools/backup-service` | Installationsskripte für den Backup-Dienst (systemd, Windows-Dienst) |
-| `tools/server-setup` | Einrichtungsskript für Debian/Ubuntu: Team-Datenbank in Docker samt Server-Absicherung ([Anleitung](docs/wiki/Linux-Server-einrichten.md)) |
+| `tools/server-setup` | Geführtes Einrichtungsskript für Ubuntu/Debian: Team-Datenbank in Docker samt Server-Absicherung und Verbindungscode ([Anleitung](docs/wiki/Linux-Server-einrichten.md)) |
 | `.github/workflows` | CI (Build + Tests) und Release-Pipeline |
 | `assets/branding` | Logo-Paket |
 

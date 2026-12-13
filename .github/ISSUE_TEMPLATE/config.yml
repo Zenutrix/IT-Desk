@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Sicherheitslücke vertraulich melden
+    url: https://github.com/Zenutrix/IT-Desk/security/advisories/new
+    about: Bitte nicht als öffentliches Issue.
+  - name: Wiki und Anleitungen
+    url: https://schoepf-tirol.at/Project/IT%20Desk/wiki/index.html
+    about: Einrichtung, Server, Sicherung – vielleicht steht die Antwort schon dort.

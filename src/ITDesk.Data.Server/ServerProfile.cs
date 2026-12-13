@@ -18,6 +18,11 @@ public enum TlsMode
     Require,
     /// <summary>Unverschlüsselt – nur für lokale Tests. Inhalte bleiben trotzdem Ende-zu-Ende-verschlüsselt.</summary>
     Disable,
+    /// <summary>
+    /// Verschlüsselt, vertraut wird genau dem einmal bestätigten Zertifikat (Fingerabdruck, siehe <see cref="ServerCertificates"/>).
+    /// Ohne Zertifizierungsstelle und ohne Zertifikat auf den Clients; Name oder IP-Adresse spielen keine Rolle.
+    /// </summary>
+    Pinned,
 }
 
 /// <summary>
@@ -64,8 +69,15 @@ public sealed partial record ServerProfile(string Host, int Port, string Databas
 
     public ServerProfile WithUser(string username) => this with { Username = username };
 
-    private static string TlsText(TlsMode t) => t switch { TlsMode.Require => "require", TlsMode.Disable => "disable", _ => "verify-full" };
-    private static TlsMode ParseTls(string s) => s.ToLowerInvariant() switch { "require" => TlsMode.Require, "disable" => TlsMode.Disable, _ => TlsMode.VerifyFull };
+    private static string TlsText(TlsMode t) => t switch
+    {
+        TlsMode.Require => "require", TlsMode.Disable => "disable", TlsMode.Pinned => "pinned", _ => "verify-full",
+    };
+
+    private static TlsMode ParseTls(string s) => s.ToLowerInvariant() switch
+    {
+        "require" => TlsMode.Require, "disable" => TlsMode.Disable, "pinned" => TlsMode.Pinned, _ => TlsMode.VerifyFull,
+    };
 
     /// <summary>Zulässige Logins: Kleinbuchstaben, Ziffern, Punkt, Bindestrich, Unterstrich; beginnt mit Buchstabe.</summary>
     public static bool IsValidLogin(string? login) => login is not null && LoginRegex().IsMatch(login);

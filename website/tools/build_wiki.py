@@ -4,6 +4,17 @@
 
 Kein Zusatzpaket: Der kleine Umsetzer kennt genau das, was das Wiki nutzt (Überschriften, Absätze, Listen mit
 Einrückung und Kontrollkästchen, Tabellen, Codeblöcke, Code, fett, kursiv, Links). Nach jeder Wiki-Änderung neu ausführen.
+
+Umschalter je Betriebssystem (auf GitHub als normaler Text mit Zwischenüberschriften lesbar):
+
+    ::: os
+    @@ Linux
+    … Markdown für Linux …
+    @@ Windows
+    … Markdown für Windows …
+    :::
+
+Alle Umschalter einer Seite schalten gemeinsam um; die Wahl merkt sich der Browser.
 """
 from __future__ import annotations
 
@@ -80,6 +91,18 @@ def blocks(lines: list[str]) -> str:
         stripped = line.strip()
         if not stripped:
             i += 1
+            continue
+        if stripped == "::: os":
+            i += 1
+            tabs: list[tuple[str, list[str]]] = []
+            while i < len(lines) and lines[i].strip() != ":::":
+                if m := re.match(r"^@@ (.+)$", lines[i].strip()):
+                    tabs.append((m.group(1).strip(), []))
+                elif tabs:
+                    tabs[-1][1].append(lines[i])
+                i += 1
+            i += 1
+            out.append(os_tabs(tabs))
             continue
         if stripped.startswith("```"):
             lang = stripped[3:].strip()
@@ -177,13 +200,32 @@ def blocks(lines: list[str]) -> str:
     return "\n".join(out)
 
 
+def os_tabs(tabs: list[tuple[str, list[str]]]) -> str:
+    """Umschalter Linux/Windows. Ohne JavaScript stehen alle Fassungen mit Überschrift untereinander."""
+    buttons = "".join(
+        f'<button type="button" role="tab" data-os="{slug(name)}" aria-selected="{"true" if n == 0 else "false"}">'
+        f'{OS_ICONS.get(slug(name), "")}{html.escape(name)}</button>' for n, (name, _) in enumerate(tabs))
+    panels = "".join(
+        f'<div class="os-panel" role="tabpanel" data-os="{slug(name)}"><p class="os-label">{html.escape(name)}</p>'
+        f'{blocks(body)}</div>' for name, body in tabs)
+    return f'<div class="os-tabs"><div class="os-bar" role="tablist" aria-label="Anleitung für">{buttons}</div>{panels}</div>'
+
+
+OS_ICONS = {
+    "linux": '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5h16v14H4z"/><path d="m8 10 2.5 2L8 14"/><path d="M12.5 14H16"/></svg>',
+    "windows": '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5.5 11 4.5v7H4z"/><path d="M13 4.2 20 3v8.5h-7z"/><path d="M4 12.5h7v7l-7-1z"/><path d="M13 12.5h7V21l-7-1.2z"/></svg>',
+}
+
+
 GROUPS = [
+    ("Los geht's", ["Erste-Schritte"]),
     ("Server einrichten", ["Linux-Server-einrichten", "Windows-Server-einrichten"]),
     ("Betrieb und Sicherheit", ["Absichern", "Backup-Dienst", "Sicherung-und-Notfall"]),
 ]
 
 # Schlichte Linien-Symbole (24er-Raster, currentColor) für Karten und Seitenkopf
 ICONS = {
+    "Erste-Schritte": '<path d="M5 20V4"/><path d="M5 4h11l-2 4 2 4H5"/>',
     "Linux-Server-einrichten": '<path d="M4 5h16v14H4z"/><path d="m8 10 2.5 2L8 14"/><path d="M12.5 14H16"/>',
     "Windows-Server-einrichten": '<path d="M4 5.5 11 4.5v7H4z"/><path d="M13 4.2 20 3v8.5h-7z"/><path d="M4 12.5h7v7l-7-1z"/><path d="M13 12.5h7V21l-7-1.2z"/>',
     "Absichern": '<path d="M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6z"/><path d="m9 12 2 2 4-4"/>',
@@ -255,13 +297,13 @@ def head(title: str, description: str, url: str, kind: str) -> str:
     <a class="logo" href="../index.html"><img src="../assets/brand/IT-Desk-horizontal-hell.svg" alt="IT-Desk" width="600" height="152"></a>
     <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="main-nav" hidden>Menü <span aria-hidden="true">☰</span></button>
     <nav id="main-nav" aria-label="Hauptnavigation">
-      <a href="../index.html#sicherheit">Sicherheit</a>
+      <a href="../index.html#teams">Für Teams</a>
       <a href="../index.html#funktionen">Funktionen</a>
-      <a href="../index.html#technik">Technik</a>
-      <a href="../index.html#plugins">Plugins</a>
-      <a href="../index.html#download">Download</a>
+      <a href="../index.html#sicherheit">Sicherheit</a>
+      <a href="../index.html#fragen">Fragen</a>
       <a href="index.html" aria-current="true">Wiki</a>
       <a class="gh" href="https://github.com/Zenutrix/IT-Desk">GitHub</a>
+      <a class="nav-dl" href="../download.html">Download</a>
     </nav>
   </div>
 </header>
@@ -283,8 +325,7 @@ def search_box() -> str:
 FOOT = """<footer>
   <div class="wrap">
     <img src="../assets/brand/IT-Desk-horizontal-hell.svg" alt="IT-Desk" width="102" height="26">
-    <span>Quelloffen unter der GPL-3.0 auf <a href="https://github.com/Zenutrix/IT-Desk">GitHub</a>. Das Wiki liegt auch im Repository unter docs/wiki.</span>
-    <a class="credit" href="https://schoepf-tirol.at">By Schoepf-Tirol</a>
+    <span class="made-in"><a href="https://schoepf-tirol.at">By Thomas Schöpf <span class="heart" aria-hidden="true">❤️</span> Tirol</a><span>Ein Produkt aus Österreich. Von IT für IT.</span><span>Quelloffen unter der GPL-3.0 auf <a href="https://github.com/Zenutrix/IT-Desk">GitHub</a>. Wünsche und Fehler: <a href="https://github.com/Zenutrix/IT-Desk/issues/new/choose">Issue anlegen</a>.</span></span>
   </div>
 </footer>
 </body>
@@ -414,7 +455,7 @@ def main() -> int:
         "// Erzeugt von website/tools/build_wiki.py\nwindow.WIKI_INDEX = "
         + json.dumps(index, ensure_ascii=False, separators=(",", ":")) + ";\n", encoding="utf-8", newline="\n")
 
-    urls = [SITE] + [SITE + "wiki/" + page_name(s) for s in stems]
+    urls = [SITE, SITE + "download.html"] + [SITE + "wiki/" + page_name(s) for s in stems]
     sitemap = ('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
                + "".join(f"  <url><loc>{u}</loc></url>\n" for u in urls) + "</urlset>\n")
     (ROOT / "website" / "sitemap.xml").write_text(sitemap, encoding="utf-8", newline="\n")

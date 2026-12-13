@@ -34,13 +34,13 @@
     <a class="logo" href="../index.html"><img src="../assets/brand/IT-Desk-horizontal-hell.svg" alt="IT-Desk" width="600" height="152"></a>
     <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="main-nav" hidden>Menü <span aria-hidden="true">☰</span></button>
     <nav id="main-nav" aria-label="Hauptnavigation">
-      <a href="../index.html#sicherheit">Sicherheit</a>
+      <a href="../index.html#teams">Für Teams</a>
       <a href="../index.html#funktionen">Funktionen</a>
-      <a href="../index.html#technik">Technik</a>
-      <a href="../index.html#plugins">Plugins</a>
-      <a href="../index.html#download">Download</a>
+      <a href="../index.html#sicherheit">Sicherheit</a>
+      <a href="../index.html#fragen">Fragen</a>
       <a href="index.html" aria-current="true">Wiki</a>
       <a class="gh" href="https://github.com/Zenutrix/IT-Desk">GitHub</a>
+      <a class="nav-dl" href="../download.html">Download</a>
     </nav>
   </div>
 </header>
@@ -65,9 +65,13 @@
 <div class="wrap wiki-layout">
     <nav class="wiki-nav" aria-label="Wiki-Seiten">
       <ul><li><a href="index.html"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h10l4 4v12H5z"/><path d="M15 4v4h4"/><path d="M8 12h8M8 16h6"/></svg>Übersicht</a></li></ul>
+      <p>Los geht&#x27;s</p>
+      <ul>
+        <li><a href="Erste-Schritte.html"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20V4"/><path d="M5 4h11l-2 4 2 4H5"/></svg>Erste Schritte</a></li>
+      </ul>
       <p>Server einrichten</p>
       <ul>
-        <li><a href="Linux-Server-einrichten.html"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v14H4z"/><path d="m8 10 2.5 2L8 14"/><path d="M12.5 14H16"/></svg>Linux-Server einrichten (Debian / Ubuntu)</a></li>
+        <li><a href="Linux-Server-einrichten.html"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v14H4z"/><path d="m8 10 2.5 2L8 14"/><path d="M12.5 14H16"/></svg>Linux-Server einrichten (Ubuntu / Debian)</a></li>
         <li><a href="Windows-Server-einrichten.html"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5 11 4.5v7H4z"/><path d="M13 4.2 20 3v8.5h-7z"/><path d="M4 12.5h7v7l-7-1z"/><path d="M13 12.5h7V21l-7-1.2z"/></svg>Windows-Server einrichten</a></li>
       </ul>
       <p>Betrieb und Sicherheit</p>
@@ -80,7 +84,7 @@
   <main id="inhalt" class="wiki-article">
 <p>IT-Desk verschlüsselt alle Inhalte Ende-zu-Ende. Der Server sieht keine Passwörter oder Verbindungsdaten. Trotzdem gehört eine Team-Datenbank abgesichert: Wer sie löschen oder sperren kann, legt dein Team lahm.</p>
 <h2 id="server">Server<a class="anchor" href="#server" aria-label="Link zu diesem Abschnitt">#</a></h2>
-<ul class="checklist"><li><span class="box" aria-hidden="true"></span><div>Datenbank-Port nur aus dem Firmennetz bzw. VPN erreichbar, <strong>nie direkt aus dem Internet</strong></div></li><li><span class="box" aria-hidden="true"></span><div>TLS erzwungen (PostgreSQL <code>hostssl</code>, SQL Server „Verschlüsselung erzwingen“), Clients prüfen das Zertifikat</div></li><li><span class="box" aria-hidden="true"></span><div>SSH nur mit Schlüssel, fail2ban oder vergleichbar</div></li><li><span class="box" aria-hidden="true"></span><div>Automatische Sicherheitsupdates für Betriebssystem und Container-Images (<code>docker compose pull &amp;&amp; docker compose up -d</code>)</div></li><li><span class="box" aria-hidden="true"></span><div>Einrichtungskonto (<code>postgres</code>/<code>sa</code>) nur für Einrichtung und Updates; Passwort im Passwortmanager, nicht in Skripten</div></li></ul>
+<ul class="checklist"><li><span class="box" aria-hidden="true"></span><div>Datenbank-Port nur aus dem Firmennetz bzw. VPN erreichbar, <strong>nie direkt aus dem Internet</strong></div></li><li><span class="box" aria-hidden="true"></span><div>TLS erzwungen (PostgreSQL <code>hostssl</code>, SQL Server „Verschlüsselung erzwingen“), Clients prüfen das Zertifikat (Fingerabdruck oder eigene Zertifizierungsstelle, nie „nicht prüfen“)</div></li><li><span class="box" aria-hidden="true"></span><div>SSH nur mit Schlüssel, fail2ban oder vergleichbar</div></li><li><span class="box" aria-hidden="true"></span><div>Automatische Sicherheitsupdates für Betriebssystem und Container-Images (<code>docker compose pull &amp;&amp; docker compose up -d</code>)</div></li><li><span class="box" aria-hidden="true"></span><div>Einrichtungskonto (<code>postgres</code>/<code>sa</code>) nur für Einrichtung und Updates; Passwort im Passwortmanager, nicht in Skripten</div></li></ul>
 <h2 id="konten-und-rechte-in-it-desk">Konten und Rechte in IT-Desk<a class="anchor" href="#konten-und-rechte-in-it-desk" aria-label="Link zu diesem Abschnitt">#</a></h2>
 <ul class="checklist"><li><span class="box" aria-hidden="true"></span><div>Mindestens zwei Administratoren, damit ein verlorenes Passwort nicht alles sperrt</div></li><li><span class="box" aria-hidden="true"></span><div>Rollen sparsam: „Nur lesen“ für Leute, die nur verbinden</div></li><li><span class="box" aria-hidden="true"></span><div>Ordnerberechtigungen über Gruppen (Team → Berechtigungen)</div></li><li><span class="box" aria-hidden="true"></span><div>Wer geht, wird unter <strong>Team → Benutzer &amp; Rechte</strong> entfernt (der Team-Schlüssel wird dabei automatisch gewechselt)</div></li><li><span class="box" aria-hidden="true"></span><div><strong>Team → Richtlinien:</strong> Höchstalter der Offline-Kopien setzen (z. B. 14 Tage)</div></li><li><span class="box" aria-hidden="true"></span><div><strong>Team → Richtlinien:</strong> Abgleich mit Bitwarden nur erlauben, wenn Team-Passwörter in private Tresore dürfen</div></li><li><span class="box" aria-hidden="true"></span><div>Protokoll regelmäßig ansehen (Team → Protokoll); Sicherungen anderer Administratoren werden ohnehin gemeldet</div></li></ul>
 <h2 id="clients">Clients<a class="anchor" href="#clients" aria-label="Link zu diesem Abschnitt">#</a></h2>
@@ -102,8 +106,7 @@
 <footer>
   <div class="wrap">
     <img src="../assets/brand/IT-Desk-horizontal-hell.svg" alt="IT-Desk" width="102" height="26">
-    <span>Quelloffen unter der GPL-3.0 auf <a href="https://github.com/Zenutrix/IT-Desk">GitHub</a>. Das Wiki liegt auch im Repository unter docs/wiki.</span>
-    <a class="credit" href="https://schoepf-tirol.at">By Schoepf-Tirol</a>
+    <span class="made-in"><a href="https://schoepf-tirol.at">By Thomas Schöpf <span class="heart" aria-hidden="true">❤️</span> Tirol</a><span>Ein Produkt aus Österreich. Von IT für IT.</span><span>Quelloffen unter der GPL-3.0 auf <a href="https://github.com/Zenutrix/IT-Desk">GitHub</a>. Wünsche und Fehler: <a href="https://github.com/Zenutrix/IT-Desk/issues/new/choose">Issue anlegen</a>.</span></span>
   </div>
 </footer>
 </body>

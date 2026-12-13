@@ -417,11 +417,14 @@
                             <StackPanel Classes="ribPanel" Orientation="Horizontal" IsVisible="{Binding IsRibbonHelp}">
                                 <Grid RowDefinitions="*,Auto">
                                     <StackPanel Orientation="Horizontal" Spacing="2">
-                                        <Button Classes="rib" Command="{Binding OpenHelpPageCommand}" CommandParameter="docs" ToolTip.Tip="Anleitungen auf GitHub öffnen">
-                                            <StackPanel><c:IconPath Data="{x:Static c:Icons.Document}" /><TextBlock Text="Dokumentation" /></StackPanel>
+                                        <Button Classes="rib" Command="{Binding OpenHelpPageCommand}" CommandParameter="docs" ToolTip.Tip="Wiki mit Anleitungen im Browser öffnen">
+                                            <StackPanel><c:IconPath Data="{x:Static c:Icons.Document}" /><TextBlock Text="Anleitungen" /></StackPanel>
                                         </Button>
-                                        <Button Classes="rib" Command="{Binding OpenHelpPageCommand}" CommandParameter="issues" ToolTip.Tip="Fehler oder Wunsch auf GitHub melden">
-                                            <StackPanel><c:IconPath Data="{x:Static c:Icons.Warning}" /><TextBlock Text="Fehler melden" /></StackPanel>
+                                        <Button Classes="rib" Command="{Binding OpenHelpPageCommand}" CommandParameter="wish" ToolTip.Tip="Neue Funktion auf GitHub vorschlagen">
+                                            <StackPanel><c:IconPath Data="{x:Static c:Icons.Lightbulb}" /><TextBlock Text="Funktion vorschlagen" /></StackPanel>
+                                        </Button>
+                                        <Button Classes="rib" Command="{Binding OpenHelpPageCommand}" CommandParameter="issues" ToolTip.Tip="Fehler auf GitHub melden">
+                                            <StackPanel><c:IconPath Data="{x:Static c:Icons.Bug}" /><TextBlock Text="Fehler melden" /></StackPanel>
                                         </Button>
                                     </StackPanel>
                                     <TextBlock Grid.Row="1" Classes="ribLabel" Text="Hilfe" />
@@ -442,6 +445,17 @@
                                 <Grid RowDefinitions="*,Auto">
                                     <TextBlock Text="{Binding AppVersion}" Classes="ribInfo" />
                                     <TextBlock Grid.Row="1" Classes="ribLabel" Text="Version" />
+                                </Grid>
+                                <Rectangle Classes="ribSep" />
+                                <Grid RowDefinitions="*,Auto">
+                                    <Button Classes="rib" Command="{Binding OpenHelpPageCommand}" CommandParameter="website" ToolTip.Tip="schoepf-tirol.at/Project/IT Desk im Browser öffnen">
+                                        <StackPanel Spacing="1">
+                                            <TextBlock Text="By Thomas Schöpf ❤ Tirol" FontWeight="SemiBold" />
+                                            <TextBlock Text="schoepf-tirol.at" Classes="muted" FontSize="11" />
+                                            <TextBlock Text="Ein Produkt aus Österreich" Classes="muted" FontSize="11" />
+                                        </StackPanel>
+                                    </Button>
+                                    <TextBlock Grid.Row="1" Classes="ribLabel" Text="Über IT-Desk" />
                                 </Grid>
                             </StackPanel>
                         </Panel>
@@ -525,6 +539,11 @@
 
                     <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,0"
                                Text="Eine .itdesk-Datei ist vollständig verschlüsselt (Argon2id + XChaCha20-Poly1305). Team-Server (PostgreSQL oder SQL Server) verschlüsseln Ende-zu-Ende pro Benutzer." />
+
+                    <Button HorizontalAlignment="Center" Background="Transparent" BorderThickness="0" Padding="8,4" Margin="0,12,0,0"
+                            Command="{Binding OpenHelpPageCommand}" CommandParameter="website" ToolTip.Tip="schoepf-tirol.at im Browser öffnen">
+                        <TextBlock Classes="muted" FontSize="12" Text="By Thomas Schöpf ❤ Tirol · schoepf-tirol.at · Ein Produkt aus Österreich" />
+                    </Button>
                 </StackPanel>
             </ScrollViewer>
 

@@ -3,6 +3,7 @@
              xmlns:vm="using:ITDesk.App.ViewModels"
              xmlns:c="using:ITDesk.App.Controls"
              xmlns:ds="using:ITDesk.Data.Server"
+             xmlns:v="using:ITDesk.App.Views"
              x:Class="ITDesk.App.Views.ServerSetupDialogView"
              x:DataType="vm:ServerSetupDialogViewModel"
              Width="660" Height="600">
@@ -83,6 +84,7 @@
 
                 <!-- Schritt 1: Server -->
                 <StackPanel IsVisible="{Binding IsStepServer}">
+                    <v:ConnectionCodeBox />
                     <TextBlock Classes="formLabel" Text="Datenbankserver" />
                     <ComboBox ItemsSource="{Binding KindOptions}" SelectedItem="{Binding KindOption}" HorizontalAlignment="Stretch">
                         <ComboBox.ItemTemplate>
@@ -231,6 +233,7 @@
                 </StackPanel>
                 <TextBlock Text="{Binding Error}" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" Margin="0,12,0,0"
                            IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <v:CertificateTrustPanel />
             </StackPanel>
         </ScrollViewer>
 

@@ -1,0 +1,42 @@
+name: Funktion vorschlagen
+description: Dir fehlt etwas in IT-Desk? Beschreib, was du brauchst.
+title: "Wunsch: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Danke für deinen Vorschlag! Bitte keine Passwörter, Kundendaten oder internen Adressen eintragen – Issues sind öffentlich.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Was möchtest du erreichen?
+      description: Beschreib die Aufgabe aus deinem Alltag, nicht nur die Lösung. Beispiel – „Ich betreue 40 Kunden und will …“
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Wie stellst du dir das vor?
+      description: Wo in IT-Desk, wie soll es sich verhalten? Gern mit Skizze oder Screenshot (mit erfundenen Daten).
+  - type: dropdown
+    id: area
+    attributes:
+      label: Bereich
+      options:
+        - Sitzungen (RDP, SSH, …)
+        - Team-Server und Rechte
+        - Import und Export
+        - Sicherheit
+        - Oberfläche
+        - Server-Einrichtung und Backup-Dienst
+        - Anderes
+  - type: dropdown
+    id: usage
+    attributes:
+      label: Wie nutzt du IT-Desk?
+      options:
+        - Allein
+        - Im Team (bis 10 Personen)
+        - Im Team (mehr als 10 Personen)
+        - Noch gar nicht, wäre aber Voraussetzung

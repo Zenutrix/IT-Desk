@@ -8,7 +8,7 @@ Bereitgestellt:
 - Indexierbares HTML mit beschreibendem Title, Description und semantischen Abschnitten.
 - Canonical, Open Graph und Social-Media-Vorschau mit vollständigen Zieladressen.
 - JSON-LD für Website, Webseite, Software und öffentliches Quellcode-Repository.
-- Keine erfundenen Bewertungen und kein Download-Angebot für die unveröffentlichte Beta.
+- Keine erfundenen Bewertungen. Download-Seite download.html mit direkten Links auf GitHub Releases (bei jedem Release anpassen, siehe docs/RELEASES.md).
 - Wiki unter wiki/ (Server einrichten, Absichern, Backup-Dienst, Sicherung und Notfall). Erzeugt aus docs/wiki mit
   "python website/tools/build_wiki.py"; nach jeder Wiki-Änderung neu ausführen. Das Skript schreibt auch sitemap.xml.
 - sitemap.xml mit der Produktseite und allen Wiki-Seiten.
@@ -16,7 +16,7 @@ Bereitgestellt:
 - Verlustfrei komprimierte WebP-Screenshots mit festen Bildmaßen und verzögertem Laden.
 
 Veröffentlichung:
-1. index.html, assets/, wiki/, sitemap.xml und llms.txt nach /Project/IT Desk/ kopieren. Groß-/Kleinschreibung und Leerzeichen beibehalten; öffentliche URLs verwenden IT%20Desk.
+1. index.html, download.html, assets/, wiki/, sitemap.xml und llms.txt nach /Project/IT Desk/ kopieren. Groß-/Kleinschreibung und Leerzeichen beibehalten; öffentliche URLs verwenden IT%20Desk.
 2. Auf dem Server HTTPS und eine einzige kanonische Variante sicherstellen. /index.html und Varianten ohne abschließenden Schrägstrich per 301/308 auf die kanonische Adresse leiten. Keine pauschalen Weiterleitungen anderer Projektseiten einrichten.
 3. Die zentrale https://schoepf-tirol.at/robots.txt prüfen. Keine robots.txt in diesem Projektordner erwarten: Crawler lesen sie am Domain-Stamm. Vorhandene Regeln anderer Projekte erhalten. Den Produktpfad samt CSS, JavaScript und Bildern nicht blockieren. Diese Zeile kann in die bestehende Root-Datei aufgenommen werden:
    Sitemap: https://schoepf-tirol.at/Project/IT%20Desk/sitemap.xml

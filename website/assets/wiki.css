@@ -141,3 +141,17 @@
   .wiki-layout { display: block; padding: 0; }
   .wiki-article pre { background: none; color: #000; border: 1px solid #999; }
 }
+
+/* Umschalter Linux / Windows */
+.os-tabs { margin: 0 0 1.5em; border: 1px solid var(--line); border-radius: 12px; background: var(--white); }
+.os-bar { display: none; gap: 4px; padding: 6px; border-bottom: 1px solid var(--line); background: var(--paper); border-radius: 12px 12px 0 0; }
+.os-js .os-bar { display: flex; }
+.os-bar button { display: inline-flex; align-items: center; gap: 8px; font: 600 14px var(--font); color: var(--ink-soft); background: none;
+  border: 1px solid transparent; border-radius: 8px; padding: 7px 14px; cursor: pointer; }
+.os-bar button:hover { color: var(--ink); }
+.os-bar button[aria-selected="true"] { color: var(--ink); background: var(--white); border-color: var(--line); box-shadow: 0 1px 2px #0f22380f; }
+.os-bar button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.os-panel { padding: 18px 20px 2px; }
+.os-js .os-label { display: none; }
+.os-label { font-weight: 700; margin: 0 0 .6em; }
+.os-panel > :last-child { margin-bottom: 1.1em; }

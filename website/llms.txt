@@ -1,6 +1,6 @@
 # IT-Desk
 
-> IT-Desk ist ein quelloffener Remote Connection Manager für Windows, Linux und macOS. Er bündelt RDP, SSH, SFTP, Weboberflächen und weitere Verbindungstypen. Die erste öffentliche Beta ist in Vorbereitung und noch nicht als Download veröffentlicht.
+> IT-Desk ist ein quelloffener Remote Connection Manager für Windows und Linux (macOS folgt). Er bündelt RDP, SSH, SFTP, Weboberflächen und weitere Verbindungstypen. Aktuell ist die Beta 0.3.0-beta.1 kostenlos verfügbar. Ein Produkt aus Österreich, entwickelt in Tirol von Thomas Schöpf.
 
 ## Primäre Quellen
 
@@ -8,6 +8,8 @@
 - [Sicherheitsmodell und Grenzen](https://schoepf-tirol.at/Project/IT%20Desk/#sicherheit): Lokale Verschlüsselung, Schlüsselverwaltung, sichtbare Metadaten und Grenzen.
 - [Quellcode](https://github.com/Zenutrix/IT-Desk): Öffentlicher Code des Projekts.
 - [Plugin-Dokumentation](https://github.com/Zenutrix/IT-Desk/blob/main/docs/PLUGINS.md): Manifestformat und Regeln für Sitzungstypen.
+- [Download](https://schoepf-tirol.at/Project/IT%20Desk/download.html): Installer und Pakete der aktuellen Version.
+- [Wiki](https://schoepf-tirol.at/Project/IT%20Desk/wiki/index.html): Erste Schritte, Server einrichten (Linux und Windows), Absichern, Backup-Dienst, Notfall.
 - [Releases](https://github.com/Zenutrix/IT-Desk/releases): Maßgebliche Quelle für veröffentlichte Downloads.
 
 ## Produktfakten
@@ -19,7 +21,8 @@
 - Import aus Remote Desktop Manager (.rdm) mit Vorschau; Passwörter und Domänen optional aus dem CSV-Export von RDM.
 - Sitzungen lassen sich in eigene Fenster abdocken, etwa auf einen zweiten Bildschirm.
 - Kein Pflichtkonto beim Hersteller, keine Hersteller-Cloud, keine Telemetrie.
-- Einige Sitzungstypen starten unter Linux und macOS extern.
+- Team-Server: geführtes Einrichtungsskript für Ubuntu 24.04/26.04 und Debian 13; Server-Zertifikate werden über einen Verbindungscode mit SHA-256-Fingerabdruck geprüft, ohne Zertifikatsverteilung.
+- Einige Sitzungstypen starten unter Linux extern.
 - Die Beta wurde noch nicht extern sicherheitsgeprüft. Ein kompromittierter, entsperrter Client kann Daten preisgeben. Datenbankbetreiber sehen bestimmte Metadaten und können Daten löschen oder Zugänge sperren.
 
 Diese Datei ist eine ergänzende Orientierung. Aktuelle Angaben und Einschränkungen stehen auf der Produktseite und im Repository.

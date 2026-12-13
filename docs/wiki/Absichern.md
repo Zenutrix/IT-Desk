@@ -5,7 +5,7 @@ gehört eine Team-Datenbank abgesichert: Wer sie löschen oder sperren kann, leg
 
 ## Server
 - [ ] Datenbank-Port nur aus dem Firmennetz bzw. VPN erreichbar, **nie direkt aus dem Internet**
-- [ ] TLS erzwungen (PostgreSQL `hostssl`, SQL Server „Verschlüsselung erzwingen“), Clients prüfen das Zertifikat
+- [ ] TLS erzwungen (PostgreSQL `hostssl`, SQL Server „Verschlüsselung erzwingen“), Clients prüfen das Zertifikat (Fingerabdruck oder eigene Zertifizierungsstelle, nie „nicht prüfen“)
 - [ ] SSH nur mit Schlüssel, fail2ban oder vergleichbar
 - [ ] Automatische Sicherheitsupdates für Betriebssystem und Container-Images (`docker compose pull && docker compose up -d`)
 - [ ] Einrichtungskonto (`postgres`/`sa`) nur für Einrichtung und Updates; Passwort im Passwortmanager, nicht in Skripten

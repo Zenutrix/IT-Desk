@@ -166,6 +166,39 @@ public class SqlDataSourceTests
         Assert.True(string.IsNullOrEmpty(cs.HostNameInCertificate));
     }
 
+    [SqlFact]
+    public async Task Pinned_Certificate_Is_Checked_By_The_Driver()
+    {
+        await using var server = new SqlTestServer();
+        await server.CreateEmptyDatabaseAsync();
+        // Eigener Name (localhost statt 127.0.0.1): Das gemerkte Zertifikat gilt je Server, andere Tests bleiben unberührt.
+        var pinned = server.Setup with { Host = "localhost", Tls = TlsMode.Pinned };
+        ServerCertificates.Forget(pinned);
+
+        // Noch nicht vertraut: keine Verbindung, klare Meldung.
+        var untrusted = await Assert.ThrowsAsync<ServerCertificateException>(() => SqlProvider.Instance.ProbeAsync(pinned, server.SuperPassword));
+        Assert.False(untrusted.Changed);
+
+        var der = await ServerCertificates.FetchAsync(pinned);
+        ServerCertificates.Trust(pinned, der);
+        await using (var db = SqlProvider.Instance.CreateBackend(pinned, server.SuperPassword, "test"))
+        await using (var conn = await db.OpenAsync(default))
+            Assert.Equal(1, await ServerBackend.ScalarAsync<int>(conn, null, "SELECT 1", default));
+
+        // Anderes Zertifikat gemerkt (wie nach einem Austausch auf dem Server): Treiber lehnt ab, die Prüfung erkennt den Wechsel.
+        using var key = System.Security.Cryptography.ECDsa.Create();
+        using var other = new System.Security.Cryptography.X509Certificates.CertificateRequest("CN=anders", key,
+            System.Security.Cryptography.HashAlgorithmName.SHA256).CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+        ServerCertificates.Trust(pinned, other.RawData);
+        await using (var db = SqlProvider.Instance.CreateBackend(pinned, server.SuperPassword, "test"))
+            await Assert.ThrowsAnyAsync<Exception>(async () => { await using var c = await db.OpenAsync(default); });
+        var changed = await ServerCertificates.CheckChangedAsync(pinned);
+        Assert.NotNull(changed);
+        Assert.True(changed.Changed);
+        Assert.Equal(der, changed.Presented);
+        ServerCertificates.Forget(pinned);
+    }
+
     [Fact]
     public void Migration_Batches_Split_On_Go()
     {

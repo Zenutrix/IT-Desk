@@ -104,12 +104,13 @@ Unter Linux z. B. mit `ufw allow from 10.0.0.0/8 to any port 1433 proto tcp`.
 
 ## 4. TLS (Verschlüsselung der Verbindung)
 
-SQL Server verschlüsselt die Verbindung, sobald der Client es verlangt. IT-Desk bietet drei Modi:
+SQL Server verschlüsselt die Verbindung, sobald der Client es verlangt. IT-Desk bietet vier Modi:
 
 | Modus in IT-Desk | Bedeutung |
 |------------------|-----------|
-| **Verschlüsselt, Zertifikat prüfen** (empfohlen) | Das Zertifikat muss zum Servernamen passen und von einer vertrauenswürdigen Zertifizierungsstelle stammen, z. B. der Firmen-CA. |
-| **Verschlüsselt, Zertifikat nicht prüfen** | Verschlüsselt, aber ohne Prüfung. Für das selbstsignierte Standardzertifikat von SQL Server. Schützt nicht gegen einen Angreifer im Netz, der sich als Server ausgibt. |
+| **Verschlüsselt, Zertifikat per Fingerabdruck** (empfohlen) | Funktioniert mit jedem Zertifikat, auch dem selbstsignierten. IT-Desk merkt sich den Fingerabdruck beim ersten Verbinden (aus dem Verbindungscode oder nach doppelter Bestätigung) und verbindet nicht, wenn er sich ändert. Der Treiber prüft dabei das Zertifikat Byte für Byte (`ServerCertificate`). |
+| **Verschlüsselt, Zertifikat über eigene Zertifizierungsstelle** | Das Zertifikat muss zum Servernamen passen und von einer vertrauenswürdigen Zertifizierungsstelle stammen, z. B. der Firmen-CA. |
+| **Verschlüsselt, Zertifikat nicht prüfen** | Schützt nicht gegen einen Angreifer im Netz, der sich als Server ausgibt. Nicht empfohlen. |
 | **Unverschlüsselt** | Nur für Tests auf `localhost`. Die Inhalte bleiben trotzdem Ende-zu-Ende verschlüsselt, aber die Anmeldung ist mitlesbar. |
 
 Eigenes Zertifikat einbinden: **SQL Server-Konfigurations-Manager** → **Protokolle für <Instanz>** → **Eigenschaften** → Registerkarte **Zertifikat**.
@@ -293,7 +294,7 @@ docker compose -f tools/dev-mssql/docker-compose.yml down -v
 |---------|------------------|
 | „Der Datenbankserver … ist nicht erreichbar.“ | Name oder Port falsch, TCP/IP aus, kein fester Port bei benannter Instanz, Firewall. Test mit `Test-NetConnection db01 -Port 1433`. |
 | „Benutzername oder Passwort ist falsch“ beim Einrichtungskonto | Gemischte Authentifizierung aus oder `sa` deaktiviert, siehe Abschnitt 3. |
-| „… Zertifikat ist nicht vertrauenswürdig“ | CA auf dem Client importieren oder Modus „Zertifikat nicht prüfen“ wählen, siehe Abschnitt 4. |
+| „… Zertifikat ist nicht vertrauenswürdig“ | Modus „Fingerabdruck“ wählen oder die CA auf dem Client importieren, siehe Abschnitt 4. |
 | „… ist zu alt; IT-Desk benötigt SQL Server 2016 SP1 oder neuer“ | Server aktualisieren. Bei 2016 das Service Pack 1 oder neuer einspielen. |
 | „… darf keine anlegen (sysadmin nötig – oder das Skript für den DBA)“ | Ein sysadmin-Konto verwenden oder das Skript aus Abschnitt 6. |
 | „IT-Desk ist in der Datenbank … noch nicht eingerichtet“ | Assistent ausführen (Abschnitt 5). |

@@ -25,8 +25,15 @@ public sealed class SqlBackend : ServerBackend
     internal static string ConnectionString(ServerProfile p, string password, string applicationName, string? database = null)
     {
         var b = Builder(p, password, applicationName, database);
+        if (p.Tls == TlsMode.Pinned)
+        {
+            // Angeheftet: SqlClient vergleicht das Zertifikat des Servers byteweise mit der gemerkten Datei. Das ersetzt
+            // die Prüfung von Kette und Name; ein Name im Zertifikat ist dann egal.
+            ServerCertificates.RequireTrusted(p);
+            b.ServerCertificate = ServerCertificates.PathFor(p)!;
+        }
         // Zertifikat weiterhin gegen den eingegebenen Namen prüfen, nicht gegen die ersetzte Adresse.
-        if (DataSourceHost(p.Host) != p.Host && !p.Host.Contains(':')) b.HostNameInCertificate = p.Host;
+        else if (DataSourceHost(p.Host) != p.Host && !p.Host.Contains(':')) b.HostNameInCertificate = p.Host;
         return b.ConnectionString;
     }
 

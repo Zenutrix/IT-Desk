@@ -37,7 +37,7 @@
                                  Foreground="#65B4FF" Background="#1F3A5C" />
                     <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0">
                         <TextBlock Text="{Binding Version}" FontSize="11" Foreground="#6F8AAA" />
-                        <TextBlock Grid.Column="1" Text="by Schoepf-Tirol" FontSize="11" Foreground="#6F8AAA" />
+                        <TextBlock Grid.Column="1" Text="By Thomas Schöpf · Tirol" FontSize="11" Foreground="#6F8AAA" />
                     </Grid>
                 </StackPanel>
             </Grid>

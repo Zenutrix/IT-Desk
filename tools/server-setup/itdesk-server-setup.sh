@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # IT-Desk: Team-Datenbank auf Ubuntu oder Debian einrichten – PostgreSQL oder Microsoft SQL Server in Docker,
-# samt Grundabsicherung des Servers. Anleitung: https://schoepf-tirol.at/Project/IT%20Desk/wiki/Linux-Server-einrichten.html
+# samt Grundabsicherung des Servers. Anleitung: https://it-desk.at/wiki/Linux-Server-einrichten.html
 #
 # Geführt (empfohlen): Das Skript fragt alles Schritt für Schritt ab.
 #   sudo bash itdesk-server-setup.sh

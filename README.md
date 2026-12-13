@@ -8,13 +8,13 @@
 
 > **Status: Beta.** IT-Desk ist nutzbar, aber noch nicht fertig. [Funktion vorschlagen](https://github.com/Zenutrix/IT-Desk/issues/new?template=funktionswunsch.yml) · [Fehler melden](https://github.com/Zenutrix/IT-Desk/issues/new?template=fehler.yml) · Anfragen: [thomas@schoepf-tirol.at](mailto:thomas@schoepf-tirol.at)
 >
-> Ein Produkt aus Österreich, von IT für IT. By Thomas Schöpf ❤️ Tirol · [schoepf-tirol.at](https://schoepf-tirol.at/Project/IT%20Desk/)
+> Ein Produkt aus Österreich, von IT für IT. Website: [it-desk.at](https://it-desk.at/) · By Thomas Schöpf ❤️ Tirol ([schoepf-tirol.at](https://schoepf-tirol.at))
 
 ![IT-Desk Hauptfenster](docs/screenshots/hauptfenster.png)
 
 ## Herunterladen
 
-Die aktuelle Version gibt es auf der [Download-Seite](https://schoepf-tirol.at/Project/IT%20Desk/download.html) und unter [Releases](https://github.com/Zenutrix/IT-Desk/releases). Wie es danach weitergeht: [Erste Schritte](docs/wiki/Erste-Schritte.md).
+Die aktuelle Version gibt es auf der [Download-Seite](https://it-desk.at/download.html) und unter [Releases](https://github.com/Zenutrix/IT-Desk/releases). Wie es danach weitergeht: [Erste Schritte](docs/wiki/Erste-Schritte.md).
 
 | System | Datei | Hinweis |
 |---|---|---|

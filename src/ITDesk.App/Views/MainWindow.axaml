@@ -448,10 +448,10 @@
                                 </Grid>
                                 <Rectangle Classes="ribSep" />
                                 <Grid RowDefinitions="*,Auto">
-                                    <Button Classes="rib" Command="{Binding OpenHelpPageCommand}" CommandParameter="website" ToolTip.Tip="schoepf-tirol.at/Project/IT Desk im Browser öffnen">
+                                    <Button Classes="rib" Command="{Binding OpenHelpPageCommand}" CommandParameter="website" ToolTip.Tip="it-desk.at im Browser öffnen">
                                         <StackPanel Spacing="1">
                                             <TextBlock Text="By Thomas Schöpf ❤ Tirol" FontWeight="SemiBold" />
-                                            <TextBlock Text="schoepf-tirol.at" Classes="muted" FontSize="11" />
+                                            <TextBlock Text="it-desk.at" Classes="muted" FontSize="11" />
                                             <TextBlock Text="Ein Produkt aus Österreich" Classes="muted" FontSize="11" />
                                         </StackPanel>
                                     </Button>
@@ -541,7 +541,7 @@
                                Text="Eine .itdesk-Datei ist vollständig verschlüsselt (Argon2id + XChaCha20-Poly1305). Team-Server (PostgreSQL oder SQL Server) verschlüsseln Ende-zu-Ende pro Benutzer." />
 
                     <Button HorizontalAlignment="Center" Background="Transparent" BorderThickness="0" Padding="8,4" Margin="0,12,0,0"
-                            Command="{Binding OpenHelpPageCommand}" CommandParameter="website" ToolTip.Tip="schoepf-tirol.at im Browser öffnen">
+                            Command="{Binding OpenHelpPageCommand}" CommandParameter="author" ToolTip.Tip="schoepf-tirol.at im Browser öffnen">
                         <TextBlock Classes="muted" FontSize="12" Text="By Thomas Schöpf ❤ Tirol · schoepf-tirol.at · Ein Produkt aus Österreich" />
                     </Button>
                 </StackPanel>

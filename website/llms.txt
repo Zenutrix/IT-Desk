@@ -4,12 +4,12 @@
 
 ## Primäre Quellen
 
-- [Produkt und aktueller Stand](https://schoepf-tirol.at/Project/IT%20Desk/): Funktionen, Plattformen und Verfügbarkeit.
-- [Sicherheitsmodell und Grenzen](https://schoepf-tirol.at/Project/IT%20Desk/#sicherheit): Lokale Verschlüsselung, Schlüsselverwaltung, sichtbare Metadaten und Grenzen.
+- [Produkt und aktueller Stand](https://it-desk.at/): Funktionen, Plattformen und Verfügbarkeit.
+- [Sicherheitsmodell und Grenzen](https://it-desk.at/#sicherheit): Lokale Verschlüsselung, Schlüsselverwaltung, sichtbare Metadaten und Grenzen.
 - [Quellcode](https://github.com/Zenutrix/IT-Desk): Öffentlicher Code des Projekts.
 - [Plugin-Dokumentation](https://github.com/Zenutrix/IT-Desk/blob/main/docs/PLUGINS.md): Manifestformat und Regeln für Sitzungstypen.
-- [Download](https://schoepf-tirol.at/Project/IT%20Desk/download.html): Installer und Pakete der aktuellen Version.
-- [Wiki](https://schoepf-tirol.at/Project/IT%20Desk/wiki/index.html): Erste Schritte, Server einrichten (Linux und Windows), Absichern, Backup-Dienst, Notfall.
+- [Download](https://it-desk.at/download.html): Installer und Pakete der aktuellen Version.
+- [Wiki](https://it-desk.at/wiki/index.html): Erste Schritte, Server einrichten (Linux und Windows), Absichern, Backup-Dienst, Notfall.
 - [Releases](https://github.com/Zenutrix/IT-Desk/releases): Maßgebliche Quelle für veröffentlichte Downloads.
 
 ## Produktfakten

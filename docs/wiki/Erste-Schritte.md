@@ -16,7 +16,7 @@ Du kannst später wechseln: Eine Datei lässt sich als Sicherung in eine neue Te
 
 ### Schritt 1: IT-Desk installieren
 
-Die neueste Version liegt auf der [Download-Seite](https://schoepf-tirol.at/Project/IT%20Desk/download.html) bzw. direkt
+Die neueste Version liegt auf der [Download-Seite](https://it-desk.at/download.html) bzw. direkt
 unter [GitHub Releases](https://github.com/Zenutrix/IT-Desk/releases).
 
 ::: os

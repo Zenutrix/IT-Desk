@@ -974,7 +974,7 @@ public sealed partial class ServerUsersDialogViewModel : DialogViewModel
     private readonly Func<string, Task>? _copyPlain;
 
     /// <summary>Download-Seite für Einladungen.</summary>
-    public const string DownloadUrl = "https://schoepf-tirol.at/Project/IT%20Desk/download.html";
+    public const string DownloadUrl = "https://it-desk.at/download.html";
 
     public ServerUsersDialogViewModel(ServerDataSource source, Func<string?, Task> copy, Func<string, Task>? copyPlain = null)
     {

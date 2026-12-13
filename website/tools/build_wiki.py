@@ -28,7 +28,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "docs" / "wiki"
 OUT = ROOT / "website" / "wiki"
-SITE = "https://schoepf-tirol.at/Project/IT%20Desk/"
+SITE = "https://it-desk.at/"
 REPO = "https://github.com/Zenutrix/IT-Desk/blob/main/"
 
 # Reihenfolge in der Seitenleiste

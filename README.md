@@ -6,7 +6,7 @@
 
 **IT-Desk** ist ein quelloffener Remote-Connection-Manager für Windows, macOS und Linux. Du organisierst RDP-, SSH-, Web- und viele weitere Sitzungen in Ordnern und öffnest sie direkt in Tabs. Die Daten liegen in einer verschlüsselten `.itdesk`-Datei oder im Team auf PostgreSQL bzw. Microsoft SQL Server, Ende-zu-Ende verschlüsselt und mit lokaler Kopie für den Offline-Betrieb.
 
-> **Status: Beta.** IT-Desk ist nutzbar, aber noch nicht fertig. [Funktion vorschlagen](https://github.com/Zenutrix/IT-Desk/issues/new?template=funktionswunsch.yml) · [Fehler melden](https://github.com/Zenutrix/IT-Desk/issues/new?template=fehler.yml) · Anfragen: [thomas@schoepf-tirol.at](mailto:thomas@schoepf-tirol.at)
+> **Status: Beta.** IT-Desk ist nutzbar, aber noch nicht fertig. [Funktion vorschlagen](https://github.com/Zenutrix/IT-Desk/issues/new?template=funktionswunsch.yml) · [Fehler melden](https://github.com/Zenutrix/IT-Desk/issues/new?template=fehler.yml) · Anfragen: [thomas@it-desk.at](mailto:thomas@it-desk.at)
 >
 > Ein Produkt aus Österreich, von IT für IT. Website: [it-desk.at](https://it-desk.at/) · By Thomas Schöpf ❤️ Tirol ([schoepf-tirol.at](https://schoepf-tirol.at))
 

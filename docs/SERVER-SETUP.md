@@ -294,17 +294,24 @@ Die Inhalte sind ohnehin Ende-zu-Ende verschlüsselt. TLS schützt zusätzlich:
 - die Metadaten,
 - den Server vor untergeschobenen Gegenstellen.
 
-IT-Desk kennt drei Modi:
+IT-Desk kennt vier Modi:
 
 | Modus in IT-Desk | Bedeutung |
 |------------------|-----------|
-| **Verschlüsselt, Zertifikat prüfen** (Standard) | Zertifikat muss gültig sein und zum Servernamen passen. |
-| Verschlüsselt, Zertifikat nicht prüfen | Für selbstsignierte Zertifikate im internen Netz. Schützt nicht vor Man-in-the-Middle. |
+| **Verschlüsselt, Zertifikat per Fingerabdruck** (empfohlen, Standard) | Funktioniert mit jedem Zertifikat, auch selbstsigniert. IT-Desk merkt sich den SHA-256-Fingerabdruck beim ersten Verbinden (aus dem Verbindungscode oder nach doppelter Bestätigung) und verbindet nicht, wenn er sich ändert. Nichts auf den Clients zu verteilen. |
+| Verschlüsselt, Zertifikat über eigene Zertifizierungsstelle | Zertifikat muss von einer auf dem Client vertrauenswürdigen CA stammen und zum Servernamen passen. |
+| Verschlüsselt, Zertifikat nicht prüfen | Schützt nicht vor einem Angreifer, der sich als Server ausgibt. Nicht empfohlen. |
 | Unverschlüsselt | Nur für Tests auf `localhost`. |
 
-**Empfohlen:** ein Zertifikat der internen Firmen-CA für den DNS-Namen des Servers, z. B. `db01.firma.local`.
+Fingerabdruck eines Zertifikats auf dem Server anzeigen (zum Vergleichen mit der Anzeige in IT-Desk):
 
-- Die CA ist auf den Clients in der Regel schon vertrauenswürdig (Gruppenrichtlinie). Dann funktioniert der Standardmodus ohne Weiteres.
+```bash
+openssl x509 -in server.crt -noout -fingerprint -sha256
+```
+
+Mit eigener Firmen-CA: ein Zertifikat für den DNS-Namen des Servers, z. B. `db01.firma.local`.
+
+- Die CA ist auf den Clients in der Regel schon vertrauenswürdig (Gruppenrichtlinie).
 - In `postgresql.conf`:
   ```ini
   ssl = on
@@ -321,7 +328,7 @@ openssl req -new -x509 -days 825 -nodes -subj "/CN=db01.firma.local" \
 chmod 600 server.key
 ```
 
-Damit der Standardmodus („Zertifikat prüfen“) funktioniert, `server.crt` auf den Clients als vertrauenswürdige Stammzertifizierungsstelle importieren. Andernfalls den Modus „nicht prüfen“ wählen.
+Ein selbstsigniertes Zertifikat genügt für den Modus „Fingerabdruck“. Mit `-days 3650` hält es zehn Jahre; ein neues Zertifikat hat einen neuen Fingerabdruck, den jeder Client einmal bestätigen muss.
 
 ---
 
@@ -570,7 +577,8 @@ docker compose -f tools/dev-postgres/docker-compose.yml down -v
 |---------|------------------|
 | „Der Datenbankserver … ist nicht erreichbar.“ | Name/Port falsch, Dienst aus, Firewall, `listen_addresses`. Test mit `Test-NetConnection db01 -Port 5432`. |
 | „Der Server lässt diese Anmeldung nicht zu (pg_hba.conf)“ | Kein passender `hostssl`-/`host`-Eintrag für Netz, Datenbank oder Benutzer, siehe Abschnitt 3. |
-| „Die verschlüsselte Verbindung … Zertifikat ist nicht vertrauenswürdig“ | CA auf dem Client importieren oder Modus „Zertifikat nicht prüfen“ wählen, siehe Abschnitt 4. |
+| „Die verschlüsselte Verbindung … Zertifikat ist nicht vertrauenswürdig“ | Modus „Fingerabdruck“ wählen oder die CA auf dem Client importieren, siehe Abschnitt 4. |
+| „Das Zertifikat des Servers hat sich geändert“ | Nur bestätigen, wenn das Zertifikat bewusst getauscht wurde (Fingerabdruck auf dem Server vergleichen). Sonst nicht verbinden. |
 | „… unterstützt keine verschlüsselte Verbindung (TLS)“ | `ssl = on` fehlt. Nur für Tests: Modus „Unverschlüsselt“. |
 | „IT-Desk ist in der Datenbank … noch nicht eingerichtet“ | Assistent ausführen (Abschnitt 5). |
 | „Für das Konto … ist in IT-Desk noch kein Zugang eingerichtet“ | Das Datenbank-Konto existiert, wurde aber nicht über IT-Desk angelegt. Ein Administrator legt den Benutzer unter Benutzer & Rechte an. |

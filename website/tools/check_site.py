@@ -15,14 +15,17 @@ from urllib.parse import unquote, urlsplit
 from xml.etree import ElementTree
 
 
+# Weitere Seiten neben der Produktseite (stehen auch in der Sitemap)
+SUBPAGES = ["download.html"]
 VOID = set("area base br col embed hr img input link meta param source track wbr".split())
 CSS_URL = re.compile(r"url\(\s*['\"]?([^'\")]+)['\"]?\s*\)", re.I)
 
 
 class SiteAudit(HTMLParser):
-    def __init__(self, root):
+    def __init__(self, root, page="index.html"):
         super().__init__(convert_charrefs=True)
         self.root = root
+        self.page = page
         self.errors = []
         self.stack = []
         self.ids = []
@@ -66,7 +69,7 @@ class SiteAudit(HTMLParser):
 
     def handle_starttag(self, tag, attributes):
         attrs = dict(attributes)
-        label = f"index.html:{self.getpos()[0]} <{tag}>"
+        label = f"{self.page}:{self.getpos()[0]} <{tag}>"
         if tag not in VOID:
             self.stack.append(tag)
         if tag == "h1":
@@ -122,7 +125,7 @@ class SiteAudit(HTMLParser):
             target.append("".join(self.chunks))
             self.capture = None
         if not self.stack or self.stack[-1] != tag:
-            self.error(f"index.html:{self.getpos()[0]}: unexpected </{tag}>, open stack: {self.stack[-4:]}")
+            self.error(f"{self.page}:{self.getpos()[0]}: unexpected </{tag}>, open stack: {self.stack[-4:]}")
         else:
             self.stack.pop()
 
@@ -160,15 +163,17 @@ class SiteAudit(HTMLParser):
         parsed = urlsplit(canonical)
         if parsed.scheme != "https" or not parsed.netloc or parsed.fragment or parsed.query:
             self.error("Canonical must be an absolute HTTPS URL without query/fragment")
+        if self.page != "index.html":
+            return  # Sitemap und JSON-LD gehören zur Produktseite
         try:
             locs = [node.text for node in ElementTree.parse(self.root / "sitemap.xml").iter()
                     if node.tag.endswith("}loc") or node.tag == "loc"]
-            # Produktseite zuerst, danach nur Wiki-Seiten, die es auch als Datei gibt (wiki/ = wiki/index.html)
+            # Produktseite zuerst, danach Download-Seite und Wiki-Seiten, die es auch als Datei gibt (wiki/ = wiki/index.html)
             if not locs or locs[0] != canonical:
                 self.error(f"Sitemap must start with the canonical product page: {locs}")
             for loc in locs[1:]:
                 rel = loc[len(canonical):] if loc.startswith(canonical) else ""
-                if not rel.startswith("wiki/"):
+                if not (rel.startswith("wiki/") or rel in SUBPAGES):
                     self.error(f"Unexpected sitemap URL: {loc}")
                 elif not (self.root / (rel + "index.html" if rel.endswith("/") else rel)).is_file():
                     self.error(f"Sitemap URL without file: {loc}")
@@ -189,16 +194,21 @@ class SiteAudit(HTMLParser):
 
 def main():
     root = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path(__file__).resolve().parents[1]
-    audit = SiteAudit(root)
-    try:
-        audit.feed((root / "index.html").read_text(encoding="utf-8-sig"))
-        audit.close()
-        audit.finish()
-    except (OSError, ValueError) as error:
-        audit.error(str(error))
-    if audit.errors:
+    errors = []
+    for page in ["index.html", *SUBPAGES]:
+        current = SiteAudit(root, page)
+        try:
+            current.feed((root / page).read_text(encoding="utf-8-sig"))
+            current.close()
+            current.finish()
+        except (OSError, ValueError) as error:
+            current.error(str(error))
+        errors += current.errors
+        if page == "index.html":
+            audit = current
+    if errors:
         print("FAIL: static site checks")
-        for error in audit.errors:
+        for error in errors:
             print(f"  - {error}")
         return 1
     print(f"PASS: HTML nesting, {len(audit.ids)} unique IDs, internal hash targets, one H1,")

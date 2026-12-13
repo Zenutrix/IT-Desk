@@ -1362,7 +1362,8 @@ public partial class MainViewModel : ViewModelBase
     private async Task ManageServerUsers()
     {
         if (_source is not ServerDataSource pg) return;
-        await ShowDialogAsync(new ServerUsersDialogViewModel(pg, async pw => { if (pw is not null) await CopySensitiveAsync(pw); }));
+        await ShowDialogAsync(new ServerUsersDialogViewModel(pg, async pw => { if (pw is not null) await CopySensitiveAsync(pw); },
+            text => CopyPlain(text, "Einladung")));
         UpdateSourceState();
     }
 

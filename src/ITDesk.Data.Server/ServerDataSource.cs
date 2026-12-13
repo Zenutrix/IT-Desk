@@ -477,6 +477,8 @@ public sealed class ServerDataSource : IDataSource, IDeferredSync
             }
             catch (Exception ex) when ((ex is ServerUnreachableException || db.IsConnectionProblem(ex)) && cache.ReadKeys() is not null)
             {
+                // Erreichbar, aber mit anderem Zertifikat: nicht still offline weiterarbeiten, sondern deutlich melden.
+                if (ex is not ServerUnreachableException && await ServerCertificates.CheckChangedAsync(profile, ct) is { } changed) throw changed;
                 (userKey, vault, keys, admins) = await UnlockOfflineAsync(cache, profile, password, ct);
                 EnforceOfflinePolicy(cache, vault);
                 state = DataSourceState.Offline;
@@ -514,6 +516,9 @@ public sealed class ServerDataSource : IDataSource, IDeferredSync
         catch (Exception ex)
         {
             var translated = db.Translate(ex);
+            if (profile.Tls == TlsMode.Pinned && ex is not ServerCertificateException && db.IsConnectionProblem(ex)
+                && await ServerCertificates.CheckChangedAsync(profile, ct) is { } changed)
+                translated = changed;
             if (source is not null) await source.DisposeAsync();
             else
             {

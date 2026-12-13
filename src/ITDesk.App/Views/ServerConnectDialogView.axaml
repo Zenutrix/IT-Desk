@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ITDesk.App.ViewModels"
              xmlns:c="using:ITDesk.App.Controls"
+             xmlns:v="using:ITDesk.App.Views"
              x:Class="ITDesk.App.Views.ServerConnectDialogView"
              x:DataType="vm:ServerConnectDialogViewModel"
              Width="500">
@@ -15,6 +16,8 @@
         </StackPanel>
         <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="32,2,0,0"
                    Text="{Binding ConnectIntro}" />
+
+        <v:ConnectionCodeBox IsVisible="{Binding !HasPreset}" />
 
         <TextBlock Classes="formLabel" Text="Datenbankserver" />
         <ComboBox ItemsSource="{Binding KindOptions}" SelectedItem="{Binding KindOption}" HorizontalAlignment="Stretch">
@@ -70,6 +73,8 @@
 
         <TextBlock Text="{Binding Error}" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" Margin="0,12,0,0"
                    IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+        <v:CertificateTrustPanel />
 
         <!-- Team-Schlüssel nicht über die Schlüsselkette bestätigt: nur auf ausdrücklichen Wunsch neu vertrauen -->
         <Border IsVisible="{Binding KeyChanged}" Margin="0,12,0,0" Padding="12" CornerRadius="6"

@@ -13,8 +13,11 @@ public partial class MainViewModel
     public const string TabTools = "tools";
     public const string TabHelp = "help";
 
-    private const string DocsUrl = "https://github.com/Zenutrix/IT-Desk/tree/main/docs";
-    private const string IssuesUrl = "https://github.com/Zenutrix/IT-Desk/issues";
+    private const string DocsUrl = "https://it-desk.at/wiki/index.html";
+    private const string IssuesUrl = "https://github.com/Zenutrix/IT-Desk/issues/new?template=fehler.yml";
+    private const string WishUrl = "https://github.com/Zenutrix/IT-Desk/issues/new?template=funktionswunsch.yml";
+    private const string WebsiteUrl = "https://it-desk.at/";
+    private const string AuthorUrl = "https://schoepf-tirol.at";
 
     private string _ribbonTab = TabStart;
 
@@ -81,7 +84,7 @@ public partial class MainViewModel
     private void OpenHelpPage(string? which)
     {
         // Nur feste Adressen, nie etwas aus dem Parameter selbst öffnen
-        var url = which switch { "docs" => DocsUrl, "issues" => IssuesUrl, _ => null };
+        var url = which switch { "docs" => DocsUrl, "issues" => IssuesUrl, "wish" => WishUrl, "website" => WebsiteUrl, "author" => AuthorUrl, _ => null };
         if (url is null) return;
         try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
         catch (Exception ex) { StatusText = $"Browser ließ sich nicht öffnen: {ex.Message}"; }

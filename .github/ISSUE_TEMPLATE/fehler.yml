@@ -1,0 +1,50 @@
+name: Fehler melden
+description: Etwas funktioniert nicht wie erwartet.
+title: "Fehler: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Sicherheitslücke gefunden? Bitte **nicht** hier melden, sondern vertraulich über „Security → Report a vulnerability“.
+        Bitte keine Passwörter, Kundendaten oder internen Adressen eintragen – Issues sind öffentlich.
+  - type: textarea
+    id: what
+    attributes:
+      label: Was ist passiert?
+      description: Was hast du gemacht, was hast du erwartet, was kam stattdessen? Fehlermeldung bitte wörtlich.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Wie lässt es sich nachstellen?
+      placeholder: |
+        1. …
+        2. …
+  - type: input
+    id: version
+    attributes:
+      label: IT-Desk-Version
+      description: Steht in IT-Desk im Reiter „Hilfe“ unter „Version“.
+      placeholder: 0.3.0-beta.1
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Betriebssystem
+      options:
+        - Windows 11
+        - Windows 10
+        - Linux
+        - macOS
+  - type: dropdown
+    id: source
+    attributes:
+      label: Datenquelle
+      options:
+        - Lokale Datei
+        - PostgreSQL
+        - SQL Server
+        - Betrifft keine Datenquelle

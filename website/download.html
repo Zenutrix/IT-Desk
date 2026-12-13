@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IT-Desk herunterladen | Windows und Linux</title>
+<meta name="description" content="IT-Desk 0.3.0-beta.1 kostenlos herunterladen: Installer für Windows, portable ZIP, Linux-Paket, Einrichtungsskript für den Team-Server und Backup-Dienst. Direkt von GitHub, mit Prüfsummen.">
+<link rel="canonical" href="https://it-desk.at/download.html">
+<meta name="robots" content="index, follow">
+<meta property="og:title" content="IT-Desk herunterladen">
+<meta property="og:description" content="Installer für Windows, Linux-Paket, Server-Skript und Backup-Dienst. Kostenlos und quelloffen.">
+<meta property="og:url" content="https://it-desk.at/download.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="IT-Desk">
+<meta property="og:locale" content="de_AT">
+<meta property="og:image" content="https://it-desk.at/assets/brand/social.png">
+<meta name="theme-color" content="#0C1828">
+<link rel="icon" type="image/png" href="assets/brand/favicon-64.png">
+<link rel="apple-touch-icon" href="assets/brand/apple-touch-icon.png">
+<link rel="preload" href="assets/fonts/inter-regular.woff" as="font" type="font/woff" crossorigin>
+<!-- Alles liegt in diesem Ordner: keine externen Schriften, Skripte, Cookies oder Tracker.
+     Die Download-Knöpfe zeigen direkt auf GitHub Releases. Bei jedem Release Version und Größen anpassen (docs/RELEASES.md). -->
+<link rel="stylesheet" href="assets/base.css">
+<link rel="stylesheet" href="assets/design.css">
+<script src="assets/interactions.js" defer></script>
+</head>
+<body class="dl-page">
+<a class="skip" href="#inhalt">Zum Inhalt springen</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="logo" href="index.html"><img src="assets/brand/IT-Desk-horizontal-hell.svg" alt="IT-Desk" width="600" height="152"></a>
+    <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="main-nav" hidden>Menü <span aria-hidden="true">☰</span></button>
+    <nav id="main-nav" aria-label="Hauptnavigation">
+      <a href="index.html#teams">Für Teams</a>
+      <a href="index.html#funktionen">Funktionen</a>
+      <a href="index.html#sicherheit">Sicherheit</a>
+      <a href="index.html#fragen">Fragen</a>
+      <a href="wiki/index.html">Wiki</a>
+      <a class="gh" href="https://github.com/Zenutrix/IT-Desk">GitHub</a>
+      <a class="nav-dl" href="download.html" aria-current="page">Download</a>
+    </nav>
+  </div>
+</header>
+
+<main id="inhalt">
+  <div class="hero">
+    <div class="wrap">
+      <p class="eyebrow">Kostenlos, ohne Registrierung</p>
+      <h1>Download<span>.</span></h1>
+      <p class="dl-version">Aktuelle Version: <b>0.3.0-beta.1</b> (Beta, 13. Dezember 2026) · <a href="https://github.com/Zenutrix/IT-Desk/releases/tag/v0.3.0-beta.1">Was ist neu?</a></p>
+    </div>
+  </div>
+
+  <section class="dl-section" aria-labelledby="app-titel">
+    <div class="wrap">
+      <h2 id="app-titel">IT-Desk für deinen Arbeitsplatz</h2>
+      <p>Die Dateien kommen direkt von GitHub. Updates installiert IT-Desk danach selbst, geprüft mit einer digitalen Signatur.</p>
+      <div class="dl-cards">
+        <div class="dl-card">
+          <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5 11 4.5v7H4z"/><path d="M13 4.2 20 3v8.5h-7z"/><path d="M4 12.5h7v7l-7-1z"/><path d="M13 12.5h7V21l-7-1.2z"/></svg>Windows</h3>
+          <p>Für Windows 10 und 11 (64 Bit). Installiert für deinen Benutzer, ohne Adminrechte.</p>
+          <a class="btn primary" href="https://github.com/Zenutrix/IT-Desk/releases/download/v0.3.0-beta.1/ITDesk-0.3.0-beta.1-win-x64-Setup.exe">Installer herunterladen <small>47 MB</small></a>
+          <a class="btn" href="https://github.com/Zenutrix/IT-Desk/releases/download/v0.3.0-beta.1/ITDesk-0.3.0-beta.1-win-x64.zip">Portabel als ZIP <small>37 MB</small></a>
+          <ul>
+            <li>Meldet Windows „Der Computer wurde durch Windows geschützt“: <b>Weitere Informationen → Trotzdem ausführen</b>. Der Installer ist noch nicht mit einem Firmenzertifikat signiert.</li>
+            <li>Ohne Rückfragen, etwa für die Softwareverteilung: <code>ITDesk-0.3.0-beta.1-win-x64-Setup.exe --silent</code></li>
+          </ul>
+        </div>
+        <div class="dl-card">
+          <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z"/><path d="m8 10 2.5 2L8 14"/><path d="M12.5 14H16"/></svg>Linux</h3>
+          <p>Für aktuelle 64-Bit-Distributionen mit grafischer Oberfläche.</p>
+          <a class="btn primary" href="https://github.com/Zenutrix/IT-Desk/releases/download/v0.3.0-beta.1/ITDesk-0.3.0-beta.1-linux-x64.tar.gz">Paket herunterladen <small>35 MB</small></a>
+          <p>Oder im Terminal herunterladen, entpacken und starten:</p>
+<pre class="cmd">mkdir -p ~/it-desk &amp;&amp; cd ~/it-desk
+curl -fsSL https://github.com/Zenutrix/IT-Desk/releases/download/v0.3.0-beta.1/ITDesk-0.3.0-beta.1-linux-x64.tar.gz | tar -xz
+./ITDesk</pre>
+        </div>
+        <div class="dl-card soon">
+          <h3>macOS</h3>
+          <p>Das Paket für Apple Silicon folgt. Über <a href="https://github.com/Zenutrix/IT-Desk">GitHub</a> → „Watch“ → „Releases“ bekommst du eine Nachricht.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="dl-section" aria-labelledby="server-titel">
+    <div class="wrap">
+      <h2 id="server-titel">Für den Team-Server</h2>
+      <p>Allein brauchst du keinen Server. Im Team richtet ein Skript die Datenbank auf Ubuntu 24.04, Ubuntu 26.04 oder Debian 13 ein, Schritt für Schritt in Dialogen. Auf dem Server eingeben:</p>
+<pre class="cmd">curl -fsSLO https://github.com/Zenutrix/IT-Desk/releases/download/channel-beta/itdesk-server-setup.sh
+sudo bash itdesk-server-setup.sh</pre>
+      <p>Jede Frage erklärt: <a href="wiki/Linux-Server-einrichten.html">Linux-Server einrichten</a>. Für Windows Server: <a href="wiki/Windows-Server-einrichten.html">Windows-Server einrichten</a>.</p>
+      <div class="dl-cards spaced">
+        <div class="dl-card">
+          <h3>Backup-Dienst</h3>
+          <p>Sichert die Team-Datenbank nach Zeitplan in einen Ordner, per SFTP oder FTP und meldet Fehler dem ganzen Team. Für den Datenbankserver.</p>
+          <a class="btn" href="https://github.com/Zenutrix/IT-Desk/releases/download/v0.3.0-beta.1/itdesk-backup-service-0.3.0-beta.1-linux-x64.tar.gz">Linux <small>13 MB</small></a>
+          <a class="btn" href="https://github.com/Zenutrix/IT-Desk/releases/download/v0.3.0-beta.1/itdesk-backup-service-0.3.0-beta.1-win-x64.zip">Windows <small>14 MB</small></a>
+          <p>Anleitung: <a href="wiki/Backup-Dienst.html">Backup-Dienst</a></p>
+        </div>
+        <div class="dl-card">
+          <h3>Download prüfen</h3>
+          <p>Jede Datei hat eine SHA-256-Prüfsumme in <a href="https://github.com/Zenutrix/IT-Desk/releases/download/v0.3.0-beta.1/SHA256SUMS.txt">SHA256SUMS.txt</a>. Vergleichen:</p>
+<pre class="cmd">Get-FileHash .\ITDesk-0.3.0-beta.1-win-x64-Setup.exe   # Windows
+sha256sum ITDesk-0.3.0-beta.1-linux-x64.tar.gz          # Linux</pre>
+          <p>Gebaut wird jedes Release öffentlich auf GitHub aus dem Quellcode.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="dl-section" aria-labelledby="weiter-titel">
+    <div class="wrap">
+      <h2 id="weiter-titel">Und dann?</h2>
+      <p>Die <a href="wiki/Erste-Schritte.html">ersten Schritte</a> führen dich von der Installation bis zur geprüften Sicherung, allein oder im Team. Alle Versionen und Änderungen stehen unter <a href="https://github.com/Zenutrix/IT-Desk/releases">GitHub Releases</a>. Dir fehlt etwas? <a href="https://github.com/Zenutrix/IT-Desk/issues/new?template=funktionswunsch.yml">Funktion vorschlagen</a> oder per E-Mail an <a href="mailto:thomas@it-desk.at?subject=IT-Desk%3A%20Anfrage">thomas@it-desk.at</a>.</p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <img src="assets/brand/IT-Desk-horizontal-hell.svg" alt="IT-Desk" width="102" height="26">
+    <span class="made-in"><a href="https://schoepf-tirol.at">By Thomas Schöpf <span class="heart" aria-hidden="true">❤️</span> Tirol</a><span>Ein Produkt aus Österreich. Von IT für IT.</span><span>Quelloffen unter der GPL-3.0 auf <a href="https://github.com/Zenutrix/IT-Desk">GitHub</a>.</span></span>
+  </div>
+</footer>
+</body>
+</html>

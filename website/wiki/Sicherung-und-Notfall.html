@@ -5,15 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sicherung und Notfall | IT-Desk-Wiki</title>
 <meta name="description" content="Mit dem Linux-Skript eingerichtet (Sicherungen unter /var/backups/itdesk):">
-<link rel="canonical" href="https://schoepf-tirol.at/Project/IT%20Desk/wiki/Sicherung-und-Notfall.html">
+<link rel="canonical" href="https://it-desk.at/wiki/Sicherung-und-Notfall.html">
 <meta name="robots" content="index, follow">
 <meta property="og:title" content="Sicherung und Notfall | IT-Desk-Wiki">
 <meta property="og:description" content="Mit dem Linux-Skript eingerichtet (Sicherungen unter /var/backups/itdesk):">
-<meta property="og:url" content="https://schoepf-tirol.at/Project/IT%20Desk/wiki/Sicherung-und-Notfall.html">
+<meta property="og:url" content="https://it-desk.at/wiki/Sicherung-und-Notfall.html">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="IT-Desk">
 <meta property="og:locale" content="de_AT">
-<meta property="og:image" content="https://schoepf-tirol.at/Project/IT%20Desk/assets/brand/social.png">
+<meta property="og:image" content="https://it-desk.at/assets/brand/social.png">
 <meta name="theme-color" content="#0C1828">
 <link rel="icon" type="image/png" href="../assets/brand/favicon-64.png">
 <link rel="apple-touch-icon" href="../assets/brand/apple-touch-icon.png">
@@ -34,13 +34,13 @@
     <a class="logo" href="../index.html"><img src="../assets/brand/IT-Desk-horizontal-hell.svg" alt="IT-Desk" width="600" height="152"></a>
     <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="main-nav" hidden>Menü <span aria-hidden="true">☰</span></button>
     <nav id="main-nav" aria-label="Hauptnavigation">
-      <a href="../index.html#sicherheit">Sicherheit</a>
+      <a href="../index.html#teams">Für Teams</a>
       <a href="../index.html#funktionen">Funktionen</a>
-      <a href="../index.html#technik">Technik</a>
-      <a href="../index.html#plugins">Plugins</a>
-      <a href="../index.html#download">Download</a>
+      <a href="../index.html#sicherheit">Sicherheit</a>
+      <a href="../index.html#fragen">Fragen</a>
       <a href="index.html" aria-current="true">Wiki</a>
       <a class="gh" href="https://github.com/Zenutrix/IT-Desk">GitHub</a>
+      <a class="nav-dl" href="../download.html">Download</a>
     </nav>
   </div>
 </header>
@@ -65,9 +65,13 @@
 <div class="wrap wiki-layout">
     <nav class="wiki-nav" aria-label="Wiki-Seiten">
       <ul><li><a href="index.html"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h10l4 4v12H5z"/><path d="M15 4v4h4"/><path d="M8 12h8M8 16h6"/></svg>Übersicht</a></li></ul>
+      <p>Los geht&#x27;s</p>
+      <ul>
+        <li><a href="Erste-Schritte.html"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20V4"/><path d="M5 4h11l-2 4 2 4H5"/></svg>Erste Schritte</a></li>
+      </ul>
       <p>Server einrichten</p>
       <ul>
-        <li><a href="Linux-Server-einrichten.html"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v14H4z"/><path d="m8 10 2.5 2L8 14"/><path d="M12.5 14H16"/></svg>Linux-Server einrichten (Debian / Ubuntu)</a></li>
+        <li><a href="Linux-Server-einrichten.html"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v14H4z"/><path d="m8 10 2.5 2L8 14"/><path d="M12.5 14H16"/></svg>Linux-Server einrichten (Ubuntu / Debian)</a></li>
         <li><a href="Windows-Server-einrichten.html"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5 11 4.5v7H4z"/><path d="M13 4.2 20 3v8.5h-7z"/><path d="M4 12.5h7v7l-7-1z"/><path d="M13 12.5h7V21l-7-1.2z"/></svg>Windows-Server einrichten</a></li>
       </ul>
       <p>Betrieb und Sicherheit</p>
@@ -115,8 +119,7 @@ sudo docker exec itdesk-mssql bash -c &#x27;SQLCMDPASSWORD=&quot;$MSSQL_SA_PASSW
 <footer>
   <div class="wrap">
     <img src="../assets/brand/IT-Desk-horizontal-hell.svg" alt="IT-Desk" width="102" height="26">
-    <span>Quelloffen unter der GPL-3.0 auf <a href="https://github.com/Zenutrix/IT-Desk">GitHub</a>. Das Wiki liegt auch im Repository unter docs/wiki.</span>
-    <a class="credit" href="https://schoepf-tirol.at">By Schoepf-Tirol</a>
+    <span class="made-in"><a href="https://schoepf-tirol.at">By Thomas Schöpf <span class="heart" aria-hidden="true">❤️</span> Tirol</a><span>Ein Produkt aus Österreich. Von IT für IT.</span><span>Quelloffen unter der GPL-3.0 auf <a href="https://github.com/Zenutrix/IT-Desk">GitHub</a>. Wünsche und Fehler: <a href="https://github.com/Zenutrix/IT-Desk/issues/new/choose">Issue anlegen</a>.</span></span>
   </div>
 </footer>
 </body>

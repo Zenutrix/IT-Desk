@@ -111,6 +111,67 @@
     byId.forEach((_, id) => { const el = document.getElementById(id); if (el) observer.observe(el); });
   }
 
+  // ---------- Umschalter (Linux / Windows, PostgreSQL / SQL Server) ----------
+  // Umschalter mit denselben Möglichkeiten schalten gemeinsam; die Wahl gilt auch auf den anderen Seiten.
+  const tabsets = [...document.querySelectorAll('.os-tabs')];
+  if (tabsets.length) {
+    const kinds = (set) => [...set.querySelectorAll('.os-panel')].map((p) => p.dataset.os);
+    const keyOf = (set) => 'itdesk-wiki-tab:' + kinds(set).sort().join('|');
+    const load = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
+    const save = (key, v) => { try { localStorage.setItem(key, v); } catch { /* Datei direkt geöffnet oder Speicher gesperrt */ } };
+    const platform = navigator.userAgentData?.platform || navigator.platform || '';
+    const guess = /win/i.test(platform) ? 'windows' : /mac/i.test(platform) ? 'macos' : 'linux';
+    const select = (set, os) => {
+      set.querySelectorAll('[role="tab"]').forEach((b) => {
+        const on = b.dataset.os === os;
+        b.setAttribute('aria-selected', String(on));
+        b.tabIndex = on ? 0 : -1;
+      });
+      set.querySelectorAll('.os-panel').forEach((p) => { p.hidden = p.dataset.os !== os; });
+    };
+    const choose = (key, os) => {
+      tabsets.filter((s) => keyOf(s) === key).forEach((s) => select(s, os));
+      save(key, os);
+    };
+    document.documentElement.classList.add('os-js');
+    tabsets.forEach((set) => {
+      const key = keyOf(set);
+      const options = kinds(set);
+      const stored = load(key);
+      select(set, options.includes(stored) ? stored : options.includes(guess) ? guess : options[0]);
+      const tabs = [...set.querySelectorAll('[role="tab"]')];
+      tabs.forEach((b, n) => {
+        b.addEventListener('click', () => {
+          const top = b.getBoundingClientRect().top;
+          choose(key, b.dataset.os);
+          // Inhalt springt beim Umschalten nicht weg: Der Knopf bleibt an derselben Stelle.
+          window.scrollBy(0, b.getBoundingClientRect().top - top);
+        });
+        b.addEventListener('keydown', (e) => {
+          const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+          if (!step) return;
+          const next = tabs[(n + step + tabs.length) % tabs.length];
+          choose(key, next.dataset.os);
+          next.focus();
+        });
+      });
+    });
+  }
+
+  // ---------- Versionswahl ----------
+  // Ohne JavaScript bleibt alles auf der aktuellen Version. Die Wahl gilt nur für diese Seite.
+  const versionSelect = document.querySelector('#wiki-version');
+  if (versionSelect) {
+    const linked = [...document.querySelectorAll('[data-version-href]')];
+    versionSelect.addEventListener('change', () => {
+      const v = versionSelect.value;
+      if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/.test(v)) return;
+      document.querySelectorAll('.wiki-article .v').forEach((el) => { el.textContent = v; });
+      linked.forEach((a) => { a.href = a.dataset.versionHref.replace(/<version>/g, v); });
+      document.documentElement.classList.toggle('older-version', versionSelect.selectedIndex > 0);
+    });
+  }
+
   // ---------- Befehle kopieren ----------
   if (navigator.clipboard) {
     document.querySelectorAll('.wiki-article pre').forEach((pre) => {

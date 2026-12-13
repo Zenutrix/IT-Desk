@@ -26,7 +26,8 @@ public sealed class PgBackend : ServerBackend
         Database = p.Database,
         Username = p.Username,
         Password = password,
-        SslMode = p.Tls switch { TlsMode.Require => SslMode.Require, TlsMode.Disable => SslMode.Disable, _ => SslMode.VerifyFull },
+        // Angeheftet: verschlüsselt, die Prüfung übernimmt der Rückruf in CreateDataSource (Npgsql erlaubt ihn nur mit Require).
+        SslMode = p.Tls switch { TlsMode.Require or TlsMode.Pinned => SslMode.Require, TlsMode.Disable => SslMode.Disable, _ => SslMode.VerifyFull },
         ApplicationName = applicationName,
         Options = $"-c itdesk.client_schema={clientSchema}",
         Timeout = 10,
@@ -42,6 +43,13 @@ public sealed class PgBackend : ServerBackend
     {
         var builder = new NpgsqlSlimDataSourceBuilder(ConnectionString(p, password, applicationName, clientSchema));
         builder.EnableTransportSecurity();
+        if (p.Tls == TlsMode.Pinned)
+        {
+            // Genau dieses Zertifikat, sonst keines (Name und Aussteller spielen keine Rolle).
+            var pin = ServerCertificates.Fingerprint(ServerCertificates.RequireTrusted(p));
+            builder.UseSslClientAuthenticationOptionsCallback(options => options.RemoteCertificateValidationCallback =
+                (_, cert, _, _) => cert is not null && ServerCertificates.Fingerprint(cert.GetRawCertData()) == pin);
+        }
         return builder.Build();
     }
 

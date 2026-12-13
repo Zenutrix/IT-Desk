@@ -49,6 +49,7 @@ public sealed partial class DataSourceRow : ObservableObject
 
     private static string TlsText(TlsMode mode) => mode switch
     {
+        TlsMode.Pinned => "Fingerabdruck",
         TlsMode.VerifyFull => "Zertifikat prüfen",
         TlsMode.Require => "verschlüsselt",
         _ => "aus",

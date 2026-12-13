@@ -1,6 +1,6 @@
 IT-DESK — VERÖFFENTLICHUNG UND SUCHMASCHINEN
 
-Zieladresse: https://schoepf-tirol.at/Project/IT%20Desk/
+Zieladresse: https://it-desk.at/ (eigene Domain, Website liegt im Stammverzeichnis)
 
 Die Website ist statisches HTML, CSS und JavaScript. Alle Schriften, Bilder und Skripte liegen lokal. Kein Build und keine externen Laufzeitpakete nötig.
 
@@ -8,7 +8,7 @@ Bereitgestellt:
 - Indexierbares HTML mit beschreibendem Title, Description und semantischen Abschnitten.
 - Canonical, Open Graph und Social-Media-Vorschau mit vollständigen Zieladressen.
 - JSON-LD für Website, Webseite, Software und öffentliches Quellcode-Repository.
-- Keine erfundenen Bewertungen und kein Download-Angebot für die unveröffentlichte Beta.
+- Keine erfundenen Bewertungen. Download-Seite download.html mit direkten Links auf GitHub Releases (bei jedem Release anpassen, siehe docs/RELEASES.md).
 - Wiki unter wiki/ (Server einrichten, Absichern, Backup-Dienst, Sicherung und Notfall). Erzeugt aus docs/wiki mit
   "python website/tools/build_wiki.py"; nach jeder Wiki-Änderung neu ausführen. Das Skript schreibt auch sitemap.xml.
 - sitemap.xml mit der Produktseite und allen Wiki-Seiten.
@@ -16,11 +16,13 @@ Bereitgestellt:
 - Verlustfrei komprimierte WebP-Screenshots mit festen Bildmaßen und verzögertem Laden.
 
 Veröffentlichung:
-1. index.html, assets/, wiki/, sitemap.xml und llms.txt nach /Project/IT Desk/ kopieren. Groß-/Kleinschreibung und Leerzeichen beibehalten; öffentliche URLs verwenden IT%20Desk.
-2. Auf dem Server HTTPS und eine einzige kanonische Variante sicherstellen. /index.html und Varianten ohne abschließenden Schrägstrich per 301/308 auf die kanonische Adresse leiten. Keine pauschalen Weiterleitungen anderer Projektseiten einrichten.
-3. Die zentrale https://schoepf-tirol.at/robots.txt prüfen. Keine robots.txt in diesem Projektordner erwarten: Crawler lesen sie am Domain-Stamm. Vorhandene Regeln anderer Projekte erhalten. Den Produktpfad samt CSS, JavaScript und Bildern nicht blockieren. Diese Zeile kann in die bestehende Root-Datei aufgenommen werden:
-   Sitemap: https://schoepf-tirol.at/Project/IT%20Desk/sitemap.xml
-4. In der Search Console die passende Property verwenden, Sitemap einreichen und URL-Prüfung für die Produktseite ausführen. Dafür ist Zugriff auf das tatsächliche Betreiberkonto nötig.
+1. index.html, download.html, robots.txt, assets/, wiki/, sitemap.xml und llms.txt ins Stammverzeichnis von it-desk.at kopieren.
+2. HTTPS einrichten (z. B. Let's Encrypt) und genau eine kanonische Adresse festlegen: https://it-desk.at/. Per 301 umleiten:
+   http://… → https://…, www.it-desk.at → it-desk.at, /index.html → /.
+   Die alte Adresse https://schoepf-tirol.at/Project/IT%20Desk/ (und ihre Unterseiten) per 301 auf die gleichnamige Seite
+   unter https://it-desk.at/ umleiten, damit bestehende Links und Einladungen aus 0.3 weiter funktionieren.
+3. robots.txt liegt bei: erlaubt alles und nennt die Sitemap.
+4. In der Search Console eine Domain-Property für it-desk.at anlegen (DNS-Bestätigung), Sitemap einreichen und URL-Prüfung für die Produktseite ausführen. Dafür ist Zugriff auf das tatsächliche Betreiberkonto nötig.
 5. Veröffentlichte HTTP-Statuscodes, MIME-Typen und HTTPS prüfen. HTML und Sitemap müssen 200 liefern, ohne Login oder noindex-Header. CSS als text/css, JavaScript als text/javascript, WebP als image/webp, Schriftdateien als font/woff ausliefern.
 6. Brotli/Gzip für Text aktivieren. HTML revalidieren. Für unversionierte Assets kein jahrelanges immutable-Caching setzen; bei längeren Cachezeiten versionierte Dateinamen einführen.
 7. Optional aus der zentralen Domain-llms.txt auf die Projekt-llms.txt verweisen. Die Datei ist eine Ergänzung; die vollständigen Inhalte sind auch ohne sie im HTML zugänglich.
@@ -32,7 +34,7 @@ Weitere organische Sichtbarkeit:
 - Vor internationalem Ausbau eine fachlich geprüfte englische Fassung mit eigener URL erstellen; erst dann hreflang zwischen den echten Sprachversionen setzen.
 - Bei Beta-Veröffentlichung Status, Downloads, strukturierte Daten und llms.txt gemeinsam aktualisieren.
 
-Nicht ausgeführt: Deployment, Änderungen an der Root-robots.txt, Search-Console-Einreichung oder Messung echter Rankings. Der öffentliche Zielpfad ließ sich im verfügbaren Web-Abruf nicht laden. Kein Ranking- oder Rich-Result-Versprechen.
+Nicht ausgeführt: Deployment, DNS, HTTPS, Weiterleitungen, Search-Console-Einreichung oder Messung echter Rankings. Kein Ranking- oder Rich-Result-Versprechen.
 
 Grundlagen:
 https://developers.google.com/search/docs/fundamentals/ai-optimization-guide

@@ -71,8 +71,12 @@
                             <TextBlock Text="{Binding IssuedFor}" FontWeight="SemiBold" />
                             <SelectableTextBlock Text="{Binding IssuedPassword}" FontFamily="{x:Static c:TerminalFonts.Default}" FontSize="15" Margin="0,4,0,0" />
                             <TextBlock Classes="muted" FontSize="12" Text="Wird nur jetzt angezeigt. Der Benutzer muss es bei der ersten Anmeldung ändern." />
+                            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0" IsVisible="{Binding HasInvitation}"
+                                       Text="„Einladung kopieren“ erzeugt einen Text mit Download-Link und Verbindungscode (ohne Passwort). Damit verbindet sich die Person ohne Zertifikats-Rückfrage." />
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <Button Content="Einladung kopieren" Command="{Binding CopyInvitationCommand}" CornerRadius="6" Padding="12,7"
+                                    IsVisible="{Binding HasInvitation}" />
                             <Button Content="Kopieren" Command="{Binding CopyIssuedCommand}" CornerRadius="6" Padding="12,7" />
                             <Button Content="Ausblenden" Command="{Binding DismissIssuedCommand}" CornerRadius="6" Padding="12,7" />
                         </StackPanel>

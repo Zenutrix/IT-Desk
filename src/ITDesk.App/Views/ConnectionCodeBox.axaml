@@ -1,0 +1,14 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ITDesk.App.ViewModels"
+             x:Class="ITDesk.App.Views.ConnectionCodeBox"
+             x:DataType="vm:ServerDialogBase">
+    <!-- Verbindungscode: füllt Server, Port, Datenbank und den Fingerabdruck aus. -->
+    <StackPanel>
+        <TextBlock Classes="formLabel" Text="Verbindungscode (falls vorhanden)" />
+        <TextBox Text="{Binding ConnectionCodeText}" PlaceholderText="itdesk://verbinden?… hier einfügen"
+                 ToolTip.Tip="Zeigt das Einrichtungsskript am Ende an. Kollegen bekommen ihn als Einladung vom Administrator." />
+        <TextBlock Text="{Binding CodeHint}" Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0"
+                   IsVisible="{Binding CodeHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+    </StackPanel>
+</UserControl>

@@ -3,17 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Linux-Server einrichten (Debian / Ubuntu) | IT-Desk-Wiki</title>
-<meta name="description" content="Das Skript tools/server-setup/itdesk-server-setup.sh richtet die Datenbank in Docker ein und sichert den Server gleich mit ab. Unterstützt: Debian 12/13, …">
-<link rel="canonical" href="https://schoepf-tirol.at/Project/IT%20Desk/wiki/Linux-Server-einrichten.html">
+<title>Linux-Server einrichten (Ubuntu / Debian) | IT-Desk-Wiki</title>
+<meta name="description" content="Ein Skript richtet die Team-Datenbank für IT-Desk ein und sichert den Server gleich mit ab. Es fragt alles Schritt für Schritt in Dialogfenstern ab. Du …">
+<link rel="canonical" href="https://it-desk.at/wiki/Linux-Server-einrichten.html">
 <meta name="robots" content="index, follow">
-<meta property="og:title" content="Linux-Server einrichten (Debian / Ubuntu) | IT-Desk-Wiki">
-<meta property="og:description" content="Das Skript tools/server-setup/itdesk-server-setup.sh richtet die Datenbank in Docker ein und sichert den Server gleich mit ab. Unterstützt: Debian 12/13, …">
-<meta property="og:url" content="https://schoepf-tirol.at/Project/IT%20Desk/wiki/Linux-Server-einrichten.html">
+<meta property="og:title" content="Linux-Server einrichten (Ubuntu / Debian) | IT-Desk-Wiki">
+<meta property="og:description" content="Ein Skript richtet die Team-Datenbank für IT-Desk ein und sichert den Server gleich mit ab. Es fragt alles Schritt für Schritt in Dialogfenstern ab. Du …">
+<meta property="og:url" content="https://it-desk.at/wiki/Linux-Server-einrichten.html">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="IT-Desk">
 <meta property="og:locale" content="de_AT">
-<meta property="og:image" content="https://schoepf-tirol.at/Project/IT%20Desk/assets/brand/social.png">
+<meta property="og:image" content="https://it-desk.at/assets/brand/social.png">
 <meta name="theme-color" content="#0C1828">
 <link rel="icon" type="image/png" href="../assets/brand/favicon-64.png">
 <link rel="apple-touch-icon" href="../assets/brand/apple-touch-icon.png">
@@ -34,13 +34,13 @@
     <a class="logo" href="../index.html"><img src="../assets/brand/IT-Desk-horizontal-hell.svg" alt="IT-Desk" width="600" height="152"></a>
     <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="main-nav" hidden>Menü <span aria-hidden="true">☰</span></button>
     <nav id="main-nav" aria-label="Hauptnavigation">
-      <a href="../index.html#sicherheit">Sicherheit</a>
+      <a href="../index.html#teams">Für Teams</a>
       <a href="../index.html#funktionen">Funktionen</a>
-      <a href="../index.html#technik">Technik</a>
-      <a href="../index.html#plugins">Plugins</a>
-      <a href="../index.html#download">Download</a>
+      <a href="../index.html#sicherheit">Sicherheit</a>
+      <a href="../index.html#fragen">Fragen</a>
       <a href="index.html" aria-current="true">Wiki</a>
       <a class="gh" href="https://github.com/Zenutrix/IT-Desk">GitHub</a>
+      <a class="nav-dl" href="../download.html">Download</a>
     </nav>
   </div>
 </header>
@@ -49,7 +49,7 @@
   <div class="wrap">
     <nav class="crumbs" aria-label="Brotkrümel"><a href="index.html">Wiki</a><span aria-hidden="true">/</span><span>Server einrichten</span></nav>
     <div class="hero-row">
-      <div class="hero-title"><svg class="ico" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v14H4z"/><path d="m8 10 2.5 2L8 14"/><path d="M12.5 14H16"/></svg><h1>Linux-Server einrichten (Debian / Ubuntu)</h1></div>
+      <div class="hero-title"><svg class="ico" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v14H4z"/><path d="m8 10 2.5 2L8 14"/><path d="M12.5 14H16"/></svg><h1>Linux-Server einrichten (Ubuntu / Debian)</h1></div>
       <div class="wiki-search" role="search">
         <label for="wiki-search-input" class="sr-only">Wiki durchsuchen</label>
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -65,9 +65,13 @@
 <div class="wrap wiki-layout">
     <nav class="wiki-nav" aria-label="Wiki-Seiten">
       <ul><li><a href="index.html"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h10l4 4v12H5z"/><path d="M15 4v4h4"/><path d="M8 12h8M8 16h6"/></svg>Übersicht</a></li></ul>
+      <p>Los geht&#x27;s</p>
+      <ul>
+        <li><a href="Erste-Schritte.html"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20V4"/><path d="M5 4h11l-2 4 2 4H5"/></svg>Erste Schritte</a></li>
+      </ul>
       <p>Server einrichten</p>
       <ul>
-        <li><a href="Linux-Server-einrichten.html" aria-current="page"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v14H4z"/><path d="m8 10 2.5 2L8 14"/><path d="M12.5 14H16"/></svg>Linux-Server einrichten (Debian / Ubuntu)</a></li>
+        <li><a href="Linux-Server-einrichten.html" aria-current="page"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v14H4z"/><path d="m8 10 2.5 2L8 14"/><path d="M12.5 14H16"/></svg>Linux-Server einrichten (Ubuntu / Debian)</a></li>
         <li><a href="Windows-Server-einrichten.html"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5 11 4.5v7H4z"/><path d="M13 4.2 20 3v8.5h-7z"/><path d="M4 12.5h7v7l-7-1z"/><path d="M13 12.5h7V21l-7-1.2z"/></svg>Windows-Server einrichten</a></li>
       </ul>
       <p>Betrieb und Sicherheit</p>
@@ -78,30 +82,73 @@
       </ul>
     </nav>
   <main id="inhalt" class="wiki-article">
-<p>Das Skript <a href="https://github.com/Zenutrix/IT-Desk/blob/main/tools/server-setup/itdesk-server-setup.sh"><code>tools/server-setup/itdesk-server-setup.sh</code></a> richtet die Datenbank in Docker ein und sichert den Server gleich mit ab. Unterstützt: Debian 12/13, Ubuntu 22.04/24.04.</p>
-<h2 id="schnellstart">Schnellstart<a class="anchor" href="#schnellstart" aria-label="Link zu diesem Abschnitt">#</a></h2>
-<pre data-lang="bash"><code># Skript auf den Server kopieren, dann:
-chmod +x itdesk-server-setup.sh
+<p>Ein Skript richtet die Team-Datenbank für IT-Desk ein und sichert den Server gleich mit ab. Es fragt alles Schritt für Schritt in Dialogfenstern ab. Du brauchst keine Linux-Kenntnisse, nur diese Anleitung. Dauer: etwa 10 Minuten.</p>
+<h2 id="was-du-brauchst">Was du brauchst<a class="anchor" href="#was-du-brauchst" aria-label="Link zu diesem Abschnitt">#</a></h2>
+<div class="table-scroll"><table><thead><tr><th scope="col">Was</th><th scope="col">Hinweis</th></tr></thead><tbody><tr><th scope="row">Einen Server oder eine VM</th><td><strong>Ubuntu 24.04 LTS</strong>, <strong>Ubuntu 26.04 LTS</strong> oder <strong>Debian 13</strong>, frisch installiert. Ältere Versionen lehnt das Skript ab, weil sie bald keine Sicherheitsupdates mehr bekommen</td></tr><tr><th scope="row">Leistung</th><td>PostgreSQL: 1 CPU, 1 GB RAM, 10 GB Speicher reichen für viele Tausend Einträge. SQL Server: mindestens 2 GB RAM, nur x86_64</td></tr><tr><th scope="row">Zugang</th><td>Ein Benutzer mit <code>sudo</code>-Rechten und SSH-Zugang</td></tr><tr><th scope="row">Netz</th><td>Der Server ist von den Arbeitsplätzen aus erreichbar (Büro, VPN oder Außenstelle)</td></tr></tbody></table></div>
+<p>Welche Version läuft? Auf dem Server eingeben:</p>
+<pre data-lang="bash"><code>cat /etc/os-release</code></pre>
+<p>In der Zeile <code>PRETTY_NAME</code> muss Ubuntu 24.04, Ubuntu 26.04 oder Debian 13 stehen.</p>
+<h2 id="schritt-1-mit-dem-server-verbinden">Schritt 1: Mit dem Server verbinden<a class="anchor" href="#schritt-1-mit-dem-server-verbinden" aria-label="Link zu diesem Abschnitt">#</a></h2>
+<p>Öffne auf deinem Arbeitsplatz ein Terminal und melde dich per SSH am Server an.</p>
+<div class="os-tabs"><div class="os-bar" role="tablist" aria-label="Anleitung für"><button type="button" role="tab" data-os="windows" aria-selected="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5.5 11 4.5v7H4z"/><path d="M13 4.2 20 3v8.5h-7z"/><path d="M4 12.5h7v7l-7-1z"/><path d="M13 12.5h7V21l-7-1.2z"/></svg>Windows</button><button type="button" role="tab" data-os="linux" aria-selected="false"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5h16v14H4z"/><path d="m8 10 2.5 2L8 14"/><path d="M12.5 14H16"/></svg>Linux</button></div><div class="os-panel" role="tabpanel" data-os="windows"><p class="os-label">Windows</p><p>Startmenü → <strong>Terminal</strong> (oder <strong>PowerShell</strong>) öffnen und eingeben:</p>
+<pre data-lang="powershell"><code>ssh benutzer@db01.firma.local</code></pre>
+<p>Statt <code>benutzer</code> deinen Benutzernamen auf dem Server, statt <code>db01.firma.local</code> den Namen oder die IP-Adresse des Servers. Beim ersten Mal fragt SSH, ob du dem Server vertraust: <code>yes</code> eintippen, Enter. Dann dein Passwort (es wird beim Tippen nicht angezeigt, das ist normal).</p>
+<p>Du kannst dafür natürlich auch IT-Desk selbst nehmen: einen SSH-Eintrag für den Server anlegen und doppelklicken.</p></div><div class="os-panel" role="tabpanel" data-os="linux"><p class="os-label">Linux</p><p>Terminal öffnen (meist Strg+Alt+T) und eingeben:</p>
+<pre data-lang="bash"><code>ssh benutzer@db01.firma.local</code></pre>
+<p>Statt <code>benutzer</code> deinen Benutzernamen auf dem Server, statt <code>db01.firma.local</code> den Namen oder die IP-Adresse des Servers. Beim ersten Mal fragt SSH, ob du dem Server vertraust: <code>yes</code> eintippen, Enter. Dann dein Passwort (es wird beim Tippen nicht angezeigt, das ist normal).</p></div></div>
+<p>Geklappt, wenn: die Eingabezeile jetzt etwa <code>benutzer@db01:~$</code> zeigt.</p>
+<h2 id="schritt-2-skript-herunterladen">Schritt 2: Skript herunterladen<a class="anchor" href="#schritt-2-skript-herunterladen" aria-label="Link zu diesem Abschnitt">#</a></h2>
+<p>Auf dem Server (also im SSH-Fenster) eingeben:</p>
+<pre data-lang="bash"><code>curl -fsSLO https://github.com/Zenutrix/IT-Desk/releases/download/channel-beta/itdesk-server-setup.sh</code></pre>
+<p>Das lädt immer die neueste Fassung von GitHub in den aktuellen Ordner. Was die Teile bedeuten:</p>
+<div class="table-scroll"><table><thead><tr><th scope="col">Teil</th><th scope="col">Bedeutung</th></tr></thead><tbody><tr><th scope="row"><code>curl</code></th><td>Programm zum Herunterladen</td></tr><tr><th scope="row"><code>-f</code></th><td>bei einem Fehler abbrechen statt eine Fehlerseite zu speichern</td></tr><tr><th scope="row"><code>-sS</code></th><td>keine Fortschrittsanzeige, Fehler aber zeigen</td></tr><tr><th scope="row"><code>-L</code></th><td>Weiterleitungen folgen (GitHub leitet auf den eigentlichen Download um)</td></tr><tr><th scope="row"><code>-O</code></th><td>unter dem Originalnamen <code>itdesk-server-setup.sh</code> speichern</td></tr></tbody></table></div>
+<p>Fehlt <code>curl</code>? Dann zuerst <code>sudo apt install -y curl</code>.</p>
+<p>Du willst erst lesen, was das Skript tut? <code>less itdesk-server-setup.sh</code> zeigt es an, <code>q</code> beendet die Anzeige.</p>
+<h2 id="schritt-3-skript-starten">Schritt 3: Skript starten<a class="anchor" href="#schritt-3-skript-starten" aria-label="Link zu diesem Abschnitt">#</a></h2>
+<pre data-lang="bash"><code>sudo bash itdesk-server-setup.sh</code></pre>
+<p><code>sudo</code> führt das Skript mit Administratorrechten aus und fragt dazu nach deinem Passwort. Jetzt öffnen sich nacheinander die Dialoge. Bedienung: <strong>Pfeiltasten</strong> wählen, <strong>Leertaste</strong> markiert, <strong>Tab</strong> springt zu den Knöpfen, <strong>Enter</strong> bestätigt, <strong>Esc</strong> bricht ab. Bis zur letzten Frage verändert das Skript nichts.</p>
+<h3 id="die-fragen-im-einzelnen">Die Fragen im Einzelnen<a class="anchor" href="#die-fragen-im-einzelnen" aria-label="Link zu diesem Abschnitt">#</a></h3>
+<ol><li><strong>Datenbank:</strong> Nimm <strong>PostgreSQL</strong>, wenn es keinen Grund dagegen gibt. SQL Server nur, wenn ihr ihn ohnehin betreibt.</li><li><strong>Von wo dürfen sich die Arbeitsplätze verbinden?</strong>
+<ul><li><strong>Nur aus diesem Netz:</strong> Server und Arbeitsplätze stehen im selben Netz. Das Skript schlägt das Netz des Servers vor.</li><li><strong>Aus bestimmten Netzen:</strong> Büro, VPN, Außenstellen. Mehrere Netze mit Komma trennen, zum Beispiel <code>10.0.0.0/24,10.8.0.0/24</code>. Das Netz deines VPN steht in der Konfiguration des VPN-Servers (bei WireGuard etwa die Zeile <code>Address</code>). Ein einzelner Rechner wird mit <code>/32</code> angegeben, zum Beispiel <code>203.0.113.7/32</code>.</li><li><strong>Von überall:</strong> nur, wenn <strong>vor</strong> dem Server eine Firewall steht (Hardware-Firewall, Cloud-Security-Group, Router), die den Datenbank-Port nur für eure Netze öffnet. Das Skript fragt dann noch einmal nach.</li></ul></li><li><strong>Adresse:</strong> Unter diesem Namen oder dieser IP erreichen die Arbeitsplätze den Server. Wähl den Namen, den ihr auch sonst benutzt. Eine IP-Adresse funktioniert genauso.</li><li><strong>Port:</strong> Den Standard (5432 bzw. 1433) übernehmen, außer eure Firewall verlangt einen anderen.</li><li><strong>Edition</strong> (nur SQL Server): <strong>Express</strong> ist kostenlos und reicht für IT-Desk.</li><li><strong>Firewall einrichten?</strong> Empfohlen: <strong>Ja</strong>. Nein nur, wenn ihr die Firewall dieses Servers selbst verwaltet.</li><li><strong>SSH absichern?</strong> Empfohlen: <strong>Ja</strong>. Das Skript sperrt dich nicht aus: Die Passwort-Anmeldung bleibt an, solange noch kein SSH-Schlüssel hinterlegt ist.</li><li><strong>Zusammenfassung:</strong> Alles prüfen, dann <strong>Ja</strong>. Die Einrichtung dauert ein paar Minuten.</li></ol>
+<h2 id="schritt-4-verbindungscode-notieren">Schritt 4: Verbindungscode notieren<a class="anchor" href="#schritt-4-verbindungscode-notieren" aria-label="Link zu diesem Abschnitt">#</a></h2>
+<p>Am Ende zeigt das Skript den <strong>Verbindungscode</strong>, etwa so:</p>
+<pre data-lang="text"><code>itdesk://verbinden?typ=postgresql&amp;host=db01.firma.local&amp;port=5432&amp;db=itdesk&amp;fp=3F2A…</code></pre>
+<p>Der Code enthält Server, Port und den <strong>Fingerabdruck</strong> des Zertifikats. Damit erkennt IT-Desk genau diesen Server wieder, ohne dass du Zertifikate auf die Arbeitsplätze verteilen musst. Der Code ist <strong>kein Geheimnis</strong>: Er enthält kein Passwort. Er liegt auch in <code>/opt/itdesk-db/verbindungscode.txt</code>. Später wieder anzeigen:</p>
+<pre data-lang="bash"><code>sudo bash itdesk-server-setup.sh --code</code></pre>
+<p>Das Passwort des Einrichtungskontos (<code>postgres</code> bzw. <code>sa</code>) brauchst du gleich einmal in IT-Desk:</p>
+<pre data-lang="bash"><code>sudo cat /opt/itdesk-db/.env</code></pre>
+<p>Es steht hinter <code>POSTGRES_PASSWORD=</code> bzw. <code>MSSQL_SA_PASSWORD=</code>. Leg es in deinem Passwortmanager ab.</p>
+<h2 id="schritt-5-in-it-desk-verbinden">Schritt 5: In IT-Desk verbinden<a class="anchor" href="#schritt-5-in-it-desk-verbinden" aria-label="Link zu diesem Abschnitt">#</a></h2>
+<ol><li>IT-Desk auf deinem Arbeitsplatz starten, <strong>Datenquelle → Hinzufügen</strong> und <strong>Team-Server → Neue Team-Datenbank einrichten</strong> wählen.</li><li>Den Verbindungscode in das Feld <strong>Verbindungscode</strong> einfügen. Server, Port und Datenbank füllt IT-Desk selbst aus.</li><li>Einrichtungskonto (<code>postgres</code> bzw. <code>sa</code>) und das Passwort aus Schritt 4 eingeben.</li><li>Deinen eigenen Benutzer anlegen. Du wirst der erste Administrator.</li></ol>
+<p>Kollegen lädst du danach über <strong>Team → Benutzer &amp; Rechte</strong> ein. Beim Anlegen erstellt IT-Desk eine <strong>Einladung</strong> mit Download-Link und Verbindungscode, die du per Klick kopierst. Das Startpasswort gibst du getrennt weiter.</p>
+<p>Weiter geht es in den <a href="Erste-Schritte.html#schritt-4-zweiten-administrator-anlegen-und-bestätigen">ersten Schritten, Teil B</a>.</p>
+<h2 id="ohne-rückfragen-automatisierung">Ohne Rückfragen (Automatisierung)<a class="anchor" href="#ohne-rückfragen-automatisierung" aria-label="Link zu diesem Abschnitt">#</a></h2>
+<p>Für Ansible, Cloud-Init oder wiederholte Einrichtungen lassen sich alle Angaben übergeben:</p>
+<pre data-lang="bash"><code># PostgreSQL, Zugriff aus Büro und VPN
+sudo bash itdesk-server-setup.sh --db postgres --allow 10.0.0.0/24,10.8.0.0/24 --address db01.firma.local --yes
 
-# PostgreSQL, Zugriff nur aus dem Firmennetz 10.0.0.0/24
-sudo ./itdesk-server-setup.sh --db postgres --allow 10.0.0.0/24 --hostname db01.firma.local
+# SQL Server, Zugriff von überall (Firewall davor)
+sudo bash itdesk-server-setup.sh --db mssql --allow any --address db01.firma.local --yes
 
-# oder Microsoft SQL Server (Express, kostenlos bis 10 GB je Datenbank)
-sudo ./itdesk-server-setup.sh --db mssql --allow 10.0.0.0/24 --hostname db01.firma.local</code></pre>
-<p>Erst ansehen, was passieren würde: <code>--dry-run</code>. Alle Optionen: <code>--help</code>.</p>
-<p>Danach in IT-Desk: <strong>Datenquelle → Hinzufügen → PostgreSQL bzw. SQL Server → Neue Team-Datenbank einrichten</strong>. Server, Port und Einrichtungskonto zeigt das Skript am Ende an. Das Passwort steht in <code>/opt/itdesk-db/.env</code> (<code>sudo cat /opt/itdesk-db/.env</code>). Es wird nur für die Einrichtung und für spätere Datenbank-Updates gebraucht.</p>
+# Nur anzeigen, was passieren würde
+sudo bash itdesk-server-setup.sh --db postgres --allow 10.0.0.0/24 --dry-run</code></pre>
+<div class="table-scroll"><table><thead><tr><th scope="col">Option</th><th scope="col">Bedeutung</th></tr></thead><tbody><tr><th scope="row"><code>--db postgres</code> oder <code>--db mssql</code></th><td>Datenbank</td></tr><tr><th scope="row"><code>--allow &lt;Netze&gt;</code></th><td>Erlaubte Netze mit Komma, oder <code>any</code> für überall</td></tr><tr><th scope="row"><code>--address &lt;Name/IP&gt;</code></th><td>Adresse im Verbindungscode (Standard: Rechnername)</td></tr><tr><th scope="row"><code>--port &lt;Port&gt;</code></th><td>Standard 5432 bzw. 1433</td></tr><tr><th scope="row"><code>--mssql-edition &lt;Ed.&gt;</code></th><td>Express (Standard), Developer, Standard, Enterprise</td></tr><tr><th scope="row"><code>--skip-firewall</code> / <code>--skip-ssh</code></th><td>Firewall bzw. SSH nicht anfassen</td></tr><tr><th scope="row"><code>--code</code></th><td>Verbindungscode einer bestehenden Einrichtung anzeigen</td></tr><tr><th scope="row"><code>--yes</code></th><td>Nicht nachfragen</td></tr><tr><th scope="row"><code>--dry-run</code></th><td>Nichts ändern, nur anzeigen</td></tr><tr><th scope="row"><code>--help</code></th><td>Hilfe</td></tr></tbody></table></div>
 <h2 id="was-das-skript-macht">Was das Skript macht<a class="anchor" href="#was-das-skript-macht" aria-label="Link zu diesem Abschnitt">#</a></h2>
-<div class="table-scroll"><table><thead><tr><th scope="col">Bereich</th><th scope="col">Umsetzung</th></tr></thead><tbody><tr><th scope="row">Datenbank</th><td>Offizielles Image (<code>postgres:17</code> bzw. <code>mcr.microsoft.com/mssql/server:2022-latest</code>), Daten im Docker-Volume, Neustart automatisch</td></tr><tr><th scope="row">Netzwerk</th><td>Container im Host-Netzwerk. Wichtig: Veröffentlichte Docker-Ports umgehen sonst die Firewall</td></tr><tr><th scope="row">Passwort</th><td>32 Zeichen zufällig, nur in <code>/opt/itdesk-db/.env</code> (nur root lesbar), nie auf dem Bildschirm</td></tr><tr><th scope="row">TLS</th><td>Selbstsigniertes Zertifikat (RSA 3072, 10 Jahre) für Hostnamen und IP-Adressen. PostgreSQL nimmt von außen nur TLS-Verbindungen (<code>hostssl</code>) mit SCRAM-SHA-256 an, SQL Server erzwingt Verschlüsselung (<code>forceencryption</code>)</td></tr><tr><th scope="row">Firewall</th><td>ufw: eingehend alles zu; SSH mit Begrenzung gegen Durchprobieren; Datenbank-Port nur aus den Netzen von <code>--allow</code></td></tr><tr><th scope="row">SSH</th><td>Root nur mit Schlüssel; Passwort-Anmeldung wird nur abgeschaltet, wenn schon ein Schlüssel hinterlegt ist (kein Aussperren); fail2ban</td></tr><tr><th scope="row">Updates</th><td>unattended-upgrades für Sicherheitsupdates</td></tr><tr><th scope="row">Sicherung</th><td><code>/usr/local/sbin/itdesk-backup</code> täglich um 02:15 nach <code>/var/backups/itdesk</code>, 14 Tage aufbewahrt</td></tr></tbody></table></div>
-<p>Das Skript lässt sich gefahrlos erneut ausführen: Passwort, Zertifikat und Daten bleiben erhalten.</p>
-<h2 id="tls-zertifikat-auf-den-clients">TLS-Zertifikat auf den Clients<a class="anchor" href="#tls-zertifikat-auf-den-clients" aria-label="Link zu diesem Abschnitt">#</a></h2>
-<p>IT-Desk prüft das Zertifikat standardmäßig vollständig. Für das selbstsignierte Zertifikat gibt es zwei Wege:</p>
-<ol><li><strong>Empfohlen:</strong> <code>/opt/itdesk-db/tls/server.crt</code> auf die Clients verteilen und als vertrauenswürdige Stammzertifizierungsstelle importieren (Windows: per GPO oder <code>certutil -addstore Root server.crt</code>). Dann bleibt „Vollständig prüfen“ eingestellt.</li><li>Ein Zertifikat deiner eigenen CA als <code>server.crt</code>/<code>server.key</code> nach <code>/opt/itdesk-db/tls</code> legen und das Skript erneut starten.</li></ol>
-<p>„Verschlüsselt, ohne Prüfung“ funktioniert auch, schützt aber nicht vor einem umgeleiteten Server.</p>
+<div class="table-scroll"><table><thead><tr><th scope="col">Bereich</th><th scope="col">Umsetzung</th></tr></thead><tbody><tr><th scope="row">Datenbank</th><td>Offizielles Image (<code>postgres:17</code> bzw. <code>mcr.microsoft.com/mssql/server:2022-latest</code>), Daten im Docker-Volume, Neustart automatisch</td></tr><tr><th scope="row">Netzwerk</th><td>Container im Host-Netzwerk. Wichtig: Veröffentlichte Docker-Ports würden sonst die Firewall umgehen</td></tr><tr><th scope="row">Passwort</th><td>32 Zeichen zufällig, nur in <code>/opt/itdesk-db/.env</code> (nur root lesbar), nie auf dem Bildschirm</td></tr><tr><th scope="row">TLS</th><td>Eigenes Zertifikat (RSA 3072, 10 Jahre). PostgreSQL nimmt von außen nur TLS-Verbindungen (<code>hostssl</code>) mit SCRAM-SHA-256 an, SQL Server erzwingt Verschlüsselung (<code>forceencryption</code>). IT-Desk prüft das Zertifikat über den Fingerabdruck im Verbindungscode</td></tr><tr><th scope="row">Firewall</th><td>ufw: eingehend alles zu; SSH mit Begrenzung gegen Durchprobieren; Datenbank-Port nur aus den erlaubten Netzen</td></tr><tr><th scope="row">SSH</th><td>Root nur mit Schlüssel; Passwort-Anmeldung wird nur abgeschaltet, wenn schon ein Schlüssel hinterlegt ist (kein Aussperren); fail2ban</td></tr><tr><th scope="row">Updates</th><td>unattended-upgrades für Sicherheitsupdates</td></tr><tr><th scope="row">Sicherung</th><td><code>/usr/local/sbin/itdesk-backup</code> täglich um 02:15 nach <code>/var/backups/itdesk</code>, 14 Tage aufbewahrt</td></tr></tbody></table></div>
+<p>Das Skript lässt sich gefahrlos erneut ausführen, etwa um ein weiteres Netz freizugeben: Passwort, Zertifikat und Daten bleiben erhalten.</p>
 <h2 id="testen-ob-alles-stimmt">Testen, ob alles stimmt<a class="anchor" href="#testen-ob-alles-stimmt" aria-label="Link zu diesem Abschnitt">#</a></h2>
-<pre data-lang="bash"><code>sudo ufw status verbose                # nur SSH und der Datenbank-Port aus deinem Netz
-sudo docker ps                          # Container läuft (healthy)
-sudo /usr/local/sbin/itdesk-backup      # Sicherung von Hand, Ergebnis in /var/backups/itdesk</code></pre>
-<p>Von einem Client aus dem erlaubten Netz muss der Port erreichbar sein, von außerhalb nicht.</p>
+<pre data-lang="bash"><code>sudo ufw status verbose                # nur SSH und der Datenbank-Port aus den erlaubten Netzen
+sudo docker ps                         # Container läuft, Status &quot;healthy&quot;
+sudo /usr/local/sbin/itdesk-backup     # Sicherung von Hand, Ergebnis in /var/backups/itdesk
+ls -lh /var/backups/itdesk             # Sicherungsdateien ansehen</code></pre>
+<p>Vom Arbeitsplatz aus prüfen, ob der Port erreichbar ist:</p>
+<div class="os-tabs"><div class="os-bar" role="tablist" aria-label="Anleitung für"><button type="button" role="tab" data-os="windows" aria-selected="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5.5 11 4.5v7H4z"/><path d="M13 4.2 20 3v8.5h-7z"/><path d="M4 12.5h7v7l-7-1z"/><path d="M13 12.5h7V21l-7-1.2z"/></svg>Windows</button><button type="button" role="tab" data-os="linux" aria-selected="false"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5h16v14H4z"/><path d="m8 10 2.5 2L8 14"/><path d="M12.5 14H16"/></svg>Linux</button></div><div class="os-panel" role="tabpanel" data-os="windows"><p class="os-label">Windows</p><pre data-lang="powershell"><code>Test-NetConnection db01.firma.local -Port 5432</code></pre>
+<p><code>TcpTestSucceeded : True</code> heißt: erreichbar.</p></div><div class="os-panel" role="tabpanel" data-os="linux"><p class="os-label">Linux</p><pre data-lang="bash"><code>nc -zv db01.firma.local 5432</code></pre>
+<p><code>succeeded</code> bzw. <code>open</code> heißt: erreichbar.</p></div></div>
+<h2 id="eigene-zertifizierungsstelle-für-fortgeschrittene">Eigene Zertifizierungsstelle (für Fortgeschrittene)<a class="anchor" href="#eigene-zertifizierungsstelle-für-fortgeschrittene" aria-label="Link zu diesem Abschnitt">#</a></h2>
+<p>Hat deine Firma eine eigene Zertifizierungsstelle, kannst du deren Zertifikat verwenden: <code>server.crt</code> und <code>server.key</code> nach <code>/opt/itdesk-db/tls</code> legen und das Skript erneut starten. In IT-Desk dann bei <strong>Verbindung</strong> „Verschlüsselt, Zertifikat über eigene Zertifizierungsstelle“ wählen. Für alle anderen ist der Verbindungscode der einfachere und genauso sichere Weg.</p>
+<h2 id="wenn-etwas-nicht-klappt">Wenn etwas nicht klappt<a class="anchor" href="#wenn-etwas-nicht-klappt" aria-label="Link zu diesem Abschnitt">#</a></h2>
+<div class="table-scroll"><table><thead><tr><th scope="col">Meldung</th><th scope="col">Lösung</th></tr></thead><tbody><tr><th scope="row">„Unterstützt werden Ubuntu 24.04 LTS, Ubuntu 26.04 LTS und Debian 13“</th><td>Betriebssystem aktualisieren oder neu installieren</td></tr><tr><th scope="row">„Bitte mit sudo ausführen“</th><td>Befehl mit <code>sudo</code> davor wiederholen</td></tr><tr><th scope="row"><code>curl: (22) … 404</code></th><td>Adresse genau abschreiben, am besten mit dem Kopieren-Knopf oben rechts am Befehl</td></tr><tr><th scope="row">IT-Desk erreicht den Server nicht</th><td>Ist das Netz des Arbeitsplatzes erlaubt? <code>sudo ufw status</code> zeigt die Regeln. Skript erneut starten und das Netz ergänzen</td></tr><tr><th scope="row">IT-Desk meldet „Zertifikat hat sich geändert“</th><td>Wurde der Server neu aufgesetzt? Dann neuen Code mit <code>--code</code> holen. Sonst nicht verbinden und den Server prüfen lassen</td></tr></tbody></table></div>
     <p class="edit"><a href="https://github.com/Zenutrix/IT-Desk/blob/main/docs/wiki/Linux-Server-einrichten.md">Diese Seite auf GitHub ansehen oder verbessern</a></p>
     <nav class="wiki-pager" aria-label="Weitere Seiten">
       <a class="prev" href="Erste-Schritte.html"><span>Zurück</span>Erste Schritte</a>
@@ -110,15 +157,14 @@ sudo /usr/local/sbin/itdesk-backup      # Sicherung von Hand, Ergebnis in /var/b
   </main>
   <aside class="wiki-toc" aria-label="Auf dieser Seite">
     <p>Auf dieser Seite</p>
-    <ul><li class="l2"><a href="#schnellstart">Schnellstart</a></li><li class="l2"><a href="#was-das-skript-macht">Was das Skript macht</a></li><li class="l2"><a href="#tls-zertifikat-auf-den-clients">TLS-Zertifikat auf den Clients</a></li><li class="l2"><a href="#testen-ob-alles-stimmt">Testen, ob alles stimmt</a></li></ul>
+    <ul><li class="l2"><a href="#was-du-brauchst">Was du brauchst</a></li><li class="l2"><a href="#schritt-1-mit-dem-server-verbinden">Schritt 1: Mit dem Server verbinden</a></li><li class="l2"><a href="#schritt-2-skript-herunterladen">Schritt 2: Skript herunterladen</a></li><li class="l2"><a href="#schritt-3-skript-starten">Schritt 3: Skript starten</a></li><li class="l3"><a href="#die-fragen-im-einzelnen">Die Fragen im Einzelnen</a></li><li class="l2"><a href="#schritt-4-verbindungscode-notieren">Schritt 4: Verbindungscode notieren</a></li><li class="l2"><a href="#schritt-5-in-it-desk-verbinden">Schritt 5: In IT-Desk verbinden</a></li><li class="l2"><a href="#ohne-rückfragen-automatisierung">Ohne Rückfragen (Automatisierung)</a></li><li class="l2"><a href="#was-das-skript-macht">Was das Skript macht</a></li><li class="l2"><a href="#testen-ob-alles-stimmt">Testen, ob alles stimmt</a></li><li class="l2"><a href="#eigene-zertifizierungsstelle-für-fortgeschrittene">Eigene Zertifizierungsstelle (für Fortgeschrittene)</a></li><li class="l2"><a href="#wenn-etwas-nicht-klappt">Wenn etwas nicht klappt</a></li></ul>
   </aside>
 </div>
 
 <footer>
   <div class="wrap">
     <img src="../assets/brand/IT-Desk-horizontal-hell.svg" alt="IT-Desk" width="102" height="26">
-    <span>Quelloffen unter der GPL-3.0 auf <a href="https://github.com/Zenutrix/IT-Desk">GitHub</a>. Das Wiki liegt auch im Repository unter docs/wiki.</span>
-    <a class="credit" href="https://schoepf-tirol.at">By Schoepf-Tirol</a>
+    <span class="made-in"><a href="https://schoepf-tirol.at">By Thomas Schöpf <span class="heart" aria-hidden="true">❤️</span> Tirol</a><span>Ein Produkt aus Österreich. Von IT für IT.</span><span>Quelloffen unter der GPL-3.0 auf <a href="https://github.com/Zenutrix/IT-Desk">GitHub</a>. Wünsche und Fehler: <a href="https://github.com/Zenutrix/IT-Desk/issues/new/choose">Issue anlegen</a>.</span></span>
   </div>
 </footer>
 </body>

@@ -13,8 +13,14 @@ Schlägt eine Sicherung fehl oder bleibt sie länger als 6 Stunden über den gep
 
 ## Installieren
 
-Aus dem Release das Paket `itdesk-backup-service-<version>-linux-x64.tar.gz` bzw. `-win-x64.zip` auf den
-Datenbankserver kopieren und entpacken. Darin liegen Programm und Installationsskript.
+Das Paket [itdesk-backup-service-<version>-linux-x64.tar.gz](https://github.com/Zenutrix/IT-Desk/releases/download/v<version>/itdesk-backup-service-<version>-linux-x64.tar.gz) bzw.
+[itdesk-backup-service-<version>-win-x64.zip](https://github.com/Zenutrix/IT-Desk/releases/download/v<version>/itdesk-backup-service-<version>-win-x64.zip) auf den Datenbankserver
+kopieren und entpacken. Darin liegen Programm und Installationsskript. Unter Linux direkt auf dem Server:
+
+```bash
+mkdir -p ~/itdesk-backup && cd ~/itdesk-backup
+curl -fsSL https://github.com/Zenutrix/IT-Desk/releases/download/v<version>/itdesk-backup-service-<version>-linux-x64.tar.gz | tar -xz
+```
 
 **Linux** (auf dem Datenbankserver):
 

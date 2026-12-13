@@ -4,16 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Windows-Server einrichten | IT-Desk-Wiki</title>
-<meta name="description" content="Unter Windows gibt es kein Skript. Die Schritte sind kurz, weil beide Datenbanken einen grafischen Installer haben.">
-<link rel="canonical" href="https://schoepf-tirol.at/Project/IT%20Desk/wiki/Windows-Server-einrichten.html">
+<meta name="description" content="Unter Windows Server richtest du die Datenbank mit dem grafischen Installer ein. Diese Anleitung geht jeden Schritt durch, inklusive aller Befehle. Dauer: …">
+<link rel="canonical" href="https://it-desk.at/wiki/Windows-Server-einrichten.html">
 <meta name="robots" content="index, follow">
 <meta property="og:title" content="Windows-Server einrichten | IT-Desk-Wiki">
-<meta property="og:description" content="Unter Windows gibt es kein Skript. Die Schritte sind kurz, weil beide Datenbanken einen grafischen Installer haben.">
-<meta property="og:url" content="https://schoepf-tirol.at/Project/IT%20Desk/wiki/Windows-Server-einrichten.html">
+<meta property="og:description" content="Unter Windows Server richtest du die Datenbank mit dem grafischen Installer ein. Diese Anleitung geht jeden Schritt durch, inklusive aller Befehle. Dauer: …">
+<meta property="og:url" content="https://it-desk.at/wiki/Windows-Server-einrichten.html">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="IT-Desk">
 <meta property="og:locale" content="de_AT">
-<meta property="og:image" content="https://schoepf-tirol.at/Project/IT%20Desk/assets/brand/social.png">
+<meta property="og:image" content="https://it-desk.at/assets/brand/social.png">
 <meta name="theme-color" content="#0C1828">
 <link rel="icon" type="image/png" href="../assets/brand/favicon-64.png">
 <link rel="apple-touch-icon" href="../assets/brand/apple-touch-icon.png">
@@ -34,13 +34,13 @@
     <a class="logo" href="../index.html"><img src="../assets/brand/IT-Desk-horizontal-hell.svg" alt="IT-Desk" width="600" height="152"></a>
     <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="main-nav" hidden>Menü <span aria-hidden="true">☰</span></button>
     <nav id="main-nav" aria-label="Hauptnavigation">
-      <a href="../index.html#sicherheit">Sicherheit</a>
+      <a href="../index.html#teams">Für Teams</a>
       <a href="../index.html#funktionen">Funktionen</a>
-      <a href="../index.html#technik">Technik</a>
-      <a href="../index.html#plugins">Plugins</a>
-      <a href="../index.html#download">Download</a>
+      <a href="../index.html#sicherheit">Sicherheit</a>
+      <a href="../index.html#fragen">Fragen</a>
       <a href="index.html" aria-current="true">Wiki</a>
       <a class="gh" href="https://github.com/Zenutrix/IT-Desk">GitHub</a>
+      <a class="nav-dl" href="../download.html">Download</a>
     </nav>
   </div>
 </header>
@@ -65,9 +65,13 @@
 <div class="wrap wiki-layout">
     <nav class="wiki-nav" aria-label="Wiki-Seiten">
       <ul><li><a href="index.html"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h10l4 4v12H5z"/><path d="M15 4v4h4"/><path d="M8 12h8M8 16h6"/></svg>Übersicht</a></li></ul>
+      <p>Los geht&#x27;s</p>
+      <ul>
+        <li><a href="Erste-Schritte.html"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20V4"/><path d="M5 4h11l-2 4 2 4H5"/></svg>Erste Schritte</a></li>
+      </ul>
       <p>Server einrichten</p>
       <ul>
-        <li><a href="Linux-Server-einrichten.html"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v14H4z"/><path d="m8 10 2.5 2L8 14"/><path d="M12.5 14H16"/></svg>Linux-Server einrichten (Debian / Ubuntu)</a></li>
+        <li><a href="Linux-Server-einrichten.html"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v14H4z"/><path d="m8 10 2.5 2L8 14"/><path d="M12.5 14H16"/></svg>Linux-Server einrichten (Ubuntu / Debian)</a></li>
         <li><a href="Windows-Server-einrichten.html" aria-current="page"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5 11 4.5v7H4z"/><path d="M13 4.2 20 3v8.5h-7z"/><path d="M4 12.5h7v7l-7-1z"/><path d="M13 12.5h7V21l-7-1.2z"/></svg>Windows-Server einrichten</a></li>
       </ul>
       <p>Betrieb und Sicherheit</p>
@@ -78,36 +82,88 @@
       </ul>
     </nav>
   <main id="inhalt" class="wiki-article">
-<p>Unter Windows gibt es kein Skript. Die Schritte sind kurz, weil beide Datenbanken einen grafischen Installer haben.</p>
+<p>Unter Windows Server richtest du die Datenbank mit dem grafischen Installer ein. Diese Anleitung geht jeden Schritt durch, inklusive aller Befehle. Dauer: etwa 30 Minuten. Einfacher und schneller ist ein <a href="Linux-Server-einrichten.html">Linux-Server mit dem Einrichtungsskript</a>, auch als kleine VM auf eurem Hyper-V oder VMware.</p>
+<h2 id="was-du-brauchst">Was du brauchst<a class="anchor" href="#was-du-brauchst" aria-label="Link zu diesem Abschnitt">#</a></h2>
+<div class="table-scroll"><table><thead><tr><th scope="col">Was</th><th scope="col">Hinweis</th></tr></thead><tbody><tr><th scope="row">Windows Server</th><td>2019, 2022 oder 2025, mit allen Updates</td></tr><tr><th scope="row">Rechte</th><td>Ein Konto mit Administratorrechten auf dem Server</td></tr><tr><th scope="row">Netz</th><td>Der Server ist von den Arbeitsplätzen aus erreichbar (Büro, VPN oder Außenstelle)</td></tr></tbody></table></div>
+<p>Befehle in dieser Anleitung gibst du in <strong>PowerShell als Administrator</strong> ein: Startmenü → „PowerShell“ tippen → Rechtsklick → <strong>Als Administrator ausführen</strong>.</p>
+<p>Welche Datenbank? Nimm <strong>PostgreSQL</strong>, wenn es keinen Grund dagegen gibt. SQL Server lohnt sich, wenn ihr ihn ohnehin betreibt und sichert.</p>
 <h2 id="postgresql">PostgreSQL<a class="anchor" href="#postgresql" aria-label="Link zu diesem Abschnitt">#</a></h2>
-<ol><li>Installer von postgresql.org (EDB) ausführen, Version 16 oder 17. Superuser-Passwort lang und zufällig wählen und im Passwortmanager ablegen.</li><li>TLS: Zertifikat und Schlüssel als <code>server.crt</code>/<code>server.key</code> in das Datenverzeichnis legen, in <code>postgresql.conf</code> <code>ssl = on</code> und <code>password_encryption = scram-sha-256</code> setzen.</li><li><code>pg_hba.conf</code>: nur verschlüsselt und nur aus deinem Netz:
-<pre><code>hostssl all all 10.0.0.0/24 scram-sha-256</code></pre></li><li>Windows-Firewall: eingehend TCP 5432 nur für dein Netz erlauben:
-<pre data-lang="powershell"><code>New-NetFirewallRule -DisplayName &quot;IT-Desk PostgreSQL&quot; -Direction Inbound -Protocol TCP -LocalPort 5432 -RemoteAddress 10.0.0.0/24 -Action Allow</code></pre></li><li>Dienst neu starten, dann in IT-Desk <strong>Datenquelle → Hinzufügen → PostgreSQL → Neue Team-Datenbank einrichten</strong>.</li></ol>
-<p>Details: <a href="https://github.com/Zenutrix/IT-Desk/blob/main/docs/SERVER-SETUP.md">SERVER-SETUP.md</a></p>
+<h3 id="schritt-1-postgresql-installieren">Schritt 1: PostgreSQL installieren<a class="anchor" href="#schritt-1-postgresql-installieren" aria-label="Link zu diesem Abschnitt">#</a></h3>
+<ol><li>Den Installer von <a href="https://www.postgresql.org/download/windows/">postgresql.org/download/windows</a> laden (Version 17).</li><li>Installer starten. Komponenten: <strong>PostgreSQL Server</strong> und <strong>Command Line Tools</strong> reichen.</li><li>Ein langes, zufälliges Passwort für das Konto <code>postgres</code> wählen und im Passwortmanager ablegen.</li><li>Port <code>5432</code> übernehmen. Stack Builder am Ende nicht starten.</li></ol>
+<h3 id="schritt-2-zertifikat-erzeugen">Schritt 2: Zertifikat erzeugen<a class="anchor" href="#schritt-2-zertifikat-erzeugen" aria-label="Link zu diesem Abschnitt">#</a></h3>
+<p>PostgreSQL braucht für verschlüsselte Verbindungen ein Zertifikat. Dieser Befehl erzeugt eines (10 Jahre gültig) und legt es in das Datenverzeichnis:</p>
+<pre data-lang="powershell"><code>$data = &quot;C:\Program Files\PostgreSQL\17\data&quot;
+$cert = New-SelfSignedCertificate -DnsName $env:COMPUTERNAME, &quot;$env:COMPUTERNAME.$env:USERDNSDOMAIN&quot; `
+  -CertStoreLocation Cert:\LocalMachine\My -KeyExportPolicy Exportable -NotAfter (Get-Date).AddYears(10) `
+  -KeyAlgorithm RSA -KeyLength 3072
+# Zertifikat und Schlüssel als PEM-Dateien schreiben
+$pem = { param($b, $t) &quot;-----BEGIN $t-----`n&quot; + [Convert]::ToBase64String($b, &#x27;InsertLineBreaks&#x27;) + &quot;`n-----END $t-----`n&quot; }
+Set-Content &quot;$data\server.crt&quot; (&amp; $pem $cert.RawData &quot;CERTIFICATE&quot;) -Encoding ascii -NoNewline
+$key = [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey($cert)
+Set-Content &quot;$data\server.key&quot; (&amp; $pem $key.ExportPkcs8PrivateKey() &quot;PRIVATE KEY&quot;) -Encoding ascii -NoNewline</code></pre>
+<p><code>ExportPkcs8PrivateKey</code> braucht PowerShell 7. In Windows PowerShell 5.1 gibt es den Befehl nicht: dann vorher PowerShell 7 installieren (<code>winget install Microsoft.PowerShell</code>) oder das Zertifikat mit <code>openssl</code> erzeugen, wie in <a href="https://github.com/Zenutrix/IT-Desk/blob/main/docs/SERVER-SETUP.md">SERVER-SETUP.md</a> beschrieben.</p>
+<h3 id="schritt-3-verschlüsselung-und-zugriff-einstellen">Schritt 3: Verschlüsselung und Zugriff einstellen<a class="anchor" href="#schritt-3-verschlüsselung-und-zugriff-einstellen" aria-label="Link zu diesem Abschnitt">#</a></h3>
+<p><code>C:\Program Files\PostgreSQL\17\data\postgresql.conf</code> im Editor öffnen (als Administrator) und diese Zeilen setzen:</p>
+<pre data-lang="text"><code>listen_addresses = &#x27;*&#x27;
+ssl = on
+ssl_min_protocol_version = &#x27;TLSv1.2&#x27;
+password_encryption = scram-sha-256</code></pre>
+<p>Dann in <code>pg_hba.conf</code> (gleicher Ordner) am Ende eine Zeile je erlaubtem Netz, nur verschlüsselt:</p>
+<pre data-lang="text"><code>hostssl all all 10.0.0.0/24 scram-sha-256
+hostssl all all 10.8.0.0/24 scram-sha-256</code></pre>
+<p><code>10.0.0.0/24</code> durch euer Büronetz ersetzen, <code>10.8.0.0/24</code> durch das VPN-Netz. Von überall (nur mit Firewall vor dem Server): <code>0.0.0.0/0</code>.</p>
+<h3 id="schritt-4-firewall-öffnen-und-neu-starten">Schritt 4: Firewall öffnen und neu starten<a class="anchor" href="#schritt-4-firewall-öffnen-und-neu-starten" aria-label="Link zu diesem Abschnitt">#</a></h3>
+<pre data-lang="powershell"><code>New-NetFirewallRule -DisplayName &quot;IT-Desk PostgreSQL&quot; -Direction Inbound -Protocol TCP -LocalPort 5432 `
+  -RemoteAddress 10.0.0.0/24, 10.8.0.0/24 -Action Allow
+Restart-Service postgresql-x64-17</code></pre>
+<p>Weiter mit <a href="#fingerabdruck-und-verbindungscode">Fingerabdruck und Verbindungscode</a>.</p>
 <h2 id="microsoft-sql-server">Microsoft SQL Server<a class="anchor" href="#microsoft-sql-server" aria-label="Link zu diesem Abschnitt">#</a></h2>
-<ol><li>SQL Server 2022 Express (oder vorhandene Instanz) installieren, Authentifizierung „Gemischter Modus“.</li><li>SQL Server-Konfigurations-Manager: TCP/IP aktivieren, festen Port 1433 setzen; unter „Protokolle“ ein Zertifikat wählen und <strong>Verschlüsselung erzwingen</strong> einschalten.</li><li>Windows-Firewall:
-<pre data-lang="powershell"><code>New-NetFirewallRule -DisplayName &quot;IT-Desk SQL Server&quot; -Direction Inbound -Protocol TCP -LocalPort 1433 -RemoteAddress 10.0.0.0/24 -Action Allow</code></pre></li><li>In IT-Desk <strong>Datenquelle → Hinzufügen → SQL Server → Neue Team-Datenbank einrichten</strong>, mit <code>sa</code> oder einem Konto mit <code>sysadmin</code>. IT-Desk legt eigene Rollen an und braucht das Einrichtungskonto danach nur für Datenbank-Updates.</li></ol>
-<p>Details: <a href="https://github.com/Zenutrix/IT-Desk/blob/main/docs/SQLSERVER-SETUP.md">SQLSERVER-SETUP.md</a></p>
+<h3 id="schritt-1-sql-server-installieren">Schritt 1: SQL Server installieren<a class="anchor" href="#schritt-1-sql-server-installieren" aria-label="Link zu diesem Abschnitt">#</a></h3>
+<ol><li><a href="https://www.microsoft.com/de-de/sql-server/sql-server-downloads">SQL Server 2022 Express</a> laden und starten, <strong>Benutzerdefiniert</strong> wählen.</li><li><strong>Neue eigenständige SQL Server-Installation</strong>, Funktion <strong>Datenbank-Engine-Dienste</strong>.</li><li>Authentifizierung: <strong>Gemischter Modus</strong>. Ein langes, zufälliges Passwort für <code>sa</code> wählen und im Passwortmanager ablegen.</li></ol>
+<h3 id="schritt-2-tcp-und-verschlüsselung-einschalten">Schritt 2: TCP und Verschlüsselung einschalten<a class="anchor" href="#schritt-2-tcp-und-verschlüsselung-einschalten" aria-label="Link zu diesem Abschnitt">#</a></h3>
+<ol><li><strong>SQL Server-Konfigurations-Manager</strong> öffnen → <strong>SQL Server-Netzwerkkonfiguration</strong> → <strong>Protokolle für SQLEXPRESS</strong>.</li><li><strong>TCP/IP</strong> → <strong>Aktiviert: Ja</strong>. Reiter <strong>IP-Adressen</strong> → ganz unten <strong>IPAll</strong>: <strong>TCP-Port</strong> <code>1433</code>, <strong>Dynamische TCP-Ports</strong> leer.</li><li>Rechtsklick auf <strong>Protokolle für SQLEXPRESS</strong> → <strong>Eigenschaften</strong> → <strong>Verschlüsselung erzwingen: Ja</strong>. Ohne eigenes Zertifikat verwendet SQL Server sein selbst erzeugtes. Das reicht, IT-Desk prüft es über den Fingerabdruck. Ein eigenes Zertifikat wählst du im Reiter <strong>Zertifikat</strong>.</li><li>Dienst neu starten:</li></ol>
+<pre data-lang="powershell"><code>Restart-Service &#x27;MSSQL$SQLEXPRESS&#x27;</code></pre>
+<h3 id="schritt-3-firewall-öffnen">Schritt 3: Firewall öffnen<a class="anchor" href="#schritt-3-firewall-öffnen" aria-label="Link zu diesem Abschnitt">#</a></h3>
+<pre data-lang="powershell"><code>New-NetFirewallRule -DisplayName &quot;IT-Desk SQL Server&quot; -Direction Inbound -Protocol TCP -LocalPort 1433 `
+  -RemoteAddress 10.0.0.0/24, 10.8.0.0/24 -Action Allow</code></pre>
+<p>Netze wie bei PostgreSQL anpassen.</p>
+<h2 id="fingerabdruck-und-verbindungscode">Fingerabdruck und Verbindungscode<a class="anchor" href="#fingerabdruck-und-verbindungscode" aria-label="Link zu diesem Abschnitt">#</a></h2>
+<p>IT-Desk erkennt den Server am <strong>Fingerabdruck</strong> seines Zertifikats. So musst du kein Zertifikat auf die Arbeitsplätze verteilen. Beim ersten Verbinden zeigt IT-Desk den Fingerabdruck an. Du vergleichst ihn einmal mit dem Wert auf dem Server und bestätigst.</p>
+<p>Den Fingerabdruck auf dem Server ermitteln:</p>
+<div class="os-tabs"><div class="os-bar" role="tablist" aria-label="Anleitung für"><button type="button" role="tab" data-os="postgresql" aria-selected="true">PostgreSQL</button><button type="button" role="tab" data-os="sql-server" aria-selected="false">SQL Server</button></div><div class="os-panel" role="tabpanel" data-os="postgresql"><p class="os-label">PostgreSQL</p><pre data-lang="powershell"><code>$c = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new(&quot;C:\Program Files\PostgreSQL\17\data\server.crt&quot;)
+[BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash($c.RawData)) -replace &#x27;-&#x27;</code></pre></div><div class="os-panel" role="tabpanel" data-os="sql-server"><p class="os-label">SQL Server</p><p>SQL Server zeigt sein Zertifikat im Fehlerprotokoll. Am einfachsten liest du den Fingerabdruck von einem Arbeitsplatz aus, auf dem IT-Desk läuft: Beim ersten Verbinden zeigt IT-Desk ihn an. Prüfen kannst du ihn auf dem Server, wenn du ein eigenes Zertifikat gewählt hast:</p>
+<pre data-lang="powershell"><code>Get-ChildItem Cert:\LocalMachine\My | ForEach-Object {
+  &quot;{0}  {1}&quot; -f ([BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash($_.RawData)) -replace &#x27;-&#x27;), $_.Subject }</code></pre></div></div>
+<p>Die Ausgabe ist eine Folge aus 64 Zeichen (0–9, A–F). IT-Desk zeigt sie in Vierergruppen; die Zeichen müssen übereinstimmen.</p>
+<p>Nach dem ersten Verbinden erzeugt IT-Desk den Verbindungscode selbst: Unter <strong>Team → Benutzer &amp; Rechte</strong> bekommt jeder neue Kollege eine <strong>Einladung</strong> mit Download-Link und Code. Damit verbindet er sich ohne Rückfrage.</p>
+<h2 id="in-it-desk-einrichten">In IT-Desk einrichten<a class="anchor" href="#in-it-desk-einrichten" aria-label="Link zu diesem Abschnitt">#</a></h2>
+<ol><li>IT-Desk auf deinem Arbeitsplatz starten, <strong>Datenquelle → Hinzufügen</strong> und <strong>Team-Server → Neue Team-Datenbank einrichten</strong> wählen.</li><li>Datenbank (PostgreSQL oder SQL Server), Servername und Port eintragen. Verbindung: <strong>Verschlüsselt, Zertifikat per Fingerabdruck (empfohlen)</strong>.</li><li>Einrichtungskonto <code>postgres</code> bzw. <code>sa</code> mit dem Passwort aus der Installation.</li><li>IT-Desk zeigt den Fingerabdruck. Mit dem Wert vom Server vergleichen, dann <strong>Stimmt überein – vertrauen</strong> und noch einmal <strong>Ja, vertrauen und verbinden</strong>.</li><li>Deinen eigenen Benutzer anlegen. Du wirst der erste Administrator.</li></ol>
+<p>IT-Desk legt eigene Rollen an und braucht das Einrichtungskonto danach nur für Datenbank-Updates.</p>
+<p>Weiter geht es in den <a href="Erste-Schritte.html#schritt-4-zweiten-administrator-anlegen-und-bestätigen">ersten Schritten, Teil B</a>.</p>
 <h2 id="sicherung-unter-windows">Sicherung unter Windows<a class="anchor" href="#sicherung-unter-windows" aria-label="Link zu diesem Abschnitt">#</a></h2>
 <p>Am einfachsten mit dem <a href="Backup-Dienst.html">Backup-Dienst</a>: Er läuft als Windows-Dienst, sichert nach Zeitplan auch auf Freigaben und per SFTP und meldet Fehler dem ganzen Team. Ohne ihn geht es mit der Aufgabenplanung:</p>
-<ul><li>PostgreSQL: Aufgabenplanung mit <code>pg_dump -Fc -f D:\Backup\itdesk-%DATE%.dump itdesk</code>.</li><li>SQL Server Express hat keinen Agent: Aufgabenplanung mit <code>sqlcmd -S localhost -E -Q &quot;BACKUP DATABASE [itdesk] TO DISK=&#x27;D:\Backup\itdesk.bak&#x27; WITH INIT&quot;</code>. (<code>COMPRESSION</code> geht mit Express nicht und bringt bei verschlüsselten Inhalten ohnehin kaum etwas.)</li></ul>
+<ul><li>PostgreSQL: Aufgabenplanung mit <code>pg_dump -Fc -f D:\Backup\itdesk.dump itdesk</code>.</li><li>SQL Server Express hat keinen Agent: Aufgabenplanung mit <code>sqlcmd -S localhost\SQLEXPRESS -E -Q &quot;BACKUP DATABASE [itdesk] TO DISK=&#x27;D:\Backup\itdesk.bak&#x27; WITH INIT&quot;</code>.</li></ul>
+<h2 id="testen-ob-alles-stimmt">Testen, ob alles stimmt<a class="anchor" href="#testen-ob-alles-stimmt" aria-label="Link zu diesem Abschnitt">#</a></h2>
+<p>Vom Arbeitsplatz aus:</p>
+<pre data-lang="powershell"><code>Test-NetConnection db01.firma.local -Port 5432     # bzw. -Port 1433</code></pre>
+<p><code>TcpTestSucceeded : True</code> heißt: erreichbar. Sonst Firewall-Regel und Netz prüfen.</p>
+<p>Details: <a href="https://github.com/Zenutrix/IT-Desk/blob/main/docs/SERVER-SETUP.md">PostgreSQL</a> · <a href="https://github.com/Zenutrix/IT-Desk/blob/main/docs/SQLSERVER-SETUP.md">SQL Server</a></p>
     <p class="edit"><a href="https://github.com/Zenutrix/IT-Desk/blob/main/docs/wiki/Windows-Server-einrichten.md">Diese Seite auf GitHub ansehen oder verbessern</a></p>
     <nav class="wiki-pager" aria-label="Weitere Seiten">
-      <a class="prev" href="Linux-Server-einrichten.html"><span>Zurück</span>Linux-Server einrichten (Debian / Ubuntu)</a>
+      <a class="prev" href="Linux-Server-einrichten.html"><span>Zurück</span>Linux-Server einrichten (Ubuntu / Debian)</a>
       <a class="next" href="Absichern.html"><span>Weiter</span>Absichern – Checkliste</a>
     </nav>
   </main>
   <aside class="wiki-toc" aria-label="Auf dieser Seite">
     <p>Auf dieser Seite</p>
-    <ul><li class="l2"><a href="#postgresql">PostgreSQL</a></li><li class="l2"><a href="#microsoft-sql-server">Microsoft SQL Server</a></li><li class="l2"><a href="#sicherung-unter-windows">Sicherung unter Windows</a></li></ul>
+    <ul><li class="l2"><a href="#was-du-brauchst">Was du brauchst</a></li><li class="l2"><a href="#postgresql">PostgreSQL</a></li><li class="l3"><a href="#schritt-1-postgresql-installieren">Schritt 1: PostgreSQL installieren</a></li><li class="l3"><a href="#schritt-2-zertifikat-erzeugen">Schritt 2: Zertifikat erzeugen</a></li><li class="l3"><a href="#schritt-3-verschlüsselung-und-zugriff-einstellen">Schritt 3: Verschlüsselung und Zugriff einstellen</a></li><li class="l3"><a href="#schritt-4-firewall-öffnen-und-neu-starten">Schritt 4: Firewall öffnen und neu starten</a></li><li class="l2"><a href="#microsoft-sql-server">Microsoft SQL Server</a></li><li class="l3"><a href="#schritt-1-sql-server-installieren">Schritt 1: SQL Server installieren</a></li><li class="l3"><a href="#schritt-2-tcp-und-verschlüsselung-einschalten">Schritt 2: TCP und Verschlüsselung einschalten</a></li><li class="l3"><a href="#schritt-3-firewall-öffnen">Schritt 3: Firewall öffnen</a></li><li class="l2"><a href="#fingerabdruck-und-verbindungscode">Fingerabdruck und Verbindungscode</a></li><li class="l2"><a href="#in-it-desk-einrichten">In IT-Desk einrichten</a></li><li class="l2"><a href="#sicherung-unter-windows">Sicherung unter Windows</a></li><li class="l2"><a href="#testen-ob-alles-stimmt">Testen, ob alles stimmt</a></li></ul>
   </aside>
 </div>
 
 <footer>
   <div class="wrap">
     <img src="../assets/brand/IT-Desk-horizontal-hell.svg" alt="IT-Desk" width="102" height="26">
-    <span>Quelloffen unter der GPL-3.0 auf <a href="https://github.com/Zenutrix/IT-Desk">GitHub</a>. Das Wiki liegt auch im Repository unter docs/wiki.</span>
-    <a class="credit" href="https://schoepf-tirol.at">By Schoepf-Tirol</a>
+    <span class="made-in"><a href="https://schoepf-tirol.at">By Thomas Schöpf <span class="heart" aria-hidden="true">❤️</span> Tirol</a><span>Ein Produkt aus Österreich. Von IT für IT.</span><span>Quelloffen unter der GPL-3.0 auf <a href="https://github.com/Zenutrix/IT-Desk">GitHub</a>. Wünsche und Fehler: <a href="https://github.com/Zenutrix/IT-Desk/issues/new/choose">Issue anlegen</a>.</span></span>
   </div>
 </footer>
 </body>

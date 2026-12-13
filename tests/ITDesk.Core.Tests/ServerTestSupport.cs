@@ -46,6 +46,7 @@ public static class ServerTestEnvironment
     {
         if (Interlocked.Exchange(ref _initialized, 1) == 1) return;
         Environment.SetEnvironmentVariable("ITDESK_CACHE_DIR", CacheDir);
+        Environment.SetEnvironmentVariable("ITDESK_CERT_DIR", Path.Combine(CacheDir, "certs"));
         ServerProviders.Register(PgProvider.Instance);
         ServerProviders.Register(SqlProvider.Instance);
     }

@@ -17,7 +17,51 @@
                        Text="Bausteine liegen unverschlüsselt in deinen lokalen Einstellungen. Schreib keine Passwörter oder Schlüssel hinein." />
         </Border>
 
-        <Grid ColumnDefinitions="220,16,*" Margin="0,14,0,0" Height="300">
+        <!-- Katalog: fertige Bausteine je System -->
+        <DockPanel Margin="0,14,0,0" Height="330" IsVisible="{Binding IsCatalogOpen}">
+            <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,8">
+                <TextBox Text="{Binding CatalogFilter}" PlaceholderText="Suchen, z. B. VLAN, Log, Updates …" />
+                <Button Grid.Column="1" Content="Zurück" Command="{Binding CloseCatalogCommand}" CornerRadius="6" Padding="12,5" Margin="8,0,0,0" />
+            </Grid>
+            <Border CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource DividerBrush}">
+                <ScrollViewer>
+                    <ItemsControl ItemsSource="{Binding CatalogGroups}" Margin="6">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="vm:CatalogGroupRow">
+                                <Expander IsVisible="{Binding IsVisible}" IsExpanded="{Binding IsExpanded}" HorizontalAlignment="Stretch" Margin="0,0,0,4">
+                                    <Expander.Header>
+                                        <Grid ColumnDefinitions="*,Auto">
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                            <Button Grid.Column="1" Content="Alle" Command="{Binding ToggleAllCommand}" Padding="8,2" CornerRadius="4" FontSize="11" />
+                                        </Grid>
+                                    </Expander.Header>
+                                    <ItemsControl ItemsSource="{Binding Items}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate DataType="vm:CatalogItemRow">
+                                                <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding IsVisible}" Margin="0,2">
+                                                    <CheckBox IsChecked="{Binding IsChecked}" IsEnabled="{Binding CanCheck}" VerticalAlignment="Top" />
+                                                    <StackPanel Grid.Column="1" Margin="4,4,0,0">
+                                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                                            <TextBlock Text="{Binding Item.Name}" FontWeight="SemiBold" />
+                                                            <TextBlock Text="schon übernommen" Classes="muted" FontSize="11" IsVisible="{Binding AlreadyAdded}" VerticalAlignment="Center" />
+                                                        </StackPanel>
+                                                        <TextBlock Text="{Binding Item.Text}" FontFamily="{x:Static c:TerminalFonts.Default}" FontSize="11"
+                                                                   TextWrapping="Wrap" Classes="muted" />
+                                                        <TextBlock Text="{Binding Hint}" FontSize="10" Classes="muted" Opacity="0.8" />
+                                                    </StackPanel>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </Expander>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </Border>
+        </DockPanel>
+
+        <Grid ColumnDefinitions="220,16,*" Margin="0,14,0,0" Height="330" IsVisible="{Binding !IsCatalogOpen}">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="6" Margin="0,8,0,0">
                     <Button Command="{Binding AddCommand}" CornerRadius="6" Padding="10,5">
@@ -26,10 +70,13 @@
                             <TextBlock Text="Neu" />
                         </StackPanel>
                     </Button>
-                    <Button Command="{Binding RemoveCommand}" CornerRadius="6" Padding="10,5">
+                    <Button Command="{Binding RemoveCommand}" CornerRadius="6" Padding="10,5" ToolTip.Tip="Gewählten Baustein löschen">
+                        <c:IconPath Data="{x:Static c:Icons.Delete}" Width="13" Height="13" />
+                    </Button>
+                    <Button Command="{Binding OpenCatalogCommand}" CornerRadius="6" Padding="10,5" ToolTip.Tip="Fertige Bausteine für Linux, Windows, Cisco, Aruba und mehr auswählen">
                         <StackPanel Orientation="Horizontal" Spacing="6">
-                            <c:IconPath Data="{x:Static c:Icons.Delete}" Width="13" Height="13" />
-                            <TextBlock Text="Löschen" />
+                            <c:IconPath Data="{x:Static c:Icons.Book}" Width="13" Height="13" />
+                            <TextBlock Text="Katalog" />
                         </StackPanel>
                     </Button>
                 </StackPanel>
@@ -54,13 +101,15 @@
                           Content="Enter anhängen (Befehl sofort ausführen)" />
             </Grid>
             <TextBlock Grid.Column="2" Classes="muted" IsVisible="{Binding !HasSelection}" TextWrapping="Wrap" VerticalAlignment="Center"
-                       Text="Noch keine Bausteine. Leg mit „Neu“ den ersten an." />
+                       Text="Noch keine Bausteine. Wähl fertige aus dem „Katalog“ oder leg mit „Neu“ einen eigenen an." />
         </Grid>
 
         <TextBlock Text="{Binding Error}" Foreground="{DynamicResource DangerBrush}" Margin="0,8,0,0" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,18,0,0">
             <Button Content="Abbrechen" Command="{Binding CancelCommand}" CornerRadius="6" Padding="14,7" />
-            <Button Classes="primary" Content="{Binding ConfirmText}" Command="{Binding ConfirmCommand}" />
+            <Button Classes="primary" Content="{Binding TakeCatalogText}" Command="{Binding TakeCatalogCommand}" IsVisible="{Binding IsCatalogOpen}"
+                    IsEnabled="{Binding HasCatalogChecked}" />
+            <Button Classes="primary" Content="{Binding ConfirmText}" Command="{Binding ConfirmCommand}" IsVisible="{Binding !IsCatalogOpen}" />
         </StackPanel>
     </StackPanel>
 </UserControl>

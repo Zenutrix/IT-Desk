@@ -21,6 +21,56 @@ jobs:
       - name: Tests
         run: dotnet test tests/ITDesk.Core.Tests -c Release --no-build
 
+  # Linux: ganze Solution bauen und alle Tests – auch gegen PostgreSQL und SQL Server in Docker. Die Passwörter der
+  # Testdatenbanken entstehen pro Lauf zufällig und werden maskiert; es gibt keine gespeicherten Zugangsdaten.
+  # Enthält die Lasttests (10.000 Sitzungen in einer Datei, 1.000 auf jedem Server) und Sicherung/Wiederherstellung.
+  linux-integration:
+    name: Linux mit PostgreSQL und SQL Server
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Testdatenbanken starten
+        shell: bash
+        run: |
+          PG_PW="$(openssl rand -hex 24)"
+          SQL_PW="Aa1!$(openssl rand -hex 24)"
+          echo "::add-mask::$PG_PW"
+          echo "::add-mask::$SQL_PW"
+          docker run -d --name itdesk-ci-pg -e POSTGRES_PASSWORD="$PG_PW" -p 127.0.0.1:55432:5432 postgres:17
+          docker run -d --name itdesk-ci-mssql -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD="$SQL_PW" -p 127.0.0.1:51433:1433 \
+            mcr.microsoft.com/mssql/server:2022-latest
+          {
+            echo "ITDESK_TEST_PG=1"
+            echo "ITDESK_TEST_PG_PASSWORD=$PG_PW"
+            echo "ITDESK_TEST_MSSQL=1"
+            echo "ITDESK_TEST_MSSQL_PASSWORD=$SQL_PW"
+          } >> "$GITHUB_ENV"
+          for i in $(seq 1 60); do docker exec itdesk-ci-pg pg_isready -U postgres >/dev/null 2>&1 && break; sleep 2; done
+          docker exec itdesk-ci-pg pg_isready -U postgres
+          for i in $(seq 1 90); do
+            docker exec itdesk-ci-mssql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$SQL_PW" -Q "SELECT 1" >/dev/null 2>&1 && break
+            sleep 2
+          done
+          docker exec itdesk-ci-mssql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$SQL_PW" -Q "SELECT @@VERSION" >/dev/null
+
+      - name: Build
+        run: dotnet build ITDesk.slnx -c Release
+      - name: Tests (mit Datenbanken)
+        run: dotnet test tests/ITDesk.Core.Tests -c Release --no-build --logger "console;verbosity=normal"
+      - name: Datenbank-Protokolle bei Fehlern
+        if: failure()
+        shell: bash
+        run: |
+          docker logs itdesk-ci-pg 2>&1 | tail -50
+          docker logs itdesk-ci-mssql 2>&1 | tail -50
+
   # Performance-Budget (docs/TECHSTACK.md §8, Messmethode docs/MESSUNGEN.md):
   # Native-AOT-Build, Größe < 120 MiB unkomprimiert, Kaltstart < 0,5 s, RAM im Leerlauf < 100 MiB (Software-Rendering).
   # Großzügig gewählt (Entscheidung vom 9. Dezember 2026): Die Prüfung soll Ausreißer zeigen, nicht an der Qualität sparen.

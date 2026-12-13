@@ -3,14 +3,10 @@ using ITDesk.App.Services;
 
 namespace ITDesk.App.ViewModels;
 
-/// <summary>Zwei-Faktor-Sperre beim Öffnen von IT-Desk (Extras → Anmeldung mit zweitem Faktor).</summary>
+/// <summary>Zwei-Faktor-Sperre beim Öffnen von IT-Desk (Einstellungen → Sicherheit).</summary>
 public partial class MainViewModel
 {
     public bool TwoFactorSupported => TwoFactorStore.IsSupported;
-
-    public string TwoFactorMenuText => TwoFactorStore.IsEnabled
-        ? "Anmeldung mit zweitem Faktor ausschalten …"
-        : "Anmeldung mit zweitem Faktor einrichten …";
 
     /// <summary>Beim Start: Code abfragen, bevor eine Datenquelle (evtl. mit gemerktem Passwort) geöffnet wird. False = beendet.</summary>
     private async Task<bool> UnlockTwoFactorAsync()
@@ -28,7 +24,14 @@ public partial class MainViewModel
         return false;
     }
 
-    [RelayCommand]
+    private async Task ManageSecurityKeys()
+    {
+        if (TwoFactorStore.Load() is not { } config) return;
+        await ShowDialogAsync(new SecurityKeysDialogViewModel(config));
+        var count = config.SecurityKeys.Count;
+        StatusText = count == 0 ? "Keine Sicherheitsschlüssel registriert." : $"{count} Sicherheitsschlüssel registriert.";
+    }
+
     private async Task ToggleTwoFactor()
     {
         if (TwoFactorStore.Load() is { } config)
@@ -41,6 +44,5 @@ public partial class MainViewModel
             if (!await ShowDialogAsync(TwoFactorDialogViewModel.ForSetup(CopySensitiveAsync))) return;
             StatusText = "Anmeldung mit zweitem Faktor ist eingeschaltet. Beim nächsten Start fragt IT-Desk nach dem Code.";
         }
-        OnPropertyChanged(nameof(TwoFactorMenuText));
     }
 }

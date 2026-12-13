@@ -47,7 +47,7 @@
 
                 <TextBlock Grid.Row="4" Classes="rowLabel" Text="Hervorhebung" VerticalAlignment="Center" />
                 <CheckBox Grid.Row="4" Grid.Column="1" IsChecked="{Binding HighlightEnabled}"
-                          Content="Syntax-Hervorhebung anzeigen (Regelsets unter Extras → Syntax-Hervorhebung)" />
+                          Content="Syntax-Hervorhebung anzeigen (Regelsets unter Werkzeuge → Syntax-Hervorhebung)" />
 
                 <TextBlock Grid.Row="5" Classes="rowLabel" Text="Auswahl" VerticalAlignment="Center" />
                 <CheckBox Grid.Row="5" Grid.Column="1" IsChecked="{Binding CopyOnSelect}" Content="Markierten Text automatisch kopieren" />
@@ -71,7 +71,7 @@
                             CursorStyle="{Binding PreviewCursor}" />
         </Border>
 
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,18,0,0">
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,18,0,0" IsVisible="{Binding !IsEmbedded}">
             <Button Content="Abbrechen" Command="{Binding CancelCommand}" CornerRadius="6" Padding="14,7" />
             <Button Classes="primary" Content="{Binding ConfirmText}" Command="{Binding ConfirmCommand}" />
         </StackPanel>

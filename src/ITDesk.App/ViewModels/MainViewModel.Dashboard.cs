@@ -23,7 +23,6 @@ public partial class MainViewModel
     public string StatOpenSessions => AllTabs.Count(t => t.CanClose).ToString(CultureInfo.CurrentCulture);
     public string StatEntriesLabel => _stats.Entries == 1 ? "Eintrag" : "Einträge";
     public string StatFoldersLabel => DashboardIsFolder ? "Unterordner" : "Ordner";
-    public string StatOpenSessionsLabel => "Offene Sitzungen";
     public string NewFolderButtonText => DashboardIsFolder ? "Unterordner" : "Ordner";
 
     public IReadOnlyList<DashboardTypeRow> DashboardTypes { get; private set; } = [];

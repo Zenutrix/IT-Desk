@@ -62,12 +62,20 @@ public sealed partial class PasswordDialogViewModel : DialogViewModel
 {
     private readonly Func<string, Task<string?>>? _unlock;
 
-    private PasswordDialogViewModel(string filePath, bool isCreate, Func<string, Task<string?>>? unlock)
+    private PasswordDialogViewModel(string filePath, bool isCreate, Func<string, Task<string?>>? unlock, bool isBackup = false)
     {
         FilePath = filePath;
         IsCreate = isCreate;
         _unlock = unlock;
+        IsBackup = isBackup;
     }
+
+    /// <summary>Passwort für eine neue Sicherung bzw. zum Entsperren einer Sicherung, die eingespielt werden soll.</summary>
+    public static PasswordDialogViewModel ForBackup(string path) => new(path, true, null, isBackup: true);
+    public static PasswordDialogViewModel ForRestore(string path, Func<string, Task<string?>> unlock) => new(path, false, unlock, isBackup: true);
+
+    /// <summary>Sicherung: nichts merken, eigene Texte.</summary>
+    public bool IsBackup { get; }
 
     /// <summary>Dialog zum Anlegen einer neuen Datei.</summary>
     public static PasswordDialogViewModel ForCreate(string path) => new(path, true, null);
@@ -78,11 +86,29 @@ public sealed partial class PasswordDialogViewModel : DialogViewModel
     public string FilePath { get; }
     public string FileName => Path.GetFileName(FilePath);
     public bool IsCreate { get; }
-    public override string Title => IsCreate ? "Neue IT-Desk-Datei" : "Datei entsperren";
-    public override string ConfirmText => IsCreate ? "Anlegen" : "Entsperren";
-    public string Hint => IsCreate
-        ? "Das Master-Passwort verschlüsselt alle Inhalte der Datei. Es kann nicht wiederhergestellt werden – gut aufbewahren!"
-        : "Gib das Master-Passwort für diese Datei ein.";
+    public override string Title => (IsBackup, IsCreate) switch
+    {
+        (true, true) => "Sicherung erstellen",
+        (true, false) => "Sicherung einspielen",
+        (false, true) => "Neue IT-Desk-Datei",
+        _ => "Datei entsperren",
+    };
+    public override string ConfirmText => (IsBackup, IsCreate) switch
+    {
+        (true, true) => "Sichern",
+        (true, false) => "Weiter",
+        (false, true) => "Anlegen",
+        _ => "Entsperren",
+    };
+    public string Hint => (IsBackup, IsCreate) switch
+    {
+        (true, true) => "Die Sicherung enthält alles, auch Passwörter, Einmalcodes, SSH-Schlüssel und Anhänge. Sie wird mit diesem " +
+            "Passwort verschlüsselt (Argon2id, AES-256) und lässt sich in IT-Desk wie jede Datei öffnen. Ohne das Passwort ist sie " +
+            "wertlos – es kann nicht wiederhergestellt werden.",
+        (true, false) => "Gib das Passwort der Sicherung ein.",
+        (false, true) => "Das Master-Passwort verschlüsselt alle Inhalte der Datei. Es kann nicht wiederhergestellt werden – gut aufbewahren!",
+        _ => "Gib das Master-Passwort für diese Datei ein.",
+    };
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StrengthText))]
@@ -95,7 +121,7 @@ public sealed partial class PasswordDialogViewModel : DialogViewModel
     [ObservableProperty]
     public partial bool RememberPassword { get; set; }
 
-    public bool CanRemember => Services.CredentialStore.IsSupported;
+    public bool CanRemember => !IsBackup && Services.CredentialStore.IsSupported;
 
     public string StrengthText
     {
@@ -577,7 +603,6 @@ public sealed partial class EntryDialogViewModel : DialogViewModel
 
     public bool HasRdpExternalNote => RdpExternalNote is not null;
     public System.Collections.ObjectModel.ObservableCollection<PortForwardRow> PortForwards { get; } = [];
-    public IReadOnlyList<string> PortForwardKinds { get; } = PortForwardRow.KindNames;
 
     [RelayCommand]
     private void AddPortForward() => PortForwards.Add(new PortForwardRow());
@@ -893,16 +918,19 @@ public enum WelcomeChoice { None, NewFile, OpenFile, ConnectServer, SetupServer 
 public enum WelcomeSource { Local, PostgreSql, SqlServer }
 
 /// <summary>
-/// Einrichtungsassistent beim ersten Start (und Datei → Datenquellen → Assistent): Schritt 1 wählt die Art der
+/// Einrichtungsassistent beim ersten Start und unter Datenquelle → Hinzufügen: Schritt 1 wählt die Art der
 /// Datenquelle, Schritt 2 zeigt die passenden Wege (Datei anlegen/öffnen bzw. Server verbinden/einrichten) samt
 /// unterstützten Versionen und Anleitung.
 /// </summary>
-public sealed partial class WelcomeDialogViewModel : DialogViewModel
+public sealed partial class WelcomeDialogViewModel(bool firstStart = false) : DialogViewModel
 {
     public const string PgGuideUrl = "https://github.com/Zenutrix/IT-Desk/blob/main/docs/SERVER-SETUP.md";
     public const string SqlGuideUrl = "https://github.com/Zenutrix/IT-Desk/blob/main/docs/SQLSERVER-SETUP.md";
 
-    public override string Title => "Willkommen bei IT-Desk";
+    public override string Title => firstStart ? "Willkommen bei IT-Desk" : "Datenquelle hinzufügen";
+    public string StartHint => firstStart
+        ? "Wo sollen deine Verbindungen liegen? Die Auswahl wird gemerkt – beim nächsten Start öffnet IT-Desk sie direkt. Weitere Datenquellen kannst du jederzeit unter Datenquelle → Hinzufügen anlegen."
+        : "Was möchtest du hinzufügen? Im nächsten Schritt wählst du, ob du etwas Neues anlegst oder Vorhandenes verbindest.";
     public WelcomeChoice Choice { get; private set; }
 
     [ObservableProperty]
@@ -988,6 +1016,8 @@ public sealed class ConfirmDialogViewModel(string title, string message, string 
     public string Message { get; } = message;
     public override string ConfirmText { get; } = confirmText;
     public override bool IsDanger { get; } = danger;
+    /// <summary>Beschriftung des zweiten Knopfs (z. B. „Schließen“ bei reinen Hinweisen).</summary>
+    public string CancelText { get; init; } = "Abbrechen";
 }
 
 /// <summary>WinBox fehlt: automatisch von MikroTik installieren, Datei auswählen oder (macOS) Download öffnen.</summary>
@@ -1102,3 +1132,18 @@ public sealed partial class PromptDialogViewModel(string target, string instruct
 
     [ObservableProperty] public partial string Answer { get; set; } = "";
 }
+
+/// <summary>Update bereit oder gerade installiert: Version und Neuerungen aus dem signierten Release-Manifest.</summary>
+public sealed class ReleaseNotesDialogViewModel(string title, string version, IReadOnlyList<string> notes, string intro,
+    string confirmText, string? cancelText, bool critical = false) : DialogViewModel
+{
+    public override string Title { get; } = title;
+    public string Version { get; } = version;
+    public string Intro { get; } = intro;
+    public IReadOnlyList<string> Notes { get; } = notes.Count > 0 ? notes : ["Fehlerbehebungen und kleine Verbesserungen."];
+    public override string ConfirmText { get; } = confirmText;
+    public string? CancelText { get; } = cancelText;
+    public bool HasCancel => CancelText is not null;
+    public bool IsCritical { get; } = critical;
+}
+

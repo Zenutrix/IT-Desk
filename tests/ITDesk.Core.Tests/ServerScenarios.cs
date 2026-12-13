@@ -57,6 +57,80 @@ public static class ServerScenarios
         await Assert.ThrowsAsync<ServerNotSetUpException>(() => ServerDataSource.OpenAsync(server.Setup, server.SuperPassword, allowLegacyLogin: true));
     }
 
+    public static async Task Outdated_Schema_Is_Reported_With_Changes(Func<ITestServer> create)
+    {
+        var (server, admin) = await SetUpAsync(create);
+        await using var _ = server;
+        var ready = await server.Provider.ProbeAsync(server.Setup, server.SuperPassword);
+        Assert.Equal(ServerStatus.Ready, ready.Status);
+        // Jede Migration ab Stand 2 hat eine Beschreibung für den Assistenten, lückenlos bis zum aktuellen Stand.
+        Assert.Equal(Enumerable.Range(2, ready.SchemaVersion - 1), server.Provider.SchemaChanges.Select(c => c.Version));
+
+        await server.ExecAsSuperAsync("UPDATE itdesk.schema_info SET schema_version = schema_version - 1 WHERE id = 1");
+        var probe = await server.Provider.ProbeAsync(server.Setup, server.SuperPassword);
+        Assert.Equal(ServerStatus.NeedsUpgrade, probe.Status);
+        Assert.Equal(ready.SchemaVersion - 1, probe.SchemaVersion);
+        var pending = server.Provider.SchemaChanges.Where(c => c.Version > probe.SchemaVersion).ToList();
+        Assert.Contains("Sicherung", Assert.Single(pending).Text);
+
+        var ex = await Assert.ThrowsAsync<SchemaOutdatedException>(() => ServerDataSource.OpenAsync(server.As(admin), AdminPw));
+        Assert.Equal(probe.SchemaVersion, ex.ServerVersion);
+        Assert.Equal(ready.SchemaVersion, ex.RequiredVersion);
+    }
+
+    public static async Task Skipped_Schema_Updates_Are_Applied_Step_By_Step(Func<ITestServer> create)
+    {
+        await using var server = create();
+        // Alte Installation: nur Schema-Stand 2. Wer mehrere Updates übersprungen hat, bekommt alle in einem Lauf nachgereicht.
+        await server.SetUpSchemaAsync(2);
+        var old = await server.Provider.ProbeAsync(server.Setup, server.SuperPassword);
+        Assert.Equal(ServerStatus.NeedsUpgrade, old.Status);
+        Assert.Equal(2, old.SchemaVersion);
+        var pending = server.Provider.SchemaChanges.Where(c => c.Version > old.SchemaVersion).Select(c => c.Version).ToList();
+        Assert.True(pending.Count >= 2);
+
+        var steps = new List<string>();
+        await server.Provider.SetupAsync(server.Setup, server.SuperPassword, null, null, new SyncProgress(steps.Add));
+        var now = await server.Provider.ProbeAsync(server.Setup, server.SuperPassword);
+        Assert.Equal(ServerStatus.Ready, now.Status);
+        Assert.Equal(pending[^1], now.SchemaVersion);
+        // Jeder fehlende Stand wurde einzeln und in Reihenfolge eingespielt.
+        Assert.Equal(pending.Select(v => $"Schema-Stand {v} wird eingerichtet …"), steps.Where(s => s.StartsWith("Schema-Stand", StringComparison.Ordinal)));
+
+        // Danach lässt sich ganz normal ein Administrator anlegen und anmelden.
+        var admin = server.Login("admin");
+        await server.Provider.SetupAsync(server.Setup, server.SuperPassword, admin, AdminPw);
+        await using var ds = await ServerDataSource.OpenAsync(server.As(admin), AdminPw);
+        Assert.Equal(ServerRole.Admin, ds.Role);
+    }
+
+    public static async Task Older_Program_Never_Changes_A_Newer_Schema(Func<ITestServer> create)
+    {
+        var (server, admin) = await SetUpAsync(create);
+        await using var _ = server;
+        // Die Datenbank ist neuer als dieses Programm, verlangt aber keine neuere Version: Arbeiten geht weiter …
+        await server.ExecAsSuperAsync("UPDATE itdesk.schema_info SET schema_version = schema_version + 1 WHERE id = 1");
+        await using (var ds = await ServerDataSource.OpenAsync(server.As(admin), AdminPw))
+            Assert.Equal(ServerRole.Admin, ds.Role);
+        // … aber einrichten oder „aktualisieren“ darf es nicht.
+        var probe = await server.Provider.ProbeAsync(server.Setup, server.SuperPassword);
+        Assert.Equal(ServerStatus.ClientTooOld, probe.Status);
+        Assert.False(probe.CanSetUp);
+        await Assert.ThrowsAsync<DataSourceSetupException>(() => server.Provider.SetupAsync(server.Setup, server.SuperPassword, null, null));
+
+        // Auch wenn nur eine unbekannte Migration eingetragen ist, bricht der Lauf ab, bevor er etwas ändert.
+        await server.ExecAsSuperAsync("UPDATE itdesk.schema_info SET schema_version = schema_version - 1 WHERE id = 1");
+        await server.ExecAsSuperAsync("INSERT INTO itdesk.migrations(version, checksum) VALUES (999, 'zukunft')");
+        var ex = await Assert.ThrowsAsync<DataSourceSetupException>(() => server.Provider.SetupAsync(server.Setup, server.SuperPassword, null, null));
+        Assert.Contains("999", ex.Message);
+    }
+
+    /// <summary>Fortschritt synchron sammeln (Progress&lt;T&gt; meldet über den Thread-Pool und käme zu spät).</summary>
+    private sealed class SyncProgress(Action<string> report) : IProgress<string>
+    {
+        public void Report(string value) => report(value);
+    }
+
     public static async Task Crud_Conflicts_And_Library(Func<ITestServer> create)
     {
         var (server, admin) = await SetUpAsync(create);
@@ -247,6 +321,35 @@ public static class ServerScenarios
         Assert.Equal(0, ownChanges); // eigene Änderungen lösen kein Neuladen aus
     }
 
+    public static async Task Work_Offline_On_Request_And_Reconnect(Func<ITestServer> create)
+    {
+        var (server, admin) = await SetUpAsync(create);
+        await using var _ = server;
+        await using var proxy = TcpProxy.Start(server.Host, server.Port);
+        await using var ds = await ServerDataSource.OpenAsync(server.As(admin) with { Port = proxy.Port }, AdminPw);
+        Assert.Equal(DataSourceState.Online, ds.State);
+
+        await ds.SetWorkOfflineAsync(true);
+        Assert.True(ds.IsWorkingOffline);
+        Assert.Equal(DataSourceState.Offline, ds.State);
+        var folder = new Folder { Name = "Offline angelegt" };
+        await ds.SaveFolderAsync(folder);
+        Assert.Equal(1, ds.PendingChanges);
+        // Bewusst offline: kein Abgleich und keine Server-Vorgänge, auch wenn der Server erreichbar wäre.
+        await Assert.ThrowsAsync<DataSourceException>(() => ds.SyncNowAsync());
+        await Assert.ThrowsAsync<DataSourceException>(() => ds.GetUsersAsync());
+        await using (var check = await ServerDataSource.OpenAsync(server.As(admin), AdminPw))
+            Assert.Empty(await check.GetFoldersAsync());
+
+        // Wieder online: Vorgemerktes wird übertragen.
+        await ds.SetWorkOfflineAsync(false);
+        for (var i = 0; i < 100 && (ds.State != DataSourceState.Online || ds.PendingChanges > 0); i++) await Task.Delay(100);
+        Assert.Equal(DataSourceState.Online, ds.State);
+        Assert.Equal(0, ds.PendingChanges);
+        await using var after = await ServerDataSource.OpenAsync(server.As(admin), AdminPw);
+        Assert.Equal("Offline angelegt", Assert.Single(await after.GetFoldersAsync()).Name);
+    }
+
     public static async Task Offline_Copy_Writes_And_Reconnect(Func<ITestServer> create)
     {
         var (server, admin) = await SetUpAsync(create);
@@ -298,6 +401,283 @@ public static class ServerScenarios
         await off.SyncNowAsync();
         Assert.Empty(await off.GetEntriesAsync());
         Assert.Equal("Offline angelegt", Assert.Single(await off.GetFoldersAsync()).Name);
+    }
+
+    public static async Task Offline_Edit_And_Delete_Never_Lose_Work(Func<ITestServer> create)
+    {
+        var (server, admin) = await SetUpAsync(create);
+        await using var _ = server;
+        await using var proxy = TcpProxy.Start(server.Host, server.Port);
+        await using var a = await ServerDataSource.OpenAsync(server.As(admin) with { Port = proxy.Port }, AdminPw);
+        await using var b = await ServerDataSource.OpenAsync(server.As(admin), AdminPw);
+
+        var editedByA = new Entry { Name = "Wird von B gelöscht", Type = ConnectionType.Ssh, Host = "h1" };
+        var deletedByA = new Entry { Name = "Wird von A gelöscht", Type = ConnectionType.Ssh, Host = "h2" };
+        await a.SaveEntryAsync(editedByA, PasswordChange.Set("pw1"));
+        await a.SaveEntryAsync(deletedByA, PasswordChange.Set("pw2"));
+        await b.SyncNowAsync();
+
+        // A offline: ändert die eine Sitzung, löscht die andere. B online: löscht die erste, ändert die zweite.
+        await a.SetWorkOfflineAsync(true);
+        var mine = (await a.GetEntriesAsync()).Single(e => e.Id == editedByA.Id);
+        mine.Notes = "offline von A";
+        await a.SaveEntryAsync(mine, PasswordChange.Keep);
+        await a.DeleteEntryAsync(deletedByA.Id);
+
+        await b.DeleteEntryAsync(editedByA.Id);
+        var theirs = (await b.GetEntriesAsync()).Single(e => e.Id == deletedByA.Id);
+        theirs.Notes = "online von B";
+        await b.SaveEntryAsync(theirs, PasswordChange.Keep);
+
+        await a.SetWorkOfflineAsync(false);
+        for (var i = 0; i < 100 && (a.State != DataSourceState.Online || a.PendingChanges > 0); i++) await Task.Delay(100);
+        Assert.Equal(0, a.PendingChanges);
+        await b.SyncNowAsync();
+
+        foreach (var ds in new[] { a, b })
+        {
+            var entries = await ds.GetEntriesAsync();
+            // Die offline geänderte Sitzung geht nicht verloren, obwohl B sie gelöscht hat …
+            var kept = Assert.Single(entries, e => e.Notes == "offline von A");
+            Assert.Equal("pw1", await ds.GetPasswordAsync(kept.Id));
+            // … und das offline Löschen von A wirft die neuere Änderung von B nicht weg.
+            Assert.Single(entries, e => e.Notes == "online von B");
+        }
+    }
+
+    public static async Task Offline_Copy_Expires_After_Policy_Days(Func<ITestServer> create)
+    {
+        var (server, admin) = await SetUpAsync(create);
+        await using var _ = server;
+        await using var proxy = TcpProxy.Start(server.Host, server.Port);
+        var anna = server.Login("anna");
+        await using (var adminDs = await ServerDataSource.OpenAsync(server.As(admin), AdminPw))
+        {
+            Assert.Null(adminDs.MaxOfflineDays);
+            await adminDs.SaveFolderAsync(new Folder { Name = "Kunden" });
+            await adminDs.CreateUserAsync(anna, null, ServerRole.User, "Start-Anna-1");
+            await adminDs.SetMaxOfflineDaysAsync(3);
+            Assert.Equal(3, adminDs.MaxOfflineDays);
+            var audit = await adminDs.GetAuditAsync(new AuditQuery(Tables: ["policy"]));
+            Assert.Contains(audit.Records, i => i.Item == "max_offline_days=3");
+        }
+        var annaProfile = server.As(anna) with { Port = proxy.Port };
+        await using (var annaDs = await ServerDataSource.OpenAsync(annaProfile, "Start-Anna-1"))
+        {
+            Assert.Equal(3, annaDs.MaxOfflineDays);
+            await Assert.ThrowsAsync<DataSourceException>(() => annaDs.SetMaxOfflineDaysAsync(1));
+        }
+
+        proxy.Stop();
+        try
+        {
+            // Zwei Tage ohne Verbindung: Die Kopie öffnet noch.
+            ServerDataSource.TestNow.Value = DateTimeOffset.UtcNow.AddDays(2);
+            await using (var off = await ServerDataSource.OpenAsync(annaProfile, "Start-Anna-1"))
+                Assert.Single(await off.GetFoldersAsync());
+            // Vier Tage: abgelaufen – die Kopie wird gelöscht und öffnet auch danach nicht mehr.
+            ServerDataSource.TestNow.Value = DateTimeOffset.UtcNow.AddDays(4);
+            await Assert.ThrowsAsync<OfflineCopyExpiredException>(() => ServerDataSource.OpenAsync(annaProfile, "Start-Anna-1"));
+            ServerDataSource.TestNow.Value = null;
+            await Assert.ThrowsAnyAsync<DataSourceException>(() => ServerDataSource.OpenAsync(annaProfile, "Start-Anna-1"));
+        }
+        finally
+        {
+            ServerDataSource.TestNow.Value = null;
+        }
+
+        // Mit Verbindung geht es ganz normal weiter.
+        proxy.Resume();
+        await using var back = await ServerDataSource.OpenAsync(annaProfile, "Start-Anna-1");
+        Assert.Single(await back.GetFoldersAsync());
+    }
+
+    public static async Task Password_Manager_Sync_Needs_Team_Policy(Func<ITestServer> create)
+    {
+        var (server, admin) = await SetUpAsync(create);
+        await using var _ = server;
+        var anna = server.Login("anna");
+        await using var adminDs = await ServerDataSource.OpenAsync(server.As(admin), AdminPw);
+        await adminDs.CreateUserAsync(anna, null, ServerRole.User, "Start-Anna-1");
+        await using var annaDs = await ServerDataSource.OpenAsync(server.As(anna), "Start-Anna-1");
+
+        // Standard: Team-Passwörter gehen nicht in private Tresore.
+        Assert.False(annaDs.AllowsPasswordManager);
+        await Assert.ThrowsAsync<DataSourceException>(() => annaDs.SetAllowPasswordManagerAsync(true));
+
+        await adminDs.SetAllowPasswordManagerAsync(true);
+        Assert.True(adminDs.AllowsPasswordManager);
+        await annaDs.SyncNowAsync();
+        Assert.True(annaDs.AllowsPasswordManager);
+        var audit = await adminDs.GetAuditAsync(new AuditQuery(Tables: ["policy"]));
+        Assert.Contains(audit.Records, i => i.Item == "allow_password_manager=1");
+
+        await adminDs.SetAllowPasswordManagerAsync(false);
+        await annaDs.SyncNowAsync();
+        Assert.False(annaDs.AllowsPasswordManager);
+    }
+
+    public static async Task Offline_Expiry_Keeps_Unsent_Changes(Func<ITestServer> create)
+    {
+        var (server, admin) = await SetUpAsync(create);
+        await using var _ = server;
+        await using var proxy = TcpProxy.Start(server.Host, server.Port);
+        var anna = server.Login("anna");
+        await using (var adminDs = await ServerDataSource.OpenAsync(server.As(admin), AdminPw))
+        {
+            await adminDs.CreateUserAsync(anna, null, ServerRole.User, "Start-Anna-1");
+            await adminDs.SetMaxOfflineDaysAsync(3);
+        }
+        var annaProfile = server.As(anna) with { Port = proxy.Port };
+        await using (var annaDs = await ServerDataSource.OpenAsync(annaProfile, "Start-Anna-1")) { }
+
+        proxy.Stop();
+        try
+        {
+            // Unterwegs gearbeitet, dann zu lange ohne Verbindung.
+            ServerDataSource.TestNow.Value = DateTimeOffset.UtcNow.AddDays(2);
+            await using (var off = await ServerDataSource.OpenAsync(annaProfile, "Start-Anna-1"))
+                await off.SaveFolderAsync(new Folder { Name = "Unterwegs angelegt" });
+            ServerDataSource.TestNow.Value = DateTimeOffset.UtcNow.AddDays(4);
+            var ex = await Assert.ThrowsAsync<OfflineCopyExpiredException>(() => ServerDataSource.OpenAsync(annaProfile, "Start-Anna-1"));
+            Assert.True(ex.KeptUnsentChanges);
+            // Weiter gesperrt, aber nicht gelöscht.
+            await Assert.ThrowsAsync<OfflineCopyExpiredException>(() => ServerDataSource.OpenAsync(annaProfile, "Start-Anna-1"));
+        }
+        finally
+        {
+            ServerDataSource.TestNow.Value = null;
+        }
+
+        // Mit Verbindung wird das Vorgemerkte übertragen.
+        proxy.Resume();
+        await using (var back = await ServerDataSource.OpenAsync(annaProfile, "Start-Anna-1"))
+            Assert.Contains(await back.GetFoldersAsync(), f => f.Name == "Unterwegs angelegt");
+        await using var check = await ServerDataSource.OpenAsync(server.As(admin), AdminPw);
+        Assert.Contains(await check.GetFoldersAsync(), f => f.Name == "Unterwegs angelegt");
+    }
+
+    public static async Task Backups_Need_Admin_And_Connection_And_Alert_Other_Admins(Func<ITestServer> create)
+    {
+        var (server, admin) = await SetUpAsync(create);
+        await using var _ = server;
+        var second = server.Login("zweitadmin");
+        var anna = server.Login("anna");
+        await using var adminDs = await ServerDataSource.OpenAsync(server.As(admin), AdminPw);
+        await adminDs.CreateUserAsync(second, null, ServerRole.Admin, "Start-Zweit-1");
+        await adminDs.CreateUserAsync(anna, null, ServerRole.User, "Start-Anna-1");
+        await using var secondDs = await ServerDataSource.OpenAsync(server.As(second), "Start-Zweit-1");
+        var alerts = new List<BackupAlert>();
+        secondDs.BackupAlerts += a => { lock (alerts) alerts.AddRange(a); };
+
+        Assert.True(adminDs.CanBackup);
+        await adminDs.LogBackupAsync("backup");
+        await secondDs.SyncNowAsync();
+        lock (alerts) Assert.Equal(admin, Assert.Single(alerts).Login);
+        // Nur einmal melden.
+        await secondDs.SyncNowAsync();
+        lock (alerts) Assert.Single(alerts);
+        // Die eigene Sicherung meldet IT-Desk nicht zurück.
+        await secondDs.LogBackupAsync("restore");
+        await secondDs.SyncNowAsync();
+        lock (alerts) Assert.Single(alerts);
+
+        // Normale Benutzer dürfen keine Sicherung ziehen – auch nicht am Client vorbei direkt am Server.
+        await using (var annaDs = await ServerDataSource.OpenAsync(server.As(anna), "Start-Anna-1"))
+        {
+            Assert.False(annaDs.CanBackup);
+            await Assert.ThrowsAsync<DataSourceException>(() => annaDs.LogBackupAsync("backup"));
+        }
+        // Offline: keine Sicherung (sie würde nicht protokolliert).
+        await adminDs.SetWorkOfflineAsync(true);
+        Assert.False(adminDs.CanBackup);
+        await Assert.ThrowsAsync<DataSourceException>(() => adminDs.LogBackupAsync("backup"));
+        await adminDs.SetWorkOfflineAsync(false);
+
+        var audit = await secondDs.GetAuditAsync(new AuditQuery(Tables: ["backups"]));
+        Assert.Equal(2, audit.Records.Count);
+
+        // Ausgang protokollieren: Ein Eintrag vorher allein sagt nicht, ob die Sicherung geklappt hat.
+        await adminDs.LogBackupResultAsync("backup", ok: true);
+        await adminDs.LogBackupResultAsync("restore", ok: false);
+        var results = await secondDs.GetAuditAsync(new AuditQuery(Tables: [ServerDataSource.BackupResultsTable]));
+        Assert.Equal(["restore-failed", "backup-ok"], results.Records.Select(r => r.Item).ToArray());
+        // Ergebnisse lösen keinen zweiten Hinweis bei den anderen Administratoren aus (auch nicht bei älteren Clients).
+        await secondDs.SyncNowAsync();
+        lock (alerts) Assert.Single(alerts);
+        await using (var annaDs = await ServerDataSource.OpenAsync(server.As(anna), "Start-Anna-1"))
+            await Assert.ThrowsAsync<DataSourceException>(() => annaDs.LogBackupResultAsync("backup", ok: true));
+    }
+
+    public static async Task Backup_Service_Problems_Reach_All_Users(Func<ITestServer> create)
+    {
+        var (server, admin) = await SetUpAsync(create);
+        await using var _ = server;
+        var anna = server.Login("anna");
+        await using var adminDs = await ServerDataSource.OpenAsync(server.As(admin), AdminPw);
+        await adminDs.CreateUserAsync(anna, null, ServerRole.User, "Start-Anna-1");
+        await using var annaDs = await ServerDataSource.OpenAsync(server.As(anna), "Start-Anna-1");
+        var annaSeen = new List<BackupServiceAlert>();
+        var adminSeen = new List<BackupServiceAlert>();
+        annaDs.BackupServiceAlert += a => { lock (annaSeen) annaSeen.Add(a); };
+        adminDs.BackupServiceAlert += a => { lock (adminSeen) adminSeen.Add(a); };
+        var now = DateTimeOffset.UtcNow;
+
+        async Task ReportAsync(string job, BackupProblem problem, int failedTargets, DateTimeOffset? nextDue)
+        {
+            await using var conn = await server.OpenSuperAsync();
+            await BackupStatusReport.WriteAsync(conn, job, problem, failedTargets, DateTimeOffset.UtcNow, nextDue);
+        }
+
+        // Erfolg mit nächstem Lauf in der Zukunft: kein Hinweis.
+        await ReportAsync("nachts01", BackupProblem.None, 0, now.AddHours(20));
+        await annaDs.SyncNowAsync();
+        lock (annaSeen) Assert.Empty(annaSeen);
+
+        // Fehlschlag, gleich danach läuft ein anderer Auftrag erfolgreich. Der Erfolg darf den Fehlschlag nicht verdecken:
+        // Alle bekommen den Hinweis – genau einmal.
+        await ReportAsync("nachts01", BackupProblem.Targets, 1, now.AddHours(1));
+        await ReportAsync("mittags2", BackupProblem.None, 0, now.AddHours(20));
+        await annaDs.SyncNowAsync();
+        await annaDs.SyncNowAsync();
+        await adminDs.SyncNowAsync();
+        lock (annaSeen)
+        {
+            var alert = Assert.Single(annaSeen);
+            Assert.Equal(BackupProblem.Targets, alert.Problem);
+            Assert.Equal(1, alert.FailedTargets);
+        }
+        lock (adminSeen) Assert.False(Assert.Single(adminSeen).Overdue);
+
+        // Derselbe Auftrag scheitert erneut, diesmal an der Datenbank: neuer Hinweis.
+        await ReportAsync("nachts01", BackupProblem.Dump, 0, now.AddHours(1));
+        await annaDs.SyncNowAsync();
+        lock (annaSeen)
+        {
+            Assert.Equal(2, annaSeen.Count);
+            Assert.Equal(BackupProblem.Dump, annaSeen[1].Problem);
+        }
+        await ReportAsync("mittags2", BackupProblem.None, 0, now.AddHours(20));
+        await annaDs.SyncNowAsync();
+        lock (annaSeen) Assert.Equal(2, annaSeen.Count); // schon gemeldet
+
+        // Letzter Erfolg, aber der nächste Lauf ist längst überfällig (Dienst läuft nicht mehr): ebenfalls ein Hinweis.
+        await ReportAsync("nachts01", BackupProblem.None, 0, now.AddHours(-8));
+        await annaDs.SyncNowAsync();
+        await annaDs.SyncNowAsync();
+        lock (annaSeen)
+        {
+            Assert.Equal(3, annaSeen.Count);
+            Assert.True(annaSeen[2].Overdue);
+        }
+
+        // Wieder pünktlich: kein weiterer Hinweis.
+        await ReportAsync("nachts01", BackupProblem.None, 0, now.AddHours(20));
+        await annaDs.SyncNowAsync();
+        lock (annaSeen) Assert.Equal(3, annaSeen.Count);
+
+        // Nur IDs, keine Freitexte: Hostnamen oder Pfade gehören nicht unverschlüsselt in die Datenbank.
+        await Assert.ThrowsAsync<ArgumentException>(() => ReportAsync("SFTP user@host:/pfad", BackupProblem.None, 0, null));
     }
 
     public static async Task Offline_Conflict_Keeps_Copy(Func<ITestServer> create)
@@ -449,6 +829,94 @@ public static class ServerScenarios
         await Assert.ThrowsAsync<DataSourceException>(() => bertDs.SetFolderAclAsync(b.Id, null));
     }
 
+    public static async Task Folder_Acl_Groups_Grant_Access_And_Are_Enforced_By_Server(Func<ITestServer> create)
+    {
+        var (server, admin) = await SetUpAsync(create);
+        await using var _ = server;
+        await using var adminDs = await ServerDataSource.OpenAsync(server.As(admin), AdminPw);
+
+        var kunde = new Folder { Name = "Kunde A" };
+        var offen = new Folder { Name = "Allgemein" };
+        foreach (var f in (Folder[])[kunde, offen]) await adminDs.SaveFolderAsync(f);
+        var entry = new Entry { Name = "A-Server", FolderId = kunde.Id, Type = ConnectionType.Ssh, Host = "a" };
+        await adminDs.SaveEntryAsync(entry, PasswordChange.Set("a-pw"));
+
+        var anna = server.Login("anna");
+        var bert = server.Login("bert");
+        var carl = server.Login("carl");
+        await adminDs.CreateUserAsync(anna, null, ServerRole.User, "Start-Anna-1");
+        await adminDs.CreateUserAsync(bert, null, ServerRole.User, "Start-Bert-1");
+        await adminDs.CreateUserAsync(carl, null, ServerRole.User, "Start-Carl-1");
+        await using var annaDs = await ServerDataSource.OpenAsync(server.As(anna), "Start-Anna-1");
+        await using var bertDs = await ServerDataSource.OpenAsync(server.As(bert), "Start-Bert-1");
+        await using var carlDs = await ServerDataSource.OpenAsync(server.As(carl), "Start-Carl-1");
+
+        // Gruppe „Techniker“ (Anna, Bert) bekommt Kunde A nur lesend; Carl ist nicht drin.
+        var techniker = Guid.NewGuid();
+        await adminDs.SaveGroupAsync(techniker, "Techniker", [anna, bert]);
+        await adminDs.SetFolderAclAsync(kunde.Id, [], [new FolderAclGroup(techniker, CanEdit: false)]);
+
+        var group = Assert.Single(await adminDs.GetGroupsAsync());
+        Assert.Equal("Techniker", group.Name);
+        Assert.Equal([anna, bert], group.Members.Order());
+        var acl = Assert.Single(await adminDs.GetFolderAclsAsync());
+        Assert.Empty(acl.Members);
+        Assert.Equal(new FolderAclGroup(techniker, false), Assert.Single(acl.Groups));
+
+        await annaDs.SyncNowAsync();
+        await bertDs.SyncNowAsync();
+        await carlDs.SyncNowAsync();
+        Assert.Equal(2, (await annaDs.GetFoldersAsync()).Count);
+        Assert.Equal("a-pw", await bertDs.GetPasswordAsync(entry.Id));
+        Assert.Equal(["Allgemein"], (await carlDs.GetFoldersAsync()).Select(f => f.Name));
+        Assert.Empty(await carlDs.GetEntriesAsync());
+        Assert.Equal(1L, await server.CountFoldersAsync(carl, "Start-Carl-1", server.ClientSchema));
+        Assert.Equal(2L, await server.CountFoldersAsync(anna, "Start-Anna-1", server.ClientSchema));
+
+        // Über die Gruppe nur lesen – der Server lehnt Änderungen ab.
+        Assert.False(annaDs.CanEditIn(kunde.Id));
+        var annaEntry = (await annaDs.GetEntriesAsync()).Single();
+        annaEntry.Notes = "von Anna";
+        await Assert.ThrowsAsync<DataSourceException>(() => annaDs.SaveEntryAsync(annaEntry, PasswordChange.Keep));
+
+        // Direkt eingetragen mit „darf ändern“: Es gilt das stärkere Recht.
+        await adminDs.SetFolderAclAsync(kunde.Id, [new FolderAclMember(anna, CanEdit: true)], [new FolderAclGroup(techniker, CanEdit: false)]);
+        await annaDs.SyncNowAsync();
+        Assert.True(annaDs.CanEditIn(kunde.Id));
+        annaEntry = (await annaDs.GetEntriesAsync()).Single();
+        annaEntry.Notes = "von Anna";
+        await annaDs.SaveEntryAsync(annaEntry, PasswordChange.Keep);
+
+        // Bert verlässt die Gruppe → Kunde A verschwindet bei ihm, auch aus der lokalen Kopie.
+        await adminDs.SaveGroupAsync(techniker, "Techniker Innendienst", [anna]);
+        await bertDs.SyncNowAsync();
+        Assert.Equal(["Allgemein"], (await bertDs.GetFoldersAsync()).Select(f => f.Name));
+        Assert.Null(await bertDs.GetPasswordAsync(entry.Id));
+
+        // Team-Schlüssel wechseln: Der (verschlüsselte) Gruppenname bleibt lesbar.
+        await adminDs.RotateKeyAsync();
+        Assert.Equal("Techniker Innendienst", Assert.Single(await adminDs.GetGroupsAsync()).Name);
+
+        // Protokoll nennt die Gruppe beim Namen.
+        var log = await adminDs.GetAuditAsync(new AuditQuery(Tables: ["groups", "group_members", "acl_groups"]));
+        Assert.True(log.Total >= 4);
+        Assert.Contains(log.Records, r => r.Table == "acl_groups" && adminDs.DescribeAuditItem(r).Contains("Techniker Innendienst"));
+        Assert.Contains(log.Records, r => r.Table == "group_members" && r.Operation == "DELETE" && adminDs.DescribeAuditItem(r).EndsWith(bert));
+
+        // Gruppe löschen: Freigabe weg, Ordner bleibt eingeschränkt (direkt eingetragene Anna sieht ihn weiter).
+        await adminDs.DeleteGroupAsync(techniker);
+        acl = Assert.Single(await adminDs.GetFolderAclsAsync());
+        Assert.Empty(acl.Groups);
+        Assert.Equal(anna, Assert.Single(acl.Members).Login);
+        await carlDs.SyncNowAsync();
+        Assert.Single(await carlDs.GetFoldersAsync());
+
+        // Nur Administratoren verwalten Gruppen.
+        await Assert.ThrowsAsync<DataSourceException>(() => carlDs.GetGroupsAsync());
+        await Assert.ThrowsAsync<DataSourceException>(() => carlDs.SaveGroupAsync(Guid.NewGuid(), "Hack", [carl]));
+        await Assert.ThrowsAsync<ArgumentException>(() => adminDs.SetFolderAclAsync(kunde.Id, null, [new FolderAclGroup(Guid.NewGuid(), true)]));
+    }
+
     public static async Task Audit_Log_Filter_And_Paging(Func<ITestServer> create)
     {
         var (server, admin) = await SetUpAsync(create);
@@ -499,6 +967,179 @@ public static class ServerScenarios
         Assert.Equal(0, future.Total);
         var past = await adminDs.GetAuditAsync(new AuditQuery(To: DateTimeOffset.UtcNow.AddHours(1), From: DateTimeOffset.UtcNow.AddHours(-1)));
         Assert.Equal(all.Total, past.Total);
+    }
+
+    public static async Task Connections_Are_Logged_Per_User_In_The_Chain(Func<ITestServer> create)
+    {
+        var (server, admin) = await SetUpAsync(create);
+        await using var _ = server;
+        await using var adminDs = await ServerDataSource.OpenAsync(server.As(admin), AdminPw);
+        var entry = new Entry { Name = "Kunden-Server", Type = ConnectionType.Rdp, Host = "k" };
+        await adminDs.SaveEntryAsync(entry, PasswordChange.Keep);
+        var other = new Entry { Name = "Anderer", Type = ConnectionType.Rdp, Host = "a" };
+        await adminDs.SaveEntryAsync(other, PasswordChange.Keep);
+        var anna = server.Login("anna");
+        await adminDs.CreateUserAsync(anna, null, ServerRole.ReadOnly, "Start-Anna-1");
+        await using (var annaDs = await ServerDataSource.OpenAsync(server.As(anna), "Start-Anna-1"))
+        {
+            Assert.True(await annaDs.LogConnectionAsync(entry.Id)); // auch mit Leserechten
+            Assert.True(await annaDs.LogConnectionAsync(Guid.NewGuid())); // unbekannte Sitzung: kein Eintrag
+        }
+        Assert.True(await adminDs.LogConnectionAsync(entry.Id));
+        Assert.True(await adminDs.LogConnectionAsync(other.Id));
+
+        var log = await adminDs.GetAuditAsync(new AuditQuery(Tables: [ServerDataSource.ConnectionsTable], Item: entry.Id.ToString()));
+        Assert.Equal([admin, anna], log.Records.Select(r => r.Login));
+        Assert.All(log.Records, r => Assert.Equal("CONNECT", r.Operation));
+        Assert.Equal("Kunden-Server", adminDs.DescribeAuditItem(log.Records[0]));
+        Assert.Equal(3, (await adminDs.GetAuditAsync(new AuditQuery(Tables: [ServerDataSource.ConnectionsTable]))).Total);
+        Assert.Equal(AuditChainStatus.Intact, (await adminDs.VerifyAuditAsync(null)).Status);
+    }
+
+    public static async Task Backup_Restores_Into_Empty_Server(Func<ITestServer> create)
+    {
+        var (server, admin) = await SetUpAsync(create);
+        await using var _ = server;
+        var path = Path.Combine(Path.GetTempPath(), $"itdesk-srvbak-{Guid.NewGuid():N}.itdesk");
+        try
+        {
+            var folder = new Folder { Name = "Kunde" };
+            var entry = new Entry { Name = "DC01", Type = ConnectionType.Rdp, Host = "dc01", FolderId = folder.Id };
+            await using (var file = await ITDesk.Data.Sqlite.ItDeskFile.CreateAsync(path, "Sicherung-Passwort-1"))
+            {
+                await file.SaveFolderAsync(folder);
+                await file.SaveEntryAsync(entry, PasswordChange.Set("dc-pw"));
+                await file.SaveAttachmentAsync(new Attachment { EntryId = entry.Id, Name = "Notiz.txt" }, "x"u8.ToArray());
+            }
+            await using (var file = await ITDesk.Data.Sqlite.ItDeskFile.OpenAsync(path, "Sicherung-Passwort-1"))
+            await using (var adminDs = await ServerDataSource.OpenAsync(server.As(admin), AdminPw))
+            {
+                var result = await DataSourceBackup.CopyAsync(file, adminDs);
+                Assert.Equal(1, result.Entries);
+                Assert.Equal(1, result.Attachments);
+                // Noch einmal ohne Fortsetzen: nicht leer.
+                await Assert.ThrowsAsync<InvalidOperationException>(() => DataSourceBackup.CopyAsync(file, adminDs));
+                // Fortsetzen (z. B. nach abgebrochener Verbindung): legt nichts doppelt an und ändert nichts Vorhandenes.
+                var present = Assert.Single(await adminDs.GetEntriesAsync());
+                present.Notes = "inzwischen ergänzt";
+                await adminDs.SaveEntryAsync(present, PasswordChange.Keep);
+                var resumed = await DataSourceBackup.ResumeAsync(file, adminDs);
+                Assert.True(resumed.Resumed >= 3);
+                Assert.Equal("inzwischen ergänzt", Assert.Single(await adminDs.GetEntriesAsync()).Notes);
+            }
+            await using (var file = await ITDesk.Data.Sqlite.ItDeskFile.OpenAsync(path, "Sicherung-Passwort-1"))
+            await using (var again = await ServerDataSource.OpenAsync(server.As(admin), AdminPw))
+            {
+                Assert.Equal(folder.Id, Assert.Single(await again.GetEntriesAsync()).FolderId);
+                Assert.Equal("dc-pw", await again.GetPasswordAsync(entry.Id));
+                Assert.Single(await again.GetAttachmentsAsync(entry.Id));
+
+                // Inzwischen Gelöschtes holt das Fortsetzen nicht zurück.
+                await again.DeleteEntryAsync(entry.Id);
+                var afterDelete = await DataSourceBackup.ResumeAsync(file, again);
+                Assert.True(afterDelete.Skipped >= 1);
+                Assert.Empty(await again.GetEntriesAsync());
+                // Eigene Daten im Ziel: Dann bleibt es beim Nein, auch beim Fortsetzen.
+                await again.SaveFolderAsync(new Folder { Name = "Eigener Ordner" });
+                await Assert.ThrowsAsync<InvalidOperationException>(() => DataSourceBackup.ResumeAsync(file, again));
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    /// Zurückgehaltener Abgleich: Viele Änderungen landen erst in der lokalen Kopie und gehen dann in einem Vorgang an den
+    /// Server. Ohne Abschluss wird nichts verworfen – die Änderungen bleiben vorgemerkt und gehen mit dem nächsten Abgleich raus.
+    /// </summary>
+    public static async Task Deferred_Sync_Sends_Everything_At_Once(Func<ITestServer> create)
+    {
+        var (server, admin) = await SetUpAsync(create);
+        await using var _ = server;
+        await using var ds = await ServerDataSource.OpenAsync(server.As(admin), AdminPw);
+        // Über eine eigene Verbindung zählen (SQL Server: mit Client-Kennung, sonst blendet die Zeilensicherheit alles aus).
+        Task<long> OnServerAsync() => server.CountFoldersAsync(admin, AdminPw, server.ClientSchema);
+
+        IDeferredSync deferrable = ds;
+        await using (var deferral = deferrable.DeferSync())
+        {
+            for (var i = 0; i < 50; i++) await ds.SaveFolderAsync(new Folder { Name = $"Gebündelt {i}" });
+            Assert.Equal(50, (await ds.GetFoldersAsync()).Count); // lokal sofort sichtbar
+            Assert.Equal(0, await OnServerAsync());                // aber noch nicht übertragen
+            await deferral.CompleteAsync();
+            Assert.Equal(0, ds.PendingChanges);
+            Assert.Equal(50, await OnServerAsync());
+        }
+
+        // Ohne Abschluss: nichts verworfen, der nächste Abgleich überträgt es.
+        await using (deferrable.DeferSync())
+            await ds.SaveFolderAsync(new Folder { Name = "Ohne Abschluss" });
+        await ds.SyncNowAsync();
+        Assert.Equal(51, await OnServerAsync());
+
+        // Danach wird wieder sofort übertragen.
+        await ds.SaveFolderAsync(new Folder { Name = "Einzeln" });
+        Assert.Equal(52, await OnServerAsync());
+
+        // Reißt die Verbindung beim Abschluss ab, darf das nicht als Erfolg durchgehen (sonst meldet etwa das
+        // Einspielen „fertig“, obwohl nichts angekommen ist). Vorgemerkt bleibt es trotzdem.
+        await using var proxy = TcpProxy.Start(server.Host, server.Port);
+        await using var viaProxy = await ServerDataSource.OpenAsync(server.As(admin) with { Port = proxy.Port }, AdminPw);
+        await using (var deferral = ((IDeferredSync)viaProxy).DeferSync())
+        {
+            for (var i = 0; i < 5; i++) await viaProxy.SaveFolderAsync(new Folder { Name = $"Abgerissen {i}" });
+            proxy.Stop();
+            await Assert.ThrowsAsync<SyncIncompleteException>(() => deferral.CompleteAsync());
+        }
+        Assert.Equal(5, viaProxy.PendingChanges);
+        proxy.Resume();
+        await viaProxy.SyncNowAsync();
+        Assert.Equal(57, await OnServerAsync());
+    }
+
+    /// <summary>
+    /// Last auf dem Server: 10.000 Sitzungen per Wiederherstellung einspielen (gebündelt übertragen), danach ein Gerät ohne
+    /// lokale Kopie, das alles lädt. Grenzen etwa das Zehnfache der Messung (docs/MESSUNGEN.md).
+    /// </summary>
+    public static async Task Ten_Thousand_Entries_Restore_And_Load(Func<ITestServer> create)
+    {
+        const int count = 10_000;
+        var (server, admin) = await SetUpAsync(create);
+        await using var _ = server;
+        var path = Path.Combine(Path.GetTempPath(), $"itdesk-srvload-{Guid.NewGuid():N}.itdesk");
+        try
+        {
+            await using (var file = await ITDesk.Data.Sqlite.ItDeskFile.CreateAsync(path, "Last-Sicherung-1"))
+                await LoadTests.FillAsync(file, count, 200);
+
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            await using (var file = await ITDesk.Data.Sqlite.ItDeskFile.OpenAsync(path, "Last-Sicherung-1"))
+            await using (var adminDs = await ServerDataSource.OpenAsync(server.As(admin), AdminPw))
+            {
+                Assert.Equal(count, (await DataSourceBackup.CopyAsync(file, adminDs)).Entries);
+                Assert.Equal(0, adminDs.PendingChanges);
+            }
+            Console.WriteLine($"MESSUNG {server.GetType().Name}: Einspielen {sw.Elapsed.TotalSeconds:0.0} s");
+            Assert.True(sw.Elapsed < TimeSpan.FromMinutes(3), $"Einspielen von {count} Sitzungen dauerte {sw.Elapsed.TotalSeconds:0} s.");
+
+            // Neues Gerät: ohne lokale Kopie, alles kommt vom Server.
+            ServerTestEnvironment.CleanCache(server, [admin]);
+            sw.Restart();
+            await using (var fresh = await ServerDataSource.OpenAsync(server.As(admin), AdminPw))
+            {
+                var entries = await fresh.GetEntriesAsync();
+                Assert.Equal(count, entries.Count);
+                Assert.Equal("pw-9999", await fresh.GetPasswordAsync(entries.Single(e => e.Name == "Server 09999").Id));
+            }
+            Console.WriteLine($"MESSUNG {server.GetType().Name}: Laden {sw.Elapsed.TotalSeconds:0.0} s");
+            Assert.True(sw.Elapsed < TimeSpan.FromSeconds(15), $"Laden von {count} Sitzungen dauerte {sw.Elapsed.TotalSeconds:0.0} s.");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 
     public static async Task Audit_Chain_Detects_Tampering(Func<ITestServer> create)

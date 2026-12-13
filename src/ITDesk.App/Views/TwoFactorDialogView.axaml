@@ -29,6 +29,14 @@
             </Grid>
         </StackPanel>
 
+        <Button IsVisible="{Binding HasSecurityKeys}" Command="{Binding UseSecurityKeyCommand}" HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Left" CornerRadius="8" Padding="12,10" Margin="0,14,0,0">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+                <c:IconPath Data="{x:Static c:Icons.UsbStick}" Brush="{DynamicResource AccentTextBrush}" Width="20" Height="20" />
+                <TextBlock Text="Mit Sicherheitsschlüssel entsperren" VerticalAlignment="Center" FontWeight="SemiBold" />
+            </StackPanel>
+        </Button>
+
         <TextBlock Classes="formLabel" Text="Code" />
         <TextBox x:Name="First" Text="{Binding Code}" PlaceholderText="123456" FontSize="16" MaxLength="12">
             <TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding ConfirmCommand}" /></TextBox.KeyBindings>

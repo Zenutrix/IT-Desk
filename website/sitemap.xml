@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://schoepf-tirol.at/Project/IT%20Desk/</loc></url>
+  <url><loc>https://schoepf-tirol.at/Project/IT%20Desk/wiki/index.html</loc></url>
+  <url><loc>https://schoepf-tirol.at/Project/IT%20Desk/wiki/Erste-Schritte.html</loc></url>
+  <url><loc>https://schoepf-tirol.at/Project/IT%20Desk/wiki/Linux-Server-einrichten.html</loc></url>
+  <url><loc>https://schoepf-tirol.at/Project/IT%20Desk/wiki/Windows-Server-einrichten.html</loc></url>
+  <url><loc>https://schoepf-tirol.at/Project/IT%20Desk/wiki/Absichern.html</loc></url>
+  <url><loc>https://schoepf-tirol.at/Project/IT%20Desk/wiki/Backup-Dienst.html</loc></url>
+  <url><loc>https://schoepf-tirol.at/Project/IT%20Desk/wiki/Sicherung-und-Notfall.html</loc></url>
 </urlset>

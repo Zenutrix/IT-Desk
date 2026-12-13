@@ -5,7 +5,7 @@ Kurzfassung und Screenshots: [README](../README.md).
 
 **Neu in diesem Stand**
 
-- **Import aus Remote Desktop Manager** (Datei → Importieren → „Aus Remote Desktop Manager (.rdm) …“):
+- **Import aus Remote Desktop Manager** (Datenquelle → Importieren):
   - Liest eine RDM-Exportdatei ohne Hauptschlüssel. Nichts wird geschrieben, bevor du „Übernehmen“ klickst.
   - Die Vorschau zeigt jeden Eintrag mit Ampel (vollständig, teilweise, übersprungen) und allen Problemen im Klartext: nicht unterstützte Typen, ungültige Hosts, nicht übernommene Einstellungen, mögliche Duplikate (gleicher Name und Host).
   - „Nur Probleme“ blendet alle vollständig übernehmbaren Einträge aus, sodass nur übersprungene, teilweise übernommene und mögliche Duplikate übrig bleiben. RDM-Add-ons wie WinBox werden erkannt, ebenso iLO (als iDRAC/iLO/IPMI), serielle Verbindungen und SFTP/SCP-Einträge (als SSH-Sitzung).
@@ -15,8 +15,9 @@ Kurzfassung und Screenshots: [README](../README.md).
   - Übernommen wird in einen neuen Ordner „RDM-Import <Datum>“ mit der Ordnerstruktur aus RDM. Bestehende Einträge werden nie überschrieben.
   - Sicherheit: Befehle, Skripte, Makros und Ereignisse werden nie übernommen. Von RDM verschlüsselte Passwörter („SafePassword“) werden nicht entschlüsselt. Werte nicht übernommener Felder erscheinen nicht im Bericht, nur ihre Namen. Keine DTDs, keine externen Verweise, höchstens 50 MB.
   - „Bericht kopieren“ legt alle Probleme als Text in die Zwischenablage, ohne Passwörter.
-- **Plugins, Stufe 1** (Extras → Plugins …): neue Sitzungstypen als JSON-Manifest, also Felder plus Programmaufruf ohne Shell. Ein Plugin wirkt erst nach Aktivierung und ist wieder aus, sobald sich die Datei ändert. Aufbau und Regeln: [PLUGINS.md](PLUGINS.md).
+- **Plugins, Stufe 1** (Werkzeuge → Plugins): neue Sitzungstypen als JSON-Manifest, also Felder plus Programmaufruf ohne Shell. Ein Plugin wirkt erst nach Aktivierung und ist wieder aus, sobald sich die Datei ändert. Aufbau und Regeln: [PLUGINS.md](PLUGINS.md).
 - **Startfenster** mit Logo und Ladebalken: zeigt die echten Schritte (Einstellungen, Verbinden, Einträge laden), bis das Hauptfenster bereit ist.
+- **Befehlsleiste mit Reitern** statt Klappmenüs: Start, Datenquelle, Sitzung, Team (nur mit Team-Server), Werkzeuge, Hilfe. Ein Klick auf den Reiter wechselt die Leiste darunter, Alt+S/D/I/T/W/H ebenso. Die Leiste gibt es weiterhin in Standard und Schmal.
 - **Rechtsklick-Menü im Baum** neu aufgebaut, mit Symbolen und Tastenkürzeln:
   - Neu: „Ordner öffnen (N Sitzungen)“ (ab 10 mit Rückfrage), „Mit anderen Zugangsdaten …“, Duplizieren, Umbenennen, „Verschieben nach …“, Alle erweitern/reduzieren (Strg+Plus/Minus).
   - Im Baum: Strg+B kopiert den Benutzernamen, Strg+Umschalt+B das Passwort.
@@ -25,7 +26,8 @@ Kurzfassung und Screenshots: [README](../README.md).
 - **RDP und SSH** erscheinen als Abzeichen mit „RDP“ bzw. „SSH“ in der Typfarbe.
 - Trennlinie zwischen Tab-Leiste und Sitzung.
 - **Baum:** Einträge und Ordner per Drag & Drop verschieben; Mehrfachauswahl mit Strg- und Umschalt-Klick, dann gemeinsam öffnen, verschieben oder löschen.
-- **Befehlsbausteine:** gespeicherte Befehle per Klick in SSH- und Konsolen-Tabs schicken (Schaltfläche „Bausteine“, verwalten unter Extras → Befehlsbausteine). Nur persönlich und unverschlüsselt in den lokalen Einstellungen, also ohne Passwörter.
+- **Befehlsbausteine:** gespeicherte Befehle per Klick in SSH- und Konsolen-Tabs schicken (Schaltfläche „Bausteine“, verwalten unter Werkzeuge → Befehlsbausteine). Nur persönlich und unverschlüsselt in den lokalen Einstellungen, also ohne Passwörter.
+  - **Katalog** mit über 100 fertigen Bausteinen für Linux, Debian/Ubuntu, RHEL, Windows/PowerShell, Cisco IOS, Aruba AOS-CX, Juniper, MikroTik, FortiGate, Docker, Kubernetes und Netzwerk-Diagnose. Du hakst an, was du sehen willst. Befehle, die etwas ändern, neu starten oder Platzhalter wie `<host>` haben, werden nur eingetippt; Enter drückst du selbst.
 - **Geteilte Ansicht:** Rechtsklick auf einen Tab → „Rechts daneben anzeigen“; zwei Sitzungen nebeneinander mit verschiebbarer Trennlinie.
 - Terminal-Farbschema **„IT-Desk Schwarz“**.
 
@@ -45,11 +47,16 @@ Kurzfassung und Screenshots: [README](../README.md).
   - RD-Gateway, Drucker und mehrere Monitore starten automatisch extern über mstsc/FreeRDP; ebenso alles, was eingebettet nicht geht (Details in [docs/SITZUNGSTYPEN.md](SITZUNGSTYPEN.md)).
 - **Team-Server – PostgreSQL oder Microsoft SQL Server** mit lokaler Kopie für den Offline-Betrieb:
   - Unterstützt: PostgreSQL 14 bis 18 sowie SQL Server 2016 SP1 bis 2025 (auch Express), jeweils unter Windows, Linux oder in Docker.
-  - Datei → Team-Server hinzufügen … / Team-Server einrichten …; der Assistent richtet eine leere Datenbank ein (Schema, Rollen, erster Administrator) oder erzeugt ein SQL-Skript für den DBA.
+  - Bewusst offline arbeiten (Datenquelle → Offline arbeiten oder Klick auf „Online“ unten in der Statusleiste; ein weiterer Klick geht wieder online) und einstellbares Höchstalter der Offline-Kopie (Team → Richtlinien); danach löscht IT-Desk die Kopie auf dem Gerät.
+  - Sicherungen der Team-Datenbank nur für Administratoren und nur online; jede Sicherung wird protokolliert und den anderen Administratoren gemeldet.
+  - Backup-Dienst auf dem Server (Linux oder Windows, siehe [Wiki](wiki/Backup-Dienst.md)): Sicherung nach Zeitplan in Ordner,
+    SFTP oder FTP. Schlägt sie fehl oder bleibt sie aus, zeigt IT-Desk das allen im Team einmal an.
+  - Datenquelle → Hinzufügen führt durch alles: Datei oder Team-Server, neu anlegen oder vorhandene verbinden. Der Assistent richtet eine leere Datenbank ein (Schema, Rollen, erster Administrator), aktualisiert sie nach Programm-Updates schrittweise oder erzeugt ein SQL-Skript für den DBA.
   - Ende-zu-Ende-verschlüsselt: eigenes Schlüsselpaar pro Benutzer, gemeinsamer Team-Schlüssel; der Server sieht keine Inhalte und auch nicht das Passwort (das Datenbank-Login bekommt ein daraus abgeleitetes).
   - Schutz vor untergeschobenen Schlüsseln: Administratoren unterschreiben Schlüsselkette und öffentliche Schlüssel mit ihrem persönlichen Signaturschlüssel; ein ausgetauschter Team-Schlüssel wird erkannt und abgelehnt, auch wenn ein entfernter Benutzer mithilft.
-  - Neue Administratoren werden per Fingerabdruck bestätigt (Extras → Passwort ändern → Mein Konto zeigt den eigenen).
-  - Eigenes Datenbank-Konto pro Benutzer, Rollen Nur lesen / Bearbeiten / Administrator, serverseitig über Row-Level-Security durchgesetzt (Extras → Benutzer & Rechte oder Werkzeugleiste → Administration → Benutzer).
+  - Neue Administratoren werden per Fingerabdruck bestätigt (Einstellungen → Sicherheit → Passwort ändern → Mein Konto zeigt den eigenen).
+  - Ordnerberechtigungen mit Gruppen an einem Ort (Team → Berechtigungen): eingeschränkte Ordner mit Pfad, Gruppen mit Mitgliedern, Übersicht „Nach Benutzer“, mehrere Ordner auf einmal, Schloss im Baum. Gruppennamen verschlüsselt.
+  - Eigenes Datenbank-Konto pro Benutzer, Rollen Nur lesen / Bearbeiten / Administrator, serverseitig über Row-Level-Security durchgesetzt (Team → Benutzer & Rechte).
   - Änderungen anderer erscheinen sofort; gleichzeitige Änderungen werden erkannt.
   - Entfernen eines Benutzers erneuert den Team-Schlüssel; ältere Programmversionen werden serverseitig ausgesperrt.
   - Ohne Server weiterarbeiten: verschlüsselte lokale Kopie, Änderungen werden nach dem Wiederverbinden übertragen; bei gleichzeitigen Änderungen an einer Sitzung bleibt die eigene Fassung als Konflikt-Kopie erhalten.
@@ -73,7 +80,7 @@ Kurzfassung und Screenshots: [README](../README.md).
   - Extern: PowerShell-Remoting, Mosh, Datenbank-Clients (SSMS, psql, DBeaver …), Windows-Freigaben, RustDesk, Splashtop, Chrome Remote Desktop, X2Go, NoMachine, Citrix, WinBox (MikroTik).
   - Pro Sitzung „vorher VPN verbinden“ (rasdial, WireGuard, OpenVPN).
 - **SSH für Fortgeschrittene**:
-  - Schlüsselbibliothek in der Datenquelle für alle Benutzer (Extras → SSH-Schlüssel: importieren, einfügen, Ed25519 erzeugen, öffentlichen Schlüssel kopieren). Auf Team-Servern lässt sich ein Schlüssel einem Ordner zuordnen; dann gelten dessen Berechtigungen.
+  - Schlüsselbibliothek in der Datenquelle für alle Benutzer (Werkzeuge → SSH-Schlüssel: importieren, einfügen, Ed25519 erzeugen, öffentlichen Schlüssel kopieren). Auf Team-Servern lässt sich ein Schlüssel einem Ordner zuordnen; dann gelten dessen Berechtigungen.
   - Pro Sitzung zusätzlich eine Schlüsseldatei auf dem Rechner (OpenSSH, PEM, PuTTY-PPK; Ed25519, ECDSA, RSA). Die Passphrase wird beim Verbinden abgefragt und nur bis zum Programmende gemerkt.
   - SSH-Agent: unter Windows OpenSSH-Agent und Pageant (oder eine Named Pipe aus `SSH_AUTH_SOCK`), unter macOS/Linux `SSH_AUTH_SOCK`.
   - Jump-Hosts: einer oder mehrere hintereinander (wie ProxyJump), als Verweis auf eine andere SSH-Sitzung oder direkt als `benutzer@host:port`. Jump-Hosts der gewählten Sitzungen werden mitgenommen.
@@ -85,16 +92,42 @@ Kurzfassung und Screenshots: [README](../README.md).
   - Hoch- und Herunterladen (auch per Drag & Drop), ganze Ordner hoch- und herunterladen, Ordner anlegen, umbenennen, löschen, Rechte ändern (chmod, auch über SCP und FTP mit `SITE CHMOD`).
   - Übertragungen laufen nacheinander in einer Warteschlange unten im Tab, mit Fortschritt, Abbrechen und Entfernen.
   - Abgebrochene Übertragungen lassen sich fortsetzen (SFTP, SCP und FTP). Halbfertige Downloads liegen bis dahin als `.itdesk-part` neben dem Ziel.
+- **Verschlüsselte Sicherung** (Datenquelle → Sicherung erstellen): der ganze Inhalt der Datenquelle als eigene `.itdesk`-Datei mit
+  eigenem Passwort, auch Passwörter, Einmalcodes, SSH-Schlüssel und Anhänge. Die Sicherung lässt sich direkt öffnen oder über
+  „Sicherung einspielen …“ in eine leere Datenquelle übertragen, etwa in einen neuen Team-Server.
+  - Vor dem Schreiben prüft IT-Desk, dass alles lesbar ist. Fehlt ein Passwort, Schlüssel oder Anhang, entsteht keine halbe Sicherung.
+  - In eine Datei wird alles oder nichts eingespielt. Bricht beim Team-Server die Verbindung ab, spielst du dieselbe Sicherung
+    am selben Rechner noch einmal ein: IT-Desk hat sich den Vorgang gemerkt und ergänzt nach Rückfrage nur, was fehlt.
+    Inzwischen Geändertes bleibt, Gelöschtes kommt nicht zurück. Ohne diesen Vermerk bleibt es beim „nicht leer“.
+  - Beim Team-Server stehen Beginn und Ergebnis (geklappt oder fehlgeschlagen) im Protokoll, Bereich „Sicherungen“.
+- **Verbindungsprotokoll** (Team-Server): wer wann welche Sitzung geöffnet hat, manipulationsgeschützt in der Hash-Kette des
+  Protokolls. Rechtsklick auf eine Sitzung → „Verbindungsprotokoll …“ oder Team → Verbindungen.
+- **Bitwarden-Abgleich** (optional, Einstellungen → Passwortmanager): IT-Desk überträgt Zugangsdaten in einen Ordner deines
+  Bitwarden-Tresors, standardmäßig nur Web-Sitzungen, mit Einmalcode. So füllt die Bitwarden-Erweiterung Webseiten auch im
+  normalen Browser aus.
+  - Team-Datenbanken nur, wenn ein Administrator es unter **Team → Richtlinien** erlaubt (Standard: aus). Dort gelten
+    weder Ordnerrechte noch Offline-Richtlinie, und beim Entfernen eines Benutzers bleiben die Zugangsdaten in seinem Tresor.
+  - Nur persönliche Einträge: Einträge einer Bitwarden-Organisation fasst IT-Desk nicht an.
+  - Nur in diese Richtung: IT-Desk bleibt führend. Gelöschte Sitzungen landen im Bitwarden-Papierkorb.
+  - Was du in Bitwarden ergänzt (eigene Felder, weitere Adressen, Favorit, anderer Ordner), bleibt beim nächsten Abgleich erhalten.
+  - Würde ein Abgleich alle Logins dieser Datenquelle löschen (auch bei wenigen) oder ab 5 mindestens die Hälfte, hält er im
+    Hintergrund an. Von Hand gestartet, fragt er nach.
+  - Sperren, Schließen, Ausschalten oder Wechseln bricht einen laufenden Abgleich sofort ab. Der nächste Lauf stellt den richtigen
+    Stand wieder her. Änderungen während eines Abgleichs zieht IT-Desk danach einmal nach.
+  - Über die offizielle Bitwarden-CLI (`bw`). Das Master-Passwort wird nie gespeichert. Nach dem ersten Entsperren gleicht IT-Desk
+    Änderungen automatisch ab, bis IT-Desk gesperrt oder beendet wird.
+  - Bitwarden.com, die EU-Region, Vaultwarden und eigene Server.
 - **Dokument-Anhänge** pro Sitzung (Übersicht → Anhänge): Handbücher, Konfigurationen oder Netzpläne bis 10 MB je Datei.
   - Ende-zu-Ende verschlüsselt in der Datei bzw. auf dem Team-Server; es gelten die Rechte des Ordners.
   - Öffnen mit dem Standardprogramm über eine entschlüsselte Kopie, die beim Beenden gelöscht wird. Ausführbare Dateien werden nur gespeichert, nie direkt gestartet.
-- **Terminal-Einstellungen** (Extras): Schriftart, Größe, zwölf Farbschemata (hell und dunkel), Cursorform und Blinken, Verlauf, Glocke (Aufblinken/Ton), Kopieren beim Markieren; mit Live-Vorschau.
+- **Einstellungen** (Strg+, oder Zahnrad oben rechts): Darstellung, Terminal, Sicherheit und Updates an einem Ort.
+- **Terminal-Einstellungen** (Einstellungen → Terminal): Schriftart, Größe, zwölf Farbschemata (hell und dunkel), Cursorform und Blinken, Verlauf, Glocke (Aufblinken/Ton), Kopieren beim Markieren; mit Live-Vorschau.
   - Pro Sitzung abweichend einstellbar (Sitzung bearbeiten → SSH → Terminal); jede Angabe einzeln oder „wie global“.
-- **Syntax-Hervorhebung** (Extras → Syntax-Hervorhebung):
+- **Syntax-Hervorhebung** (Werkzeuge → Syntax-Hervorhebung):
   - Regelsets „Für alle“ liegen in der Datenquelle, „Persönlich“ nur lokal.
   - Ein Set ist Standard; pro SSH-Sitzung wählbar: Standard, Keine oder ein bestimmtes Set.
   - Auch pro Ordner: Sitzungen mit „Standard“ übernehmen das Set des nächsten Ordners darüber (z. B. ein Switch-Set für den Ordner „Netzwerk“).
-  - Vorlagen für Netzwerkgeräte und Linux-Logs.
+  - Vorlagen: Netzwerk allgemein, Cisco IOS/NX-OS, Aruba AOS-CX/AOS-S, Juniper Junos, MikroTik RouterOS, FortiGate, Firewall, Debian/Ubuntu, RHEL/Rocky/Alma, Docker/Kubernetes, Linux-Logs, Windows/PowerShell und „Nur Fehler und Warnungen“.
 - **Updates**:
   - Signierte Release-Manifeste (Ed25519), Hintergrund-Download mit SHA-256-Prüfung, Installation beim Beenden.
   - Kanäle Stabil und Beta, Richtlinie für verwaltete Umgebungen.
@@ -107,13 +140,16 @@ Kurzfassung und Screenshots: [README](../README.md).
 - `.itdesk`-Datei anlegen/öffnen, Master-Passwort, vollständig verschlüsselt, Sperren (Strg+L)
 - Ordnerbaum mit Unterordnern, Sitzungen vom Typ RDP, SSH und Web; anlegen, bearbeiten, verschieben, löschen
 - Suche über Name, Host, URL, Benutzer, Beschreibung (Strg+K)
-- Optional: Anmeldung mit zweitem Faktor beim Öffnen (Code aus einer Authenticator-App, Wiederherstellungscodes; Extras → Anmeldung mit zweitem Faktor)
+- Optional: Anmeldung mit zweitem Faktor beim Öffnen (Code aus einer Authenticator-App, Wiederherstellungscodes; Einstellungen → Sicherheit)
+- Sicherheitsschlüssel (YubiKey und andere FIDO2-Schlüssel) als zweiter Faktor, unter Windows: Einstellungen → Sicherheit →
+  „Sicherheitsschlüssel“. Beim Hinzufügen wird der Schlüssel sofort einmal abgefragt, damit du dich nicht aussperrst. Beim
+  Start fragt IT-Desk den Schlüssel direkt ab; der Code aus der App bleibt als Ausweg.
 - Wake-on-LAN und „Netzwerk prüfen“ (Ping, Port, Traceroute) im Kontextmenü; Eintragstyp „Zertifikat“ mit Ablaufdatum
 - Übersichtsseite mit Kennzahlen, Verteilung nach Typ und zuletzt geänderten Einträgen (Datenquelle oder Ordner); Detailansicht mit Kopieren-Buttons; Passwort anzeigen/kopieren (Zwischenablage wird nach 30 s geleert)
 - **SSH eingebettet in Tabs**: eigenes xterm-kompatibles Terminal (256 Farben/Truecolor, UTF-8, vim/top/htop, Maus, Scrollback, Markieren & Kopieren), Host-Schlüssel-Prüfung mit Warnung bei Änderung, Anmeldung per Passwort, Rückfrage (z. B. Einmalcode) oder Schlüssel aus `~/.ssh`
 - RDP extern über mstsc bzw. FreeRDP mit hinterlegten Zugangsdaten (jetzt optional, siehe oben), Web im Standardbrowser, SSH optional im System-Terminal. Pro Eintrag festlegbar unter Optionen („Extern im Terminalfenster starten statt im Tab“ für SSH, Container, Cloud-Shell und Datenbank-Clients)
-- Mehrere Datenquellen (lokale Dateien, PostgreSQL- und SQL-Server) unter Datei → Datenquellen einrichten und oben in der Navigation umschalten; beim Start öffnet die zuletzt verwendete
-- Einrichtungsassistent beim ersten Start: Datenquelle wählen (Lokal, PostgreSQL, SQL Server), dann Datei anlegen/öffnen bzw. Datenbank einrichten oder verbinden – mit unterstützten Versionen und Link zur Anleitung
+- Mehrere Datenquellen (lokale Dateien, PostgreSQL- und SQL-Server) unter Datenquelle → Verwalten und oben in der Navigation umschalten; beim Start öffnet die zuletzt verwendete
+- Einrichtungsassistent beim ersten Start und unter Datenquelle → Hinzufügen: Datenquelle wählen (Lokal, PostgreSQL, SQL Server), dann Datei anlegen/öffnen bzw. Datenbank einrichten oder verbinden – mit unterstützten Versionen und Link zur Anleitung
 - Passwort auf Wunsch auf dem Gerät merken (Windows: mit dem Windows-Konto verschlüsselt, DPAPI) – dann öffnet die Datenquelle ohne Eingabe; „Sperren“ fragt trotzdem
 - Favoriten, helles/dunkles Design
 - Eigene Symbole und Farben für Ordner und Sitzungen (Standard nach Typ), Anzeige des Verbindungszustands der Datenquelle (Lokal / Online / Offline)

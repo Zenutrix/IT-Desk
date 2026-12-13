@@ -71,6 +71,18 @@ public static class ScreenshotTour
             await Dialog(vm, window, dir, "datenquellen", () => vm.ManageSourcesCommand.ExecuteAsync(null), 2500);
             await Dialog(vm, window, dir, "server-einrichten", () => vm.SetupServerCommand.ExecuteAsync(null));
             await Dialog(vm, window, dir, "willkommen", () => vm.RunWelcomeCommand.ExecuteAsync(null));
+            await Dialog(vm, window, dir, "einstellungen-sicherheit", () => vm.OpenSettingsCommand.ExecuteAsync("security"));
+
+            // Befehlsbausteine mit geöffnetem Katalog: erste Gruppen aufgeklappt, einige Bausteine angehakt
+            await Dialog(vm, window, dir, "befehlskatalog", () => vm.ManageSnippetsCommand.ExecuteAsync(null), prepare: d =>
+            {
+                if (d is not SnippetsDialogViewModel snippets) return;
+                snippets.OpenCatalogCommand.Execute(null);
+                foreach (var group in snippets.CatalogGroups.Take(2)) group.IsExpanded = true;
+                foreach (var item in snippets.CatalogGroups.First().Items.Take(3)) item.IsChecked = true;
+            });
+
+            await SplashShot(dir);
 
             // Helles Design
             vm.SetThemeCommand.Execute("Light");
@@ -89,12 +101,14 @@ public static class ScreenshotTour
         }
     }
 
-    private static async Task Dialog(MainViewModel vm, Window window, string dir, string name, Func<Task> open, int wait = 900)
+    private static async Task Dialog(MainViewModel vm, Window window, string dir, string name, Func<Task> open, int wait = 900,
+        Action<object?>? prepare = null)
     {
         var running = open();
         await Settle(200);
         // Vorschlag aus dem Windows-Benutzernamen durch einen erfundenen ersetzen.
         if (vm.Dialog is ServerSetupDialogViewModel setup) setup.AdminLogin = "admin.anna";
+        prepare?.Invoke(vm.Dialog);
         await Settle(wait);
         await Shot(window, dir, name, 0);
         vm.CancelDialog();
@@ -104,6 +118,20 @@ public static class ScreenshotTour
     }
 
     private static Task Settle(int ms) => Task.Delay(ms);
+
+    /// <summary>Startbildschirm: eigenes Fenster, kurz gezeigt und gerendert.</summary>
+    private static async Task SplashShot(string dir)
+    {
+        var splashVm = new SplashViewModel { StepText = "Datenquelle öffnen …", Progress = 0.62 };
+        var splash = new Views.SplashWindow { DataContext = splashVm };
+        splash.Show();
+        try { await Shot(splash, dir, "startbildschirm", 1200); }
+        finally
+        {
+            splash.Close();
+            splashVm.Stop();
+        }
+    }
 
     private static async Task Shot(Window window, string dir, string name, int wait = 900)
     {

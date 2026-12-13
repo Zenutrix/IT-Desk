@@ -91,6 +91,10 @@ public static class SqlSetup
                     : "IT-Desk ist in dieser Datenbank noch nicht eingerichtet. Zum Einrichten wird ein sysadmin-Konto (z. B. sa) benötigt – oder das Skript für den DBA.");
 
             var info = await SchemaInfo.ReadAsync(conn, null, ct);
+            // Neuerer Schema-Stand als dieses Programm kennt: Arbeiten darf es (sofern min_client_schema passt), einrichten nie.
+            if (info.SchemaVersion > SqlSchema.CurrentVersion)
+                return new ServerProbe(ServerStatus.ClientTooOld, version, false, f.SysAdmin,
+                    $"Die Datenbank hat Schema-Stand {info.SchemaVersion}, dieses Programm kennt nur bis {SqlSchema.CurrentVersion}. Bitte zuerst IT-Desk aktualisieren – an der Datenbank wird nichts verändert.", info.SchemaVersion);
             var status = info.CheckClient(SqlSchema.ClientSchema) is not null ? ServerStatus.ClientTooOld
                 : info.SchemaVersion < SqlSchema.CurrentVersion ? ServerStatus.NeedsUpgrade
                 : ServerStatus.Ready;
@@ -99,7 +103,7 @@ public static class SqlSetup
                 ServerStatus.ClientTooOld => info.CheckClient(SqlSchema.ClientSchema),
                 ServerStatus.NeedsUpgrade => "Die Datenbank hat einen älteren Schema-Stand und muss aktualisiert werden.",
                 _ => "IT-Desk ist in dieser Datenbank bereits eingerichtet.",
-            });
+            }, info.SchemaVersion);
         }
         catch (Exception ex)
         {
@@ -112,7 +116,7 @@ public static class SqlSetup
     /// Administrator angelegt; dessen Schlüssel und der Team-Schlüssel entstehen bei seiner ersten Anmeldung im Client.
     /// </summary>
     public static async Task SetupAsync(ServerProfile profile, string password, string? adminLogin, string? adminPassword,
-        IProgress<string>? progress = null, CancellationToken ct = default)
+        IProgress<string>? progress = null, CancellationToken ct = default, int? upToVersion = null)
     {
         if (adminLogin is not null)
         {
@@ -156,7 +160,7 @@ public static class SqlSetup
             }
 
             await using var conn = await ConnectAsync(profile, password, null, ct);
-            await SqlSchema.MigrateAsync(conn, progress, ct);
+            await SqlSchema.MigrateAsync(conn, progress, ct, upToVersion);
 
             if (adminLogin is not null)
             {
@@ -234,4 +238,18 @@ public sealed class SqlProvider : IServerProvider
 
     public string GenerateScript(string database, string adminLogin, string adminPassword) =>
         SqlSetup.GenerateScript(database, adminLogin);
+
+    public IReadOnlyList<SchemaChange> SchemaChanges { get; } =
+    [
+        new(2, "Ordnerberechtigungen: Ordner lassen sich auf einzelne Benutzer beschränken", LocksOutOlderClients: true),
+        new(3, "Manipulationssicheres Protokoll (Hash-Kette)"),
+        new(4, "Schutz vor untergeschobenen Schlüsseln (Administrator-Log, unterschriebene Schlüsselkette)", LocksOutOlderClients: true),
+        new(5, "Quantensichere Verschlüsselung im Team (ML-KEM, ML-DSA)", LocksOutOlderClients: true),
+        new(6, "Verbindungsprotokoll: wer wann welche Sitzung geöffnet hat"),
+        new(7, "Gruppen für Ordnerberechtigungen"),
+        new(8, "Richtlinie für Offline-Kopien und Protokoll für Sicherungen"),
+        new(9, "Meldungen des Backup-Dienstes an alle Benutzer"),
+        new(10, "Protokoll hält fest, ob eine Sicherung oder ein Einspielen geklappt hat"),
+        new(11, "Meldungen zur Sicherung ohne Klartext (nur Auftrags-ID und Fehlerart); Richtlinie für Passwortmanager"),
+    ];
 }

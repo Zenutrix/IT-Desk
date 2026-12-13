@@ -11,6 +11,8 @@ Tag v1.2.3 pushen ──► GitHub Actions (release.yml)
                        ├─ Pakete: ITDesk-1.2.3-<plattform>.zip / .tar.gz
                        ├─ Windows zusätzlich (Velopack): ITDesk-1.2.3-win-x64-Setup.exe,
                        │  ITDesk-1.2.3-full.nupkg, ITDesk-1.2.3-delta.nupkg, releases.win.json
+                       ├─ Backup-Dienst: itdesk-backup-service-1.2.3-win-x64.zip / -linux-x64.tar.gz
+                       │  (Programm + Installationsskript; nicht im Update-Manifest der App)
                        ├─ itdesk-manifest.json (Version, Größe, SHA-256 je Paket, auch Velopack) – UNSIGNIERT
                        └─ Release als ENTWURF
 Release-Verantwortliche/r (lokal)

@@ -13,12 +13,15 @@ Technische Hintergründe stehen in [TECHSTACK.md](TECHSTACK.md), die Sitzungstyp
 - **Team-Server mit PostgreSQL 14–18 oder SQL Server 2016 SP1–2025:**
   - Ende-zu-Ende-verschlüsselt.
   - Eigenes Konto pro Benutzer, Rollen Nur lesen / Bearbeiten / Administrator.
-  - **Ordnerberechtigungen**, serverseitig durchgesetzt.
+  - **Ordnerberechtigungen** mit Gruppen, serverseitig durchgesetzt; zentrales, geführtes Berechtigungsfenster.
+  - **Geführte Einrichtung und Datenbank-Updates:** Assistent in Schritten, ausgelassene Updates werden schrittweise nachgeholt, ein älteres Programm verändert eine neuere Datenbank nie.
+  - **Offline arbeiten auf Wunsch**, Höchstalter der Offline-Kopie als Team-Richtlinie, Sicherungen nur für Administratoren und nur online, protokolliert und gemeldet.
   - **Protokoll-Ansicht** für Administratoren, manipulationssicher über eine Hash-Kette (Prüfung beim Öffnen).
   - Lokale Kopie für den Offline-Betrieb mit Abgleich und Konflikt-Kopien.
   - **Schutz vor untergeschobenen Schlüsseln:** persönlicher Signaturschlüssel pro Benutzer, signiertes Administrator-Log,
     signierte Schlüsselkette und bestätigte öffentliche Schlüssel. Neue Administratoren werden per Fingerabdruck bestätigt.
-- **Startassistent:** Datenquelle wählen (Lokal, PostgreSQL, SQL Server). Datenbank in einem Schritt einrichten oder ein Skript für den DBA erzeugen.
+- **Startassistent** (auch unter Datenquelle → Hinzufügen): Datenquelle wählen (Lokal, PostgreSQL, SQL Server). Datenbank einrichten oder ein Skript für den DBA erzeugen.
+- **Einrichtungsskript für Debian/Ubuntu** (`tools/server-setup`): Datenbank in Docker mit TLS, Firewall, SSH-Absicherung, Updates und täglicher Sicherung.
 - Mehrere Datenquellen gleichzeitig mit Umschalter. Passwort auf Wunsch gemerkt (Windows: DPAPI).
 
 ### Bedienung
@@ -32,6 +35,9 @@ Technische Hintergründe stehen in [TECHSTACK.md](TECHSTACK.md), die Sitzungstyp
 - Übersichtsseite mit Kennzahlen (Einträge, Ordner, Favoriten, offene Sitzungen), Verteilung nach Typ und zuletzt geänderten Einträgen – für die ganze Datenquelle oder einen Ordner.
 - Gruppe „Administration“ in der Werkzeugleiste (Benutzer, Protokoll), nur für Administratoren einer Team-Datenbank.
 - Optionale Anmeldung mit zweitem Faktor beim Öffnen (Authenticator-App, Wiederherstellungscodes; Windows). Gemerkte Passwörter sind daran gebunden.
+- Sicherheitsschlüssel (YubiKey, FIDO2) als zweiter Faktor unter Windows.
+- Backup-Dienst für Linux und Windows mit Weboberfläche, Zeitplänen und Zielen Ordner/SFTP/FTP; Fehler sieht das ganze Team.
+- Einrichtungsskript in Ubuntu 24.04 und Debian 12 getestet (TLS, Firewall, Sicherung und Rücksicherung, Integrationstests gegen den gehärteten Server).
 - Wake-on-LAN und Netzwerkprüfung (Ping, Port, Traceroute) im Kontextmenü.
 - Einmalcode (OTP) in der Übersicht: verborgen wie das Passwort, aufgedeckt mit Restzeit.
 - Pro Eintrag wählbar, ob er eingebettet im Tab oder extern startet (RDP, Web, WinBox, SSH, Container, Cloud-Shell, Datenbank-Clients).
@@ -64,7 +70,11 @@ Technische Hintergründe stehen in [TECHSTACK.md](TECHSTACK.md), die Sitzungstyp
 - Signiertes Update-Manifest.
 - Velopack-Installer für Windows: pro Benutzer, Delta-Updates, Rückfall.
 - Versionssperre für Team-Datenbanken mit Update-Aufforderung.
-- CI mit Tests und Performance-Budget.
+- CI mit Tests und Performance-Budget. Zusätzlich unter Linux: ganze Solution, alle Tests gegen PostgreSQL 17 und
+  SQL Server 2022 in Docker (Passwörter pro Lauf zufällig), Lasttests mit 10.000 Sitzungen.
+- Backup-Dienst im Release-Workflow (Windows und Linux, Programm plus Installationsskript).
+- Gebündeltes Übertragen zum Team-Server beim Einspielen einer Sicherung und beim RDM-Import (`IDeferredSync`):
+  10.000 Sitzungen in 37 s (PostgreSQL) bzw. 43 s (SQL Server) statt 3,5 bzw. 5,5 min.
 - Erste Beta (0.1.0-beta.1) mit Lizenz, Installer, README und Website.
 
 ### Import und Erweiterungen
@@ -84,6 +94,8 @@ Technische Hintergründe stehen in [TECHSTACK.md](TECHSTACK.md), die Sitzungstyp
 | **RDM-Import an echten Exporten testen** | Mit einem großen echten Export (über 2800 Einträge, Passwörter aus dem CSV-Export) geprüft. Weitere RDM-Typen ergänzen, sobald Exporte sie enthalten. |
 | **Eingebaute Typen als Module** | Plugins bringen neue Typen ohne Codeänderung. Die eingebauten Typen sind noch über mehrere Dateien verteilt; nach und nach in je ein Modul (Felder, Prüfung, Start) zusammenziehen. |
 | **Website veröffentlichen** | Inhalt steht (inkl. quantensicherer Verschlüsselung, Abdocken, RDM-Import mit CSV). Hochladen und Search Console macht der Benutzer, siehe `website/VERÖFFENTLICHUNG.txt`. |
+| **YubiKey mit echter Hardware testen** | FIDO2 über die Windows-WebAuthn-Schnittstelle ist gebaut und mit einem nachgebildeten Schlüssel getestet. Mit einem echten YubiKey prüfen (Hinzufügen, Entsperren, Abbrechen). macOS und Linux fehlen noch. |
+| **Backup-Dienst: FTPS-Test** | Dienst ist im Release. Fehlt noch ein Test gegen einen echten FTPS-Server. |
 | **Authenticode-Signatur** | Damit Windows SmartScreen den Installer nicht blockiert. Braucht ein Code-Signing-Zertifikat. |
 
 ### Mittlere Priorität

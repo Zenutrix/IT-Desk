@@ -80,6 +80,8 @@ public sealed partial class TerminalSettingsDialogViewModel : DialogViewModel
     }
 
     public override string Title => "Terminal-Einstellungen";
+    /// <summary>Als Bereich im Einstellungsfenster: ohne eigene Schaltflächen, gespeichert wird dort.</summary>
+    public bool IsEmbedded { get; init; }
     public IReadOnlyList<string> Fonts { get; }
     public IReadOnlyList<TerminalThemes.Theme> Themes { get; } = TerminalThemes.All;
     public PreviewTerminal Preview { get; } = new();
@@ -377,7 +379,6 @@ public sealed partial class SshKeysDialogViewModel : DialogViewModel
 public sealed record ColorPreset(string Name, string? Hex)
 {
     public IBrush Brush { get; } = Hex is null ? Brushes.Transparent : new SolidColorBrush(Color.Parse(Hex));
-    public bool HasColor => Hex is not null;
     public override string ToString() => Name;
 
     public static readonly IReadOnlyList<ColorPreset> Foregrounds =

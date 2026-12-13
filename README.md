@@ -19,7 +19,8 @@ Die aktuelle Version gibt es unter [Releases](https://github.com/Zenutrix/IT-Des
 | Windows 10/11 (x64) | `ITDesk-<version>-win-x64-Setup.exe` | Installation pro Benutzer, ohne Adminrechte; Updates kommen automatisch |
 | Windows, portabel | `ITDesk-<version>-win-x64.zip` | Entpacken und `ITDesk.exe` starten |
 | Linux (x64) | `ITDesk-<version>-linux-x64.tar.gz` | Entpacken und `ITDesk` starten |
-| macOS (Apple Silicon) | `ITDesk-<version>-osx-arm64.tar.gz` | Entpacken und `ITDesk` starten |
+| macOS (Apple Silicon) | `ITDesk-<version>-osx-arm64.tar.gz` | derzeit ausgesetzt, folgt mit einem späteren Release |
+| Backup-Dienst (Server) | `itdesk-backup-service-<version>-linux-x64.tar.gz` / `-win-x64.zip` | Sicherung der Team-Datenbank nach Zeitplan, siehe [Wiki](docs/wiki/Backup-Dienst.md) |
 
 Beta-Versionen sind als Vorabversion markiert. Prüfsummen stehen in `SHA256SUMS.txt`. Wie Updates signiert und verteilt werden, steht in [docs/RELEASES.md](docs/RELEASES.md).
 
@@ -29,9 +30,9 @@ Beta-Versionen sind als Vorabversion markiert. Prüfsummen stehen in `SHA256SUMS
 |---|---|
 | **Sitzungen in Tabs** | RDP (IronRDP) und SSH mit eigenem Terminal direkt im Fenster, dazu Telnet, serielle Konsole, Container, Weboberflächen (WebView2) und WinBox. Geteilte Ansicht für zwei Sitzungen nebeneinander. |
 | **Viele Sitzungstypen** | VNC, TeamViewer, AnyDesk, RustDesk, Citrix, Datenbank-Clients, VM-Konsolen (Proxmox, ESXi, Hyper-V), iDRAC/iLO und mehr, jeweils mit Herstellerlogo. Übersicht: [docs/SITZUNGSTYPEN.md](docs/SITZUNGSTYPEN.md) |
-| **Sicher** | Alles verschlüsselt (Argon2id, Envelope-Verschlüsselung), optional zweiter Faktor, Einmalcodes (TOTP) pro Sitzung, Prüfung von Host-Schlüsseln und RDP-Zertifikaten |
-| **Im Team** | PostgreSQL 14–18 oder SQL Server 2016 SP1–2025: eigene Konten, Rollen (Nur lesen, Bearbeiten, Administrator), Änderungen anderer sofort sichtbar, offline weiterarbeiten |
-| **SSH für Profis** | Schlüsselbibliothek, SSH-Agent, Jump-Hosts, Port-Weiterleitungen, SFTP-Dateibrowser, Syntax-Hervorhebung, Befehlsbausteine |
+| **Sicher** | Ende-zu-Ende verschlüsselt (XChaCha20-Poly1305, Argon2id), im Team quantensicher (X25519 + ML-KEM-768, Ed25519 + ML-DSA-65). Optional zweiter Faktor (Authenticator-App oder YubiKey), Einmalcodes (TOTP) pro Sitzung, Prüfung von Host-Schlüsseln und RDP-Zertifikaten |
+| **Im Team** | PostgreSQL 14–18 oder SQL Server 2016 SP1–2025: eigene Konten, Rollen, Gruppen und Ordnerberechtigungen, Änderungen anderer sofort sichtbar. Offline weiterarbeiten ohne Konflikt-Verluste, Höchstalter für Offline-Kopien, protokollierte Sicherungen, geführte Einrichtung und Datenbank-Updates |
+| **SSH für Profis** | Schlüsselbibliothek, SSH-Agent, Jump-Hosts, Port-Weiterleitungen, SFTP-Dateibrowser, Syntax-Hervorhebung mit Vorlagen für Cisco, Aruba, Juniper, MikroTik, FortiGate, Debian/Ubuntu, RHEL und Docker/Kubernetes, Befehlsbausteine mit Katalog |
 | **Schnell und sparsam** | Native Software (C#, Avalonia, Native AOT), keine Web-Oberfläche |
 
 Alle Funktionen im Detail und die Tastenkürzel: [docs/FUNKTIONEN.md](docs/FUNKTIONEN.md)
@@ -43,13 +44,16 @@ Alle Funktionen im Detail und die Tastenkürzel: [docs/FUNKTIONEN.md](docs/FUNKT
 | ![Neuer Eintrag mit Herstellerlogos](docs/screenshots/neuer-eintrag.png) <br> **Neuer Eintrag:** Sitzungstyp wählen | ![Eintrag bearbeiten](docs/screenshots/eintrag-bearbeiten.png) <br> **Eintrag bearbeiten:** Verbindung und Anmeldung auf einer Seite |
 | ![Terminal](docs/screenshots/terminal.png) <br> **Terminal:** eigenes xterm-kompatibles Terminal | ![Datenquellen](docs/screenshots/datenquellen.png) <br> **Datenquellen:** Dateien und Team-Server |
 | ![Helles Design](docs/screenshots/hell.png) <br> **Helles Design** | ![Server einrichten](docs/screenshots/server-einrichten.png) <br> **Team-Server einrichten** |
+| ![Befehlsbausteine aus dem Katalog](docs/screenshots/befehlskatalog.png) <br> **Befehlsbausteine:** fertige Befehle aus dem Katalog | ![Einstellungen Sicherheit](docs/screenshots/einstellungen-sicherheit.png) <br> **Sicherheit:** zweiter Faktor und YubiKey |
 
 Alle Screenshots zeigen frei erfundene Demo-Daten (`tools/DemoData`).
 
 ## Dokumentation
 
+**Neu hier?** Die [ersten Schritte](docs/wiki/Erste-Schritte.md) führen von der Installation bis zur geprüften Sicherung, allein oder im Team.
+
 Technik: [docs/TECHSTACK.md](docs/TECHSTACK.md) · Messungen: [docs/MESSUNGEN.md](docs/MESSUNGEN.md) · Updates: [docs/UPDATES.md](docs/UPDATES.md) · Releases: [docs/RELEASES.md](docs/RELEASES.md)
-Team-Server einrichten: [PostgreSQL](docs/SERVER-SETUP.md) · [SQL Server](docs/SQLSERVER-SETUP.md) · Was geplant ist: [docs/ROADMAP.md](docs/ROADMAP.md)
+Team-Server einrichten: [PostgreSQL](docs/SERVER-SETUP.md) · [SQL Server](docs/SQLSERVER-SETUP.md) · [Wiki: Linux-Skript, Windows, Absichern, Notfall](docs/wiki/README.md) · Was geplant ist: [docs/ROADMAP.md](docs/ROADMAP.md)
 
 ## Entwickeln
 
@@ -93,6 +97,9 @@ dotnet run --project tools/DemoData -- --postgres
 | `tools/AotProbe` | Prüft, ob alle Kernbibliotheken unter Native AOT laufen |
 | `tools/DemoData` | Erzeugt eine Demo-`.itdesk`-Datei mit fiktiven Daten |
 | `tools/ReleaseTool` | Signaturschlüssel, Release-Manifest erzeugen/signieren/prüfen |
+| `src/ITDesk.BackupService` | Backup-Dienst für den Datenbankserver (Weboberfläche, Zeitplan, Ziele) |
+| `tools/backup-service` | Installationsskripte für den Backup-Dienst (systemd, Windows-Dienst) |
+| `tools/server-setup` | Einrichtungsskript für Debian/Ubuntu: Team-Datenbank in Docker samt Server-Absicherung ([Anleitung](docs/wiki/Linux-Server-einrichten.md)) |
 | `.github/workflows` | CI (Build + Tests) und Release-Pipeline |
 | `assets/branding` | Logo-Paket |
 

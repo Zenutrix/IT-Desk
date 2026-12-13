@@ -76,6 +76,29 @@ jobs:
           Get-ChildItem publish -Filter *.pdb | Remove-Item
           Compress-Archive -Path publish/* -DestinationPath "dist/ITDesk-${{ steps.ver.outputs.version }}-${{ matrix.rid }}.zip"
 
+      # Backup-Dienst (docs/wiki/Backup-Dienst.md): ein Programm plus Installationsskript. Der Name beginnt bewusst nicht
+      # mit „ITDesk-<Version>“, damit das Paket nicht ins Update-Manifest der App gerät (tools/ReleaseTool).
+      - name: Backup-Dienst veröffentlichen
+        run: dotnet publish src/ITDesk.BackupService -c Release -r ${{ matrix.rid }} -p:Version=${{ steps.ver.outputs.version }} -o publish-backup
+
+      - name: Backup-Dienst packen (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $stage = "backup-stage"
+          New-Item -ItemType Directory -Force $stage, dist | Out-Null
+          Copy-Item publish-backup/itdesk-backup-service.exe, tools/backup-service/install-windows.ps1 $stage
+          Compress-Archive -Path "$stage/*" -DestinationPath "dist/itdesk-backup-service-${{ steps.ver.outputs.version }}-${{ matrix.rid }}.zip"
+
+      - name: Backup-Dienst packen (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          mkdir -p backup-stage dist
+          cp publish-backup/itdesk-backup-service tools/backup-service/install-linux.sh backup-stage/
+          chmod 0755 backup-stage/itdesk-backup-service backup-stage/install-linux.sh
+          tar -C backup-stage -czf "dist/itdesk-backup-service-${{ steps.ver.outputs.version }}-${{ matrix.rid }}.tar.gz" .
+
       # Velopack: Setup.exe (Installation pro Benutzer, ohne Adminrechte, Startmenü mit IT-Desk-Logo) sowie Voll- und
       # Delta-Paket. Die App lädt diese Pakete nur über das signierte itdesk-manifest.json (releases.win.json dient
       # allein „vpk download“ beim nächsten Release, um das Delta zu berechnen).
@@ -142,7 +165,8 @@ jobs:
         shell: bash
         run: |
           V="${GITHUB_REF_NAME#v}"
-          for f in "ITDesk-$V-win-x64.zip" "ITDesk-$V-win-x64-Setup.exe" "ITDesk-$V-linux-x64.tar.gz"; do
+          for f in "ITDesk-$V-win-x64.zip" "ITDesk-$V-win-x64-Setup.exe" "ITDesk-$V-linux-x64.tar.gz" \
+                   "itdesk-backup-service-$V-win-x64.zip" "itdesk-backup-service-$V-linux-x64.tar.gz"; do
             [ -f "dist/$f" ] || { echo "Pflichtpaket fehlt: $f" >&2; exit 1; }
           done
           [ -f "dist/ITDesk-$V-osx-arm64.tar.gz" ] || echo "::warning::Kein macOS-Paket – Release erscheint ohne macOS."

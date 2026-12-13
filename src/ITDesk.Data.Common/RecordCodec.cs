@@ -28,6 +28,12 @@ public sealed class RecordCodec(Vault vault, string user)
     public static string OtpPurpose(Guid id) => $"otp:{id}";
     public static string ObjectPurpose(string kind, Guid id) => $"{kind}:{id}";
     public static string ObjectSecretPurpose(string kind, Guid id) => $"{kind}-secret:{id}";
+    public static string GroupPurpose(Guid id) => $"group:{id}";
+
+    /// <summary>Name einer Benutzergruppe (Team-Server) – verschlüsselt, der Server kennt nur ID und Mitglieder.</summary>
+    public byte[] EncodeGroupName(Guid id, string name) => Vault.EncryptString(name, GroupPurpose(id));
+
+    public string DecodeGroupName(Guid id, byte[] blob) => Vault.DecryptString(blob, GroupPurpose(id));
 
     /// <summary>Version erhöhen, Zeitstempel und Bearbeiter setzen (vor dem Speichern).</summary>
     public void Touch(ItemBase item)

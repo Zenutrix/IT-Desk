@@ -27,6 +27,12 @@ public interface ITestServer : IAsyncDisposable
 
     /// <summary>SQL mit dem Einrichtungskonto in der Testdatenbank ausführen (z. B. um eine Manipulation zu simulieren).</summary>
     Task ExecAsSuperAsync(string sql);
+
+    /// <summary>Verbindung mit dem Einrichtungskonto zur Testdatenbank (wie der Backup-Dienst sie nutzt).</summary>
+    Task<System.Data.Common.DbConnection> OpenSuperAsync();
+
+    /// <summary>Datenbank nur bis zu einem älteren Schema-Stand einrichten (alte Installation nachstellen).</summary>
+    Task SetUpSchemaAsync(int upToVersion);
 }
 
 public static class ServerTestEnvironment

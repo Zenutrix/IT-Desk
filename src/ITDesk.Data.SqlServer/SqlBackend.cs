@@ -100,6 +100,12 @@ public sealed class SqlBackend : ServerBackend
     public override string PrivilegedSql => "SELECT CAST(CASE WHEN IS_SRVROLEMEMBER(N'sysadmin') = 1 OR IS_MEMBER(N'db_owner') = 1 THEN 1 ELSE 0 END AS bit)";
     public override string IsAdminSql => "SELECT CAST(ISNULL(IS_MEMBER(N'itdesk_admin'), 0) AS bit)";
 
+    public override string LogConnectionSql => "EXEC itdesk.log_connect @p_item = @item";
+    public override string LogBackupSql => "EXEC itdesk.log_backup @p_kind = @kind";
+    public override string LogBackupResultSql => "EXEC itdesk.log_backup_result @p_kind = @kind, @p_ok = @ok";
+    public override string SetOfflinePolicySql => "EXEC itdesk.set_offline_policy @p_days = @days";
+    public override string SetPasswordManagerPolicySql => "EXEC itdesk.set_password_manager_policy @p_allow = @allow";
+
     public override string SelectRowsSql(string table) => table switch
     {
         "folders" => "SELECT id, parent_id, CAST(NULL AS nvarchar(32)), version, updated_at, deleted, data, CAST(NULL AS varbinary(max)), CAST(NULL AS varbinary(max)) FROM itdesk.folders",

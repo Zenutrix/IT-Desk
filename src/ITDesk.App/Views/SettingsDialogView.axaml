@@ -1,0 +1,240 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ITDesk.App.ViewModels"
+             xmlns:c="using:ITDesk.App.Controls"
+             xmlns:v="using:ITDesk.App.Views"
+             x:Class="ITDesk.App.Views.SettingsDialogView"
+             x:DataType="vm:SettingsDialogViewModel"
+             Width="1000" Height="640">
+    <UserControl.Styles>
+        <!-- Navigation links: ruhige Zeilen, Auswahl mit Akzentstrich -->
+        <Style Selector="ListBox.settingsNav ListBoxItem">
+            <Setter Property="Padding" Value="10,8" />
+            <Setter Property="Margin" Value="0,1" />
+            <Setter Property="CornerRadius" Value="6" />
+        </Style>
+        <Style Selector="TextBlock.pageTitle">
+            <Setter Property="FontSize" Value="18" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="TextBlock.groupTitle">
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,18,0,6" />
+        </Style>
+        <Style Selector="Border.card">
+            <Setter Property="Background" Value="{DynamicResource CardBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="16,12" />
+        </Style>
+    </UserControl.Styles>
+
+    <Grid RowDefinitions="*,Auto">
+        <Grid ColumnDefinitions="220,*">
+            <!-- Bereiche -->
+            <Border Background="{DynamicResource ChromeBrush}" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,1,0"
+                    CornerRadius="10,0,0,0" Padding="12,16">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="10" Margin="8,0,0,14">
+                        <c:IconPath Data="{x:Static c:Icons.Settings}" Brush="{DynamicResource AccentTextBrush}" Width="20" Height="20" />
+                        <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <ListBox Classes="settingsNav" ItemsSource="{Binding Sections}" SelectedItem="{Binding SelectedSection}" Background="Transparent">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate DataType="vm:SettingsSection">
+                                <StackPanel Orientation="Horizontal" Spacing="10">
+                                    <c:IconPath Data="{Binding Icon}" Width="16" Height="16" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding Title}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+
+            <!-- Inhalt des gewählten Bereichs -->
+            <ScrollViewer Grid.Column="1" Padding="28,20,24,20">
+                <Panel>
+                    <!-- Darstellung -->
+                    <StackPanel IsVisible="{Binding IsAppearance}">
+                        <TextBlock Classes="pageTitle" Text="Darstellung" />
+                        <TextBlock Classes="muted" FontSize="12" Text="Wie IT-Desk aussieht. Wirkt nach dem Speichern sofort." Margin="0,2,0,0" />
+
+                        <TextBlock Classes="groupTitle" Text="Design" />
+                        <Border Classes="card">
+                            <StackPanel Spacing="6">
+                                <RadioButton GroupName="theme" IsChecked="{Binding ThemeSystem}" Content="Wie das System (hell oder dunkel)" />
+                                <RadioButton GroupName="theme" IsChecked="{Binding ThemeLight}" Content="Hell" />
+                                <RadioButton GroupName="theme" IsChecked="{Binding ThemeDark}" Content="Dunkel" />
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock Classes="groupTitle" Text="Befehlsleiste" />
+                        <Border Classes="card">
+                            <StackPanel Spacing="6">
+                                <RadioButton GroupName="toolbar" IsChecked="{Binding StandardToolbar}" Content="Standard: große Symbole in Gruppen" />
+                                <RadioButton GroupName="toolbar" IsChecked="{Binding CompactToolbar}" Content="Schmal: eine Zeile, mehr Platz für Sitzungen" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- Terminal: die bisherigen Terminal-Einstellungen, ohne eigene Schaltflächen -->
+                    <StackPanel IsVisible="{Binding IsTerminal}">
+                        <v:TerminalSettingsDialogView DataContext="{Binding Terminal}" HorizontalAlignment="Left" />
+                        <TextBlock Classes="groupTitle" Text="Syntax-Hervorhebung" />
+                        <Border Classes="card">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0"
+                                           Text="Regeln, die Wörter wie error, warning oder IP-Adressen im Terminal farbig markieren." />
+                                <Button Grid.Column="1" Content="Regeln bearbeiten …" Command="{Binding SaveAndRunCommand}" CommandParameter="EditHighlighting"
+                                        CornerRadius="6" Padding="12,6" ToolTip.Tip="Speichert die Einstellungen und öffnet den Editor" />
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- Sicherheit -->
+                    <StackPanel IsVisible="{Binding IsSecurity}">
+                        <TextBlock Classes="pageTitle" Text="Sicherheit" />
+                        <TextBlock Classes="muted" FontSize="12" Text="Schutz beim Start und Zugangsdaten auf diesem Gerät." Margin="0,2,0,0" />
+
+                        <StackPanel IsVisible="{Binding TwoFactorSupported}">
+                            <TextBlock Classes="groupTitle" Text="Anmeldung mit zweitem Faktor" />
+                            <Border Classes="card">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock Text="{Binding TwoFactorStatus}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                    <Button Grid.Column="1" Content="{Binding TwoFactorButton}" Command="{Binding SaveAndRunCommand}" CommandParameter="TwoFactor"
+                                            CornerRadius="6" Padding="12,6" />
+                                </Grid>
+                            </Border>
+                            <Border Classes="card" IsVisible="{Binding CanManageSecurityKeys}" Margin="0,8,0,0">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="Sicherheitsschlüssel (YubiKey)" FontWeight="SemiBold" />
+                                        <TextBlock Text="{Binding SecurityKeyStatus}" TextWrapping="Wrap" Classes="muted" FontSize="12" />
+                                    </StackPanel>
+                                    <Button Grid.Column="1" Content="Verwalten …" Command="{Binding SaveAndRunCommand}" CommandParameter="SecurityKeys"
+                                            CornerRadius="6" Padding="12,6" VerticalAlignment="Center" />
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+
+                        <StackPanel IsVisible="{Binding HasRememberedPassword}">
+                            <TextBlock Classes="groupTitle" Text="Gemerktes Passwort" />
+                            <Border Classes="card">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0"
+                                               Text="Für die geöffnete Datenquelle ist das Passwort auf diesem Gerät gemerkt. Nach dem Vergessen fragt IT-Desk wieder danach." />
+                                    <Button Grid.Column="1" Content="Vergessen" Command="{Binding SaveAndRunCommand}" CommandParameter="ForgetPassword"
+                                            CornerRadius="6" Padding="12,6" />
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+
+                        <StackPanel IsVisible="{Binding IsServerSource}">
+                            <TextBlock Classes="groupTitle" Text="Passwort für den Team-Server" />
+                            <Border Classes="card">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0"
+                                               Text="Dein Datenbank-Passwort. Es schützt auch deinen persönlichen Schlüssel." />
+                                    <Button Grid.Column="1" Content="Passwort ändern …" Command="{Binding SaveAndRunCommand}" CommandParameter="ChangeServerPassword"
+                                            CornerRadius="6" Padding="12,6" />
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <!-- Passwortmanager -->
+                    <StackPanel IsVisible="{Binding IsPasswords}">
+                        <TextBlock Classes="pageTitle" Text="Passwortmanager" />
+                        <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0"
+                                   Text="Optional: IT-Desk überträgt Zugangsdaten in einen Ordner deines Bitwarden-Tresors. So füllt die Bitwarden-Erweiterung im Browser Webseiten aus, auch außerhalb von IT-Desk." />
+
+                        <TextBlock Classes="groupTitle" Text="Bitwarden" />
+                        <Border Classes="card">
+                            <StackPanel Spacing="8">
+                                <CheckBox IsChecked="{Binding BitwardenEnabled}" Content="Mit Bitwarden abgleichen" />
+                                <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                                           Text="Nur in diese Richtung: IT-Desk bleibt führend. Was du in Bitwarden an diesen Logins änderst, überschreibt der nächste Abgleich. Gelöschte Sitzungen landen im Bitwarden-Papierkorb (30 Tage wiederherstellbar). Dein Master-Passwort speichert IT-Desk nie." />
+                            </StackPanel>
+                        </Border>
+
+                        <StackPanel IsEnabled="{Binding BitwardenEnabled}">
+                            <TextBlock Classes="groupTitle" Text="Was übertragen wird" />
+                            <Border Classes="card">
+                                <StackPanel Spacing="6">
+                                    <RadioButton GroupName="bwScope" IsChecked="{Binding BitwardenWebOnly}" Content="Nur Web-Sitzungen (empfohlen)" />
+                                    <RadioButton GroupName="bwScope" IsChecked="{Binding BitwardenAll}" Content="Alle Sitzungen mit Zugangsdaten (RDP, SSH, Zugangsdaten-Einträge …)" />
+                                    <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                                               Text="Übertragen werden Name, Benutzer, Passwort, Adresse und – wenn vorhanden – der Einmalcode (TOTP). Notizen und Anhänge bleiben in IT-Desk." />
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Classes="groupTitle" Text="Konto und Ordner" />
+                            <Border Classes="card">
+                                <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="8">
+                                    <TextBlock Text="E-Mail-Adresse" VerticalAlignment="Center" />
+                                    <TextBox Grid.Column="1" Text="{Binding BitwardenEmail}" PlaceholderText="du@firma.de" />
+                                    <TextBlock Grid.Row="1" Text="Server" VerticalAlignment="Center" />
+                                    <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding BitwardenServer}"
+                                             PlaceholderText="leer = bitwarden.com · EU: https://vault.bitwarden.eu · oder eigener Server" />
+                                    <TextBlock Grid.Row="2" Text="Ordner in Bitwarden" VerticalAlignment="Center" />
+                                    <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding BitwardenFolder}" />
+                                </Grid>
+                            </Border>
+
+                            <TextBlock Classes="groupTitle" Text="Bitwarden-CLI" />
+                            <Border Classes="card">
+                                <StackPanel Spacing="8">
+                                    <TextBox Text="{Binding BitwardenCliPath}" PlaceholderText="leer = automatisch suchen (bw.exe im PATH)" />
+                                    <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Text="{Binding BitwardenCliStatus}" />
+                                </StackPanel>
+                            </Border>
+
+                            <Button Content="Speichern und jetzt abgleichen" Command="{Binding SaveAndRunCommand}" CommandParameter="SyncBitwarden"
+                                    CornerRadius="6" Padding="12,6" Margin="0,18,0,0" />
+                        </StackPanel>
+                    </StackPanel>
+
+                    <!-- Updates -->
+                    <StackPanel IsVisible="{Binding IsUpdates}">
+                        <TextBlock Classes="pageTitle" Text="Updates" />
+                        <TextBlock Classes="muted" FontSize="12" Text="{Binding VersionText}" Margin="0,2,0,0" />
+
+                        <TextBlock Classes="groupTitle" Text="Update-Kanal" />
+                        <Border Classes="card">
+                            <StackPanel Spacing="6">
+                                <CheckBox IsChecked="{Binding BetaChannel}" IsEnabled="{Binding CanChangeChannel}" Content="Vorabversionen (Beta) erhalten" />
+                                <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                                           Text="Betas bringen neue Funktionen früher, können aber noch Fehler enthalten. Jedes Update ist signiert und wird vor der Installation geprüft." />
+                                <TextBlock Classes="muted" FontSize="12" Text="{Binding ChannelNote}" IsVisible="{Binding !CanChangeChannel}" />
+                            </StackPanel>
+                        </Border>
+
+                        <StackPanel IsVisible="{Binding HasStagedUpdate}">
+                            <TextBlock Classes="groupTitle" Text="Bereitliegendes Update" />
+                            <Border Classes="card">
+                                <CheckBox IsChecked="{Binding InstallOnExit}" Content="Beim Beenden installieren" />
+                            </Border>
+                        </StackPanel>
+
+                        <Button Content="Nach Updates suchen" Command="{Binding SaveAndRunCommand}" CommandParameter="CheckForUpdates"
+                                CornerRadius="6" Padding="12,6" Margin="0,18,0,0" />
+                    </StackPanel>
+                </Panel>
+            </ScrollViewer>
+        </Grid>
+
+        <!-- Fußzeile -->
+        <Border Grid.Row="1" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,0" Padding="20,12">
+            <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Classes="muted" FontSize="12" Text="{Binding Error}" Foreground="{DynamicResource DangerBrush}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                    <Button Content="Abbrechen" Command="{Binding CancelCommand}" CornerRadius="6" Padding="14,7" />
+                    <Button Classes="primary" Content="{Binding ConfirmText}" Command="{Binding ConfirmCommand}" />
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

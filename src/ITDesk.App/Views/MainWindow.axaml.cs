@@ -20,6 +20,11 @@ public partial class MainWindow : Window, IUiHost
     private string _typeAhead = "";
     private DateTime _typeAheadAt;
     private readonly DispatcherTimer _typeAheadTimer = new() { Interval = TimeSpan.FromMilliseconds(1400) };
+    // Sprung erst nach kurzer Tipp-Pause; nur das Ziel des letzten Buchstabens wird aufgeklappt.
+    private readonly DispatcherTimer _typeAheadReveal = new() { Interval = ITDesk.Core.TypeAhead.RevealDelay };
+    private NodeViewModel? _typeAheadTarget;
+    // Ordner, die die Sprungsuche selbst aufgeklappt hat (gelten nur bis zum nächsten Neuaufbau des Baums).
+    private readonly List<FolderNodeViewModel> _typeAheadOpened = [];
 
     public MainWindow()
     {
@@ -37,6 +42,11 @@ public partial class MainWindow : Window, IUiHost
         SessionTabStrip.AddHandler(PointerMovedEvent, OnTabStripMoved, RoutingStrategies.Tunnel | RoutingStrategies.Bubble, handledEventsToo: true);
         SessionTabStrip.AddHandler(PointerReleasedEvent, (_, _) => _tabDrag = null, RoutingStrategies.Tunnel, handledEventsToo: true);
         _typeAheadTimer.Tick += (_, _) => { _typeAheadTimer.Stop(); TypeAheadHint.IsVisible = false; };
+        _typeAheadReveal.Tick += (_, _) =>
+        {
+            _typeAheadReveal.Stop();
+            if (_typeAheadTarget is { } target) { _typeAheadTarget = null; RevealNode(target); }
+        };
 
         // Umschalter: Ein Klick auf einen Eintrag (wechseln, hinzufügen, entfernen) schließt das Menü.
         // Klick bzw. Fokus in einen Bereich der geteilten Ansicht macht dessen Tab zum aktiven.
@@ -159,6 +169,13 @@ public partial class MainWindow : Window, IUiHost
             e.Handled = true;
             return;
         }
+        // Alt+Buchstabe wählt einen Reiter der Befehlsleiste (Alt+S Start, Alt+D Datenquelle …)
+        if (!e.Handled && e.KeyModifiers == KeyModifiers.Alt && Vm is { HasDialog: false } vm
+            && e.Key is >= Key.A and <= Key.Z && vm.SelectRibbonTabByKey((char)('A' + (e.Key - Key.A))))
+        {
+            e.Handled = true;
+            return;
+        }
         base.OnKeyDown(e);
     }
 
@@ -186,11 +203,17 @@ public partial class MainWindow : Window, IUiHost
         var hit = ITDesk.Core.TypeAhead.FindNext(all.ConvertAll(n => n.Name), current, _typeAhead, advance: isNew);
 
         TypeAheadText.Text = _typeAhead;
-        TypeAheadText.Foreground = hit < 0 ? Palette.Error : null;
+        // Ohne Treffer rot, sonst wieder die geerbte Textfarbe. Nicht null setzen: null ist ein eigener Wert
+        // (kein Pinsel) und überdeckt die geerbte Farbe, dann bleibt die Blase leer.
+        if (hit < 0) TypeAheadText.Foreground = Palette.Error;
+        else TypeAheadText.ClearValue(TextBlock.ForegroundProperty);
         TypeAheadHint.IsVisible = true;
         _typeAheadTimer.Stop();
         _typeAheadTimer.Start();
-        if (hit >= 0) RevealNode(all[hit]);
+        if (hit < 0) return;
+        _typeAheadTarget = all[hit];
+        _typeAheadReveal.Stop();
+        _typeAheadReveal.Start();
     }
 
     private static void Flatten(IEnumerable<NodeViewModel> nodes, List<NodeViewModel> into)
@@ -205,23 +228,101 @@ public partial class MainWindow : Window, IUiHost
     /// <summary>Wählt einen Knoten aus, klappt seine Elternordner auf und scrollt ihn ins Bild.</summary>
     private void RevealNode(NodeViewModel node)
     {
-        for (var p = node.Parent; p is not null; p = p.Parent) p.IsExpanded = true;
-        Vm!.SelectedNode = node;
+        if (Vm is not { } vm) return;
+
+        // Baum seit dem letzten Sprung neu aufgebaut? Dann gehören die gemerkten Ordner nicht mehr dazu.
+        if (_typeAheadOpened.Count > 0 && !IsInTree(vm.Nodes, _typeAheadOpened[0])) _typeAheadOpened.Clear();
+
+        var path = new List<FolderNodeViewModel>();
+        for (var p = node.Parent; p is not null; p = p.Parent) path.Add(p);
+
+        // Ordner früherer Sprünge wieder zuklappen: sonst wächst der sichtbare Baum mit jedem Buchstaben
+        foreach (var folder in ITDesk.Core.TypeAhead.FoldersToCollapse(_typeAheadOpened, path))
+        {
+            folder.IsExpanded = false;
+            _typeAheadOpened.Remove(folder);
+        }
+        // Von oben nach unten aufklappen; nur selbst geöffnete Ordner merken
+        for (var i = path.Count - 1; i >= 0; i--)
+        {
+            if (path[i].IsExpanded) continue;
+            path[i].IsExpanded = true;
+            _typeAheadOpened.Add(path[i]);
+        }
+
+        vm.SelectedNode = node;
         Dispatcher.UIThread.Post(() =>
         {
-            var item = NavTree.GetVisualDescendants().OfType<TreeViewItem>().FirstOrDefault(t => ReferenceEquals(t.DataContext, node));
-            item?.BringIntoView();
-            item?.Focus();
+            // Direkt über den Baum statt über alle Steuerelemente im Fenster suchen
+            if (NavTree.TreeContainerFromItem(node) is not TreeViewItem item) return;
+            item.Focus();
+            CenterInTree(item);
+            Flash(node);
         }, DispatcherPriority.Background);
+    }
+
+    /// <summary>Scrollt die Zeile in die Mitte des Baums (am Anfang und Ende so weit es geht).</summary>
+    private void CenterInTree(TreeViewItem item)
+    {
+        // Nur die Kopfzeile zählt; bei aufgeklappten Ordnern umfasst das Element auch die Kinder.
+        Visual row = item.GetVisualDescendants().OfType<Panel>().FirstOrDefault(p => "row".Equals(p.Tag)) ?? (Visual)item;
+        if (NavTree.FindDescendantOfType<ScrollViewer>() is not { } sv || row.TranslatePoint(default, sv) is not { } pos)
+        {
+            item.BringIntoView();
+            return;
+        }
+        var target = sv.Offset.Y + pos.Y + row.Bounds.Height / 2 - sv.Viewport.Height / 2;
+        var max = Math.Max(0, sv.Extent.Height - sv.Viewport.Height);
+        sv.Offset = sv.Offset.WithY(Math.Clamp(target, 0, max));
+    }
+
+    private readonly DispatcherTimer _flashTimer = new() { Interval = TimeSpan.FromMilliseconds(1500) };
+    private NodeViewModel? _flashNode;
+
+    /// <summary>Lässt den Treffer kurz aufleuchten. Immer nur ein Knoten gleichzeitig.</summary>
+    private void Flash(NodeViewModel node)
+    {
+        if (_flashNode is { } previous) previous.IsFlashing = false;
+        _flashNode = node;
+        node.IsFlashing = false; // gleicher Knoten erneut: Animation neu starten
+        node.IsFlashing = true;
+        _flashTimer.Stop();
+        _flashTimer.Tick -= OnFlashDone;
+        _flashTimer.Tick += OnFlashDone;
+        _flashTimer.Start();
+    }
+
+    private void OnFlashDone(object? sender, EventArgs e)
+    {
+        _flashTimer.Stop();
+        if (_flashNode is { } node) node.IsFlashing = false;
+        _flashNode = null;
+    }
+
+    private static bool IsInTree(IEnumerable<NodeViewModel> roots, FolderNodeViewModel folder)
+    {
+        var top = folder;
+        while (top.Parent is { } p) top = p;
+        return roots.Contains(top);
     }
 
     private void OnTreeKeyDown(object? sender, KeyEventArgs e)
     {
         if (Vm is null) return;
+        // Tippen und gleich Enter (oder Pfeil, F2, Entf): erst zum Treffer springen, sonst träfe die Taste die alte Auswahl
+        if (_typeAheadTarget is { } pending && e.Key is Key.Enter or Key.Up or Key.Down or Key.Left or Key.Right
+                or Key.Home or Key.End or Key.PageUp or Key.PageDown or Key.F2 or Key.Delete or Key.Apps)
+        {
+            _typeAheadReveal.Stop();
+            _typeAheadTarget = null;
+            RevealNode(pending);
+        }
         if (e.Key == Key.Escape && TypeAheadHint.IsVisible)
         {
             _typeAhead = "";
             TypeAheadHint.IsVisible = false;
+            _typeAheadReveal.Stop(); // Esc bricht auch den ausstehenden Sprung ab
+            _typeAheadTarget = null;
             e.Handled = true;
             return;
         }

@@ -84,6 +84,10 @@ public static class PgSetup
                 : "IT-Desk ist in dieser Datenbank noch nicht eingerichtet. Zum Einrichten wird ein Superuser oder der Eigentümer der Datenbank mit CREATEROLE benötigt – oder das SQL-Skript für den DBA.");
 
         var info = await SchemaInfo.ReadAsync(conn, null, ct);
+        // Neuerer Schema-Stand als dieses Programm kennt: Arbeiten darf es (sofern min_client_schema passt), einrichten nie.
+        if (info.SchemaVersion > PgSchema.CurrentVersion)
+            return new ServerProbe(ServerStatus.ClientTooOld, version, false, super,
+                $"Die Datenbank hat Schema-Stand {info.SchemaVersion}, dieses Programm kennt nur bis {PgSchema.CurrentVersion}. Bitte zuerst IT-Desk aktualisieren – an der Datenbank wird nichts verändert.", info.SchemaVersion);
         var status = info.CheckClient(PgSchema.ClientSchema) is not null ? ServerStatus.ClientTooOld
             : info.SchemaVersion < PgSchema.CurrentVersion ? ServerStatus.NeedsUpgrade
             : ServerStatus.Ready;
@@ -92,7 +96,7 @@ public static class PgSetup
             ServerStatus.ClientTooOld => info.CheckClient(PgSchema.ClientSchema),
             ServerStatus.NeedsUpgrade => "Die Datenbank hat einen älteren Schema-Stand und muss aktualisiert werden.",
             _ => "IT-Desk ist in dieser Datenbank bereits eingerichtet.",
-        });
+        }, info.SchemaVersion);
     }
 
     private static string VersionHint(string version) =>
@@ -103,7 +107,7 @@ public static class PgSetup
     /// Administrator angelegt; dessen Schlüssel und der Team-Schlüssel entstehen bei seiner ersten Anmeldung im Client.
     /// </summary>
     public static async Task SetupAsync(ServerProfile profile, string password, string? adminLogin, string? adminPassword,
-        IProgress<string>? progress = null, CancellationToken ct = default)
+        IProgress<string>? progress = null, CancellationToken ct = default, int? upToVersion = null)
     {
         if (adminLogin is not null)
         {
@@ -133,7 +137,7 @@ public static class PgSetup
 
             await using var ds = PgBackend.CreateDataSource(profile, password, AppName);
             await using var conn = await ds.OpenConnectionAsync(ct);
-            await PgSchema.MigrateAsync(conn, profile.Database, progress, ct);
+            await PgSchema.MigrateAsync(conn, profile.Database, progress, ct, upToVersion);
 
             if (adminLogin is not null)
             {

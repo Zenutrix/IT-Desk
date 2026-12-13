@@ -65,6 +65,12 @@ public sealed class PgBackend : ServerBackend
     public override string PrivilegedSql => "SELECT rolsuper FROM pg_roles WHERE rolname = current_user";
     public override string IsAdminSql => "SELECT itdesk.is_admin()";
 
+    public override string LogConnectionSql => "SELECT itdesk.log_connect(@item)";
+    public override string LogBackupSql => "SELECT itdesk.log_backup(@kind)";
+    public override string LogBackupResultSql => "SELECT itdesk.log_backup_result(@kind, @ok)";
+    public override string SetOfflinePolicySql => "SELECT itdesk.set_offline_policy(@days)";
+    public override string SetPasswordManagerPolicySql => "SELECT itdesk.set_password_manager_policy(@allow)";
+
     public override string SelectRowsSql(string table) => table switch
     {
         "folders" => "SELECT id, parent_id, NULL::text, version, updated_at, deleted, data, NULL::bytea, NULL::bytea FROM itdesk.folders",
@@ -177,4 +183,19 @@ public sealed class PgProvider : IServerProvider
 
     public string GenerateScript(string database, string adminLogin, string adminPassword) =>
         PgSetup.GenerateScript(database, adminLogin, adminPassword);
+
+    public IReadOnlyList<SchemaChange> SchemaChanges { get; } =
+    [
+        new(2, "Schnellerer Abgleich der lokalen Kopie (nur geänderte Einträge werden geholt)"),
+        new(3, "Ordnerberechtigungen: Ordner lassen sich auf einzelne Benutzer beschränken", LocksOutOlderClients: true),
+        new(4, "Manipulationssicheres Protokoll (Hash-Kette)"),
+        new(5, "Schutz vor untergeschobenen Schlüsseln (Administrator-Log, unterschriebene Schlüsselkette)", LocksOutOlderClients: true),
+        new(6, "Quantensichere Verschlüsselung im Team (ML-KEM, ML-DSA)", LocksOutOlderClients: true),
+        new(7, "Verbindungsprotokoll: wer wann welche Sitzung geöffnet hat"),
+        new(8, "Gruppen für Ordnerberechtigungen"),
+        new(9, "Richtlinie für Offline-Kopien und Protokoll für Sicherungen"),
+        new(10, "Meldungen des Backup-Dienstes an alle Benutzer"),
+        new(11, "Protokoll hält fest, ob eine Sicherung oder ein Einspielen geklappt hat"),
+        new(12, "Meldungen zur Sicherung ohne Klartext (nur Auftrags-ID und Fehlerart); Richtlinie für Passwortmanager"),
+    ];
 }

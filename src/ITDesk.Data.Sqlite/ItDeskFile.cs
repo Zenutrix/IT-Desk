@@ -190,12 +190,28 @@ public sealed class ItDeskFile : IDataSource, IBatchWrites
     /// Viele Änderungen in einer SQLite-Transaktion: statt eines Plattenzugriffs pro Eintrag nur einer pro Bündel.
     /// Befehle, die währenddessen über <c>_db.CreateCommand()</c> entstehen, laufen automatisch in dieser Transaktion.
     /// </summary>
-    public IWriteBatch BeginBatch() => new SqliteBatch(_db.BeginTransaction());
+    public IWriteBatch BeginBatch()
+    {
+        var tx = _db.BeginTransaction();
+        _batchTx = tx;
+        return new SqliteBatch(this, tx);
+    }
 
-    private sealed class SqliteBatch(SqliteTransaction tx) : IWriteBatch
+    /// <summary>Offenes Bündel: Methoden mit eigener Transaktion schreiben dann darin mit (SQLite kennt keine verschachtelten).</summary>
+    private SqliteTransaction? _batchTx;
+
+    /// <summary>Eigene Transaktion oder die des offenen Bündels; <c>Own</c> sagt, ob der Aufrufer sie abschließt.</summary>
+    private (SqliteTransaction Tx, bool Own) Transaction() => _batchTx is { } open ? (open, false) : (_db.BeginTransaction(), true);
+
+    private sealed class SqliteBatch(ItDeskFile owner, SqliteTransaction tx) : IWriteBatch
     {
         public void Commit() => tx.Commit();
-        public void Dispose() => tx.Dispose(); // ohne Commit: Rollback
+
+        public void Dispose()
+        {
+            tx.Dispose(); // ohne Commit: Rollback
+            if (ReferenceEquals(owner._batchTx, tx)) owner._batchTx = null;
+        }
     }
 
     public Task SaveFolderAsync(Folder folder, CancellationToken ct = default)
@@ -395,14 +411,21 @@ public sealed class ItDeskFile : IDataSource, IBatchWrites
 
         // Nur ein Standard: bei den anderen Sets das Kennzeichen entfernen.
         var others = set.IsDefault ? GetHighlightSetsAsync(ct).Result.Where(s => s.IsDefault && s.Id != set.Id).ToList() : [];
-        using var tx = _db.BeginTransaction();
-        foreach (var other in others)
+        var (tx, own) = Transaction();
+        try
         {
-            other.IsDefault = false;
-            WriteHighlight(other, tx);
+            foreach (var other in others)
+            {
+                other.IsDefault = false;
+                WriteHighlight(other, tx);
+            }
+            WriteHighlight(set, tx);
+            if (own) tx.Commit();
         }
-        WriteHighlight(set, tx);
-        tx.Commit();
+        finally
+        {
+            if (own) tx.Dispose();
+        }
         return Task.CompletedTask;
     }
 

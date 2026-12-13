@@ -39,7 +39,7 @@
         <StackPanel IsVisible="{Binding IsStart}">
             <TextBlock Text="{Binding Title}" FontSize="20" FontWeight="SemiBold" />
             <TextBlock Classes="muted" TextWrapping="Wrap" Margin="0,4,0,16"
-                       Text="Wo sollen deine Verbindungen liegen? Die Auswahl wird gemerkt – beim nächsten Start öffnet IT-Desk sie direkt. Weitere Datenquellen kannst du jederzeit unter Datei → Datenquellen hinzufügen." />
+                       Text="{Binding StartHint}" />
 
             <Grid ColumnDefinitions="*,*,*" Margin="-5,0">
                 <Button x:Name="First" Classes="tile" Command="{Binding PickCommand}" CommandParameter="{x:Static vm:WelcomeSource.Local}">

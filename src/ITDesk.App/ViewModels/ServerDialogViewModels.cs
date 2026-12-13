@@ -156,7 +156,7 @@ public abstract partial class ServerDialogBase : DialogViewModel
         int.TryParse(Port, out var p) && Host.Trim().Length > 0 ? new ServerProfile(Host.Trim(), p, Database.Trim(), user, Tls.Mode, Kind) : null;
 }
 
-/// <summary>Datei → Mit Server verbinden … (Team-Datenbank).</summary>
+/// <summary>Mit einem Team-Server verbinden (Datenquelle → Hinzufügen → Team-Server).</summary>
 public sealed partial class ServerConnectDialogViewModel : ServerDialogBase
 {
     public ServerConnectDialogViewModel(ServerProfile? preset, ServerKind kind = ServerKind.PostgreSql) : base(preset, kind)
@@ -194,6 +194,14 @@ public sealed partial class ServerConnectDialogViewModel : ServerDialogBase
 
     /// <summary>Die Datenbank verlangt eine neuere Programmversion (Dialog schließt, das Hauptfenster bietet das Update an).</summary>
     public ClientTooOldException? UpdateRequired { get; private set; }
+
+    /// <summary>
+    /// Die Datenbank ist älter als dieses Programm: Der Dialog schließt, das Hauptfenster führt durch die Aktualisierung und meldet
+    /// danach mit <see cref="LoginAfterUpgrade"/> an (nur im Speicher, nie gespeichert).
+    /// </summary>
+    public SchemaOutdatedException? UpgradeRequired { get; private set; }
+
+    public string? LoginAfterUpgrade { get; private set; }
 
     [RelayCommand]
     private void RequestSetup()
@@ -291,6 +299,13 @@ public sealed partial class ServerConnectDialogViewModel : ServerDialogBase
             UpdateRequired = ex;
             CancelCommand.Execute(null);
         }
+        catch (SchemaOutdatedException ex)
+        {
+            UpgradeRequired = ex;
+            LoginAfterUpgrade = Password;
+            Password = "";
+            CancelCommand.Execute(null);
+        }
         catch (TeamKeyChangedException ex)
         {
             Error = ex.Message;
@@ -335,21 +350,35 @@ public sealed partial class ServerEditDialogViewModel : ServerDialogBase
     }
 }
 
-/// <summary>Assistent: leere PostgreSQL- oder SQL-Server-Datenbank für IT-Desk einrichten (Schema, Rollen, erster Administrator).</summary>
+/// <summary>Schritte des Einrichtungs-Assistenten.</summary>
+public enum SetupStep { Server, Account, Admin, Upgrade }
+
+/// <summary>Ein Punkt der Schrittanzeige im Kopf des Assistenten.</summary>
+public sealed record SetupStepItem(string Number, string Label, bool IsCurrent, bool IsDone);
+
+/// <summary>
+/// Geführter Assistent: Datenbank für IT-Desk einrichten (Schema, Rollen, erster Administrator) oder eine eingerichtete
+/// Datenbank auf den aktuellen Schema-Stand bringen. Schritte: Server → Einrichtungskonto (prüft automatisch) →
+/// Administrator bzw. Aktualisieren, je nachdem, was die Prüfung ergibt.
+/// </summary>
 public sealed partial class ServerSetupDialogViewModel : ServerDialogBase
 {
     private readonly Func<string, Task<string?>> _pickScriptTarget;
 
-    public ServerSetupDialogViewModel(ServerProfile? preset, Func<string, Task<string?>> pickScriptTarget, ServerKind kind = ServerKind.PostgreSql)
+    /// <param name="upgrade">Aus der Anmeldung heraus: Datenbank ist veraltet, Serverangaben stehen schon fest.</param>
+    public ServerSetupDialogViewModel(ServerProfile? preset, Func<string, Task<string?>> pickScriptTarget, ServerKind kind = ServerKind.PostgreSql,
+        bool upgrade = false)
         : base(preset, kind)
     {
         _pickScriptTarget = pickScriptTarget;
+        IsUpgradeMode = upgrade && preset is not null;
         SetupUser = SetupAccountHint;
         if (preset is not null && preset.Username != SetupUser && ServerProfile.IsValidLogin(preset.Username))
             AdminLogin = preset.Username;
         else
             AdminLogin = SuggestAdminLogin();
         RememberPassword = Services.CredentialStore.IsSupported;
+        Step = IsUpgradeMode ? SetupStep.Account : SetupStep.Server;
     }
 
     /// <summary>Vorschlag für den ersten Administrator aus dem Windows-Benutzernamen, z. B. <c>admin.anna</c>.</summary>
@@ -367,6 +396,82 @@ public sealed partial class ServerSetupDialogViewModel : ServerDialogBase
         ProbeText = null;
     }
 
+    public bool IsUpgradeMode { get; }
+
+    public override string Title => IsUpgradeMode ? "Datenbank aktualisieren" : "Server einrichten";
+    public override Avalonia.Thickness ContentPadding => new(0);
+
+    // ───────────── Schritte ─────────────
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsStepServer), nameof(IsStepAccount), nameof(IsStepAdmin), nameof(IsStepUpgrade), nameof(CanGoBack),
+        nameof(PrimaryText), nameof(StepTitle), nameof(StepHint), nameof(Steps), nameof(ShowScriptButton))]
+    public partial SetupStep Step { get; set; }
+
+    public bool IsStepServer => Step == SetupStep.Server;
+    public bool IsStepAccount => Step == SetupStep.Account;
+    public bool IsStepAdmin => Step == SetupStep.Admin;
+    public bool IsStepUpgrade => Step == SetupStep.Upgrade;
+    public bool CanGoBack => Step != SetupStep.Server && !(IsUpgradeMode && Step == SetupStep.Account);
+
+    public string PrimaryText => Step switch
+    {
+        SetupStep.Server => "Weiter",
+        SetupStep.Account => "Prüfen und weiter",
+        SetupStep.Upgrade => "Jetzt aktualisieren",
+        _ => IsAlreadySetUp ? (AdminPassword.Length > 0 ? "Administrator anlegen" : "Fertig") : "Einrichten",
+    };
+
+    public string StepTitle => Step switch
+    {
+        SetupStep.Server => "Wo läuft der Datenbankserver?",
+        SetupStep.Account => IsUpgradeMode ? "Mit dem Einrichtungskonto anmelden" : "Mit welchem Konto darf IT-Desk einrichten?",
+        SetupStep.Upgrade => "Diese Änderungen werden eingespielt",
+        _ => IsAlreadySetUp ? "IT-Desk ist hier schon eingerichtet" : "Dein IT-Desk-Administrator",
+    };
+
+    public string StepHint => Step switch
+    {
+        SetupStep.Server => $"Server, Port und Name der Datenbank. Gibt es die Datenbank noch nicht, legt IT-Desk sie an.",
+        SetupStep.Account => IsUpgradeMode
+            ? $"Die Datenbank „{Database}“ auf {Host} ist älter als diese IT-Desk-Version und muss einmal aktualisiert werden. Dafür braucht es das Einrichtungskonto des Datenbankservers ({SetupAccountHint} o. Ä.). Hast du es nicht, brich ab und bitte die zuständige Person – bis dahin öffnet IT-Desk die Datenbank nicht."
+            : SetupAccountText,
+        SetupStep.Upgrade => "Alles läuft in einer einzigen Transaktion: Klappt etwas nicht, bleibt die Datenbank unverändert. Eure Einträge bleiben erhalten.",
+        _ => IsAlreadySetUp
+            ? "Die Datenbank ist eingerichtet und aktuell. Du kannst hier einen weiteren Administrator anlegen oder mit „Fertig“ schließen."
+            : "Eigenes Konto für die tägliche Arbeit. Sein Passwort schützt auch seinen persönlichen Schlüssel, bei der ersten Anmeldung entsteht der Team-Schlüssel. Weitere Benutzer legst du danach unter Team → Benutzer & Rechte an.",
+    };
+
+    public IReadOnlyList<SetupStepItem> Steps
+    {
+        get
+        {
+            var third = Step == SetupStep.Upgrade || IsUpgradeMode ? "Aktualisieren" : "Administrator";
+            var order = new[] { SetupStep.Server, SetupStep.Account, Step == SetupStep.Upgrade ? SetupStep.Upgrade : SetupStep.Admin };
+            var labels = new[] { "Server", "Einrichtungskonto", third };
+            var current = Array.IndexOf(order, Step);
+            return [.. labels.Select((l, i) => new SetupStepItem((i + 1).ToString(CultureInfo.InvariantCulture), l, i == current, i < current))];
+        }
+    }
+
+    public bool ShowScriptButton => Step == SetupStep.Admin && !IsAlreadySetUp || ShowScriptOffer;
+
+    /// <summary>Das Einrichtungskonto darf nicht einrichten – das Skript für den DBA ist der andere Weg.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowScriptButton))]
+    public partial bool ShowScriptOffer { get; set; }
+
+    [RelayCommand]
+    private void Back()
+    {
+        if (!CanGoBack || IsBusy) return;
+        Error = null;
+        ProgressText = null;
+        Step = Step == SetupStep.Account ? SetupStep.Server : SetupStep.Account;
+    }
+
+    // ───────────── Eingaben ─────────────
+
     /// <summary>Administrator-Passwort auf diesem Gerät merken (nach der Einrichtung direkt angemeldet, beim Start ohne Eingabe).</summary>
     [ObservableProperty]
     public partial bool RememberPassword { get; set; }
@@ -375,10 +480,6 @@ public sealed partial class ServerSetupDialogViewModel : ServerDialogBase
 
     /// <summary>Passwort des neuen Administrators für die anschließende Anmeldung.</summary>
     public string? AdminPasswordForLogin { get; private set; }
-
-    public override string Title => "Server einrichten";
-    public override string ConfirmText => "Einrichten";
-    public override Avalonia.Thickness ContentPadding => new(0);
 
     [ObservableProperty]
     public partial string SetupUser { get; set; } = "";
@@ -390,6 +491,7 @@ public sealed partial class ServerSetupDialogViewModel : ServerDialogBase
     public partial string AdminLogin { get; set; } = "";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PrimaryText))]
     public partial string AdminPassword { get; set; } = "";
 
     [ObservableProperty]
@@ -401,7 +503,7 @@ public sealed partial class ServerSetupDialogViewModel : ServerDialogBase
 
     public char AdminMask => RevealAdminPassword ? '\0' : '●';
 
-    /// <summary>Ergebnis der Prüfung „Verbindung prüfen“.</summary>
+    /// <summary>Ergebnis der Prüfung des Einrichtungskontos (Version, Rechte).</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasProbe))]
     public partial string? ProbeText { get; set; }
@@ -411,48 +513,39 @@ public sealed partial class ServerSetupDialogViewModel : ServerDialogBase
 
     public bool HasProbe => ProbeText is not null;
 
+    /// <summary>Die Datenbank ist schon eingerichtet und aktuell (Administrator anlegen ist dann freiwillig).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PrimaryText), nameof(StepTitle), nameof(StepHint), nameof(ShowScriptButton))]
+    public partial bool IsAlreadySetUp { get; set; }
+
+    /// <summary>Die Datenbank existiert noch nicht und wird angelegt.</summary>
+    [ObservableProperty]
+    public partial bool CreatesDatabase { get; set; }
+
+    /// <summary>Ausstehende Schema-Änderungen (Schritt „Aktualisieren“).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LocksOutOlderClients))]
+    public partial IReadOnlyList<SchemaChange> UpgradeChanges { get; set; } = [];
+
+    public bool LocksOutOlderClients => UpgradeChanges.Any(c => c.LocksOutOlderClients);
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasProgress))]
     public partial string? ProgressText { get; set; }
 
     public bool HasProgress => ProgressText is not null;
 
-    [ObservableProperty]
-    public partial bool IsChecking { get; set; }
-
     /// <summary>Profil des neuen Administrators (für die anschließende Anmeldung).</summary>
     public ServerProfile? AdminProfile { get; private set; }
+
+    /// <summary>Nur aktualisiert bzw. schon aktuell (kein neuer Administrator angelegt).</summary>
+    public bool UpgradedOnly { get; private set; }
 
     [RelayCommand]
     private void GenerateAdminPassword()
     {
         AdminPassword = AdminPasswordRepeat = PasswordGenerator.Generate(new PasswordOptions(Length: 20));
         RevealAdminPassword = true;
-    }
-
-    [RelayCommand]
-    private async Task Check()
-    {
-        Error = null;
-        if (BuildProfile(SetupUser) is not { } profile) return;
-        IsChecking = true;
-        try
-        {
-            var probe = await ServerProviders.For(Kind).ProbeAsync(profile, SetupPassword);
-            ProbeOk = probe.CanSetUp && probe.Status is not ServerStatus.ClientTooOld;
-            var version = IsSqlServer ? probe.ServerVersion : $"PostgreSQL {probe.ServerVersion}";
-            ProbeText = $"{version}{(probe.IsSuperuser ? (IsSqlServer ? " · sysadmin" : " · Superuser") : "")}: {probe.Hint}"
-                + (probe.Status == ServerStatus.Ready ? " „Einrichten“ legt nur den Administrator an, falls angegeben." : "");
-        }
-        catch (Exception ex)
-        {
-            ProbeOk = false;
-            ProbeText = ex.Message;
-        }
-        finally
-        {
-            IsChecking = false;
-        }
     }
 
     [RelayCommand]
@@ -495,27 +588,106 @@ public sealed partial class ServerSetupDialogViewModel : ServerDialogBase
         return true;
     }
 
-    /// <summary>Nur aktualisiert (kein neuer Administrator angegeben).</summary>
-    public bool UpgradedOnly { get; private set; }
-
     protected override async Task<bool> ValidateAsync()
     {
-        // Ohne Administrator-Passwort: nur Schema einrichten/aktualisieren – geht nur bei einer schon eingerichteten Datenbank.
-        var withAdmin = AdminPassword.Length > 0 || AdminPasswordRepeat.Length > 0;
-        if (BuildProfile(SetupUser) is not { } profile || (withAdmin && !CheckAdmin())) return false;
+        switch (Step)
+        {
+            case SetupStep.Server:
+                if (BuildProfile(SetupUser.Trim().Length > 0 ? SetupUser : SetupAccountHint) is null) return false;
+                ProbeText = null;
+                Step = SetupStep.Account;
+                return false;
+
+            case SetupStep.Account:
+                return await ProbeAndAdvanceAsync();
+
+            case SetupStep.Upgrade:
+                return await RunSetupAsync(withAdmin: false);
+
+            default:
+                var withAdmin = !IsAlreadySetUp || AdminPassword.Length > 0 || AdminPasswordRepeat.Length > 0;
+                if (!withAdmin)
+                {
+                    UpgradedOnly = true;
+                    SetupPassword = "";
+                    return true;
+                }
+                if (!CheckAdmin()) return false;
+                return await RunSetupAsync(withAdmin: true);
+        }
+    }
+
+    /// <summary>Prüft das Einrichtungskonto und wählt den nächsten Schritt nach dem Zustand der Datenbank.</summary>
+    private async Task<bool> ProbeAndAdvanceAsync()
+    {
+        if (BuildProfile(SetupUser) is not { } profile) return false;
         if (SetupPassword.Length == 0) { Error = "Bitte das Passwort des Einrichtungskontos eingeben."; return false; }
+        ShowScriptOffer = false;
+        ProgressText = "Verbindung wird geprüft …";
+        ServerProbe probe;
+        try
+        {
+            probe = await ServerProviders.For(Kind).ProbeAsync(profile, SetupPassword);
+        }
+        catch (Exception ex) when (ex is DataSourceException or ArgumentException or WrongPasswordException)
+        {
+            ProgressText = null;
+            ProbeOk = false;
+            ProbeText = null;
+            Error = ex.Message;
+            return false;
+        }
+        ProgressText = null;
+        var version = IsSqlServer ? probe.ServerVersion : $"PostgreSQL {probe.ServerVersion}";
+        ProbeText = $"{version}{(probe.IsSuperuser ? (IsSqlServer ? " · sysadmin" : " · Superuser") : "")} – {probe.Hint}";
+
+        if (probe.Status == ServerStatus.ClientTooOld)
+        {
+            ProbeOk = false;
+            Error = probe.Hint;
+            return false;
+        }
+        if (!probe.CanSetUp)
+        {
+            ProbeOk = false;
+            ShowScriptOffer = !IsUpgradeMode && probe.Status is ServerStatus.NotSetUp or ServerStatus.DatabaseMissing;
+            Error = (probe.Hint ?? "Dieses Konto darf IT-Desk nicht einrichten.")
+                    + (ShowScriptOffer ? " Alternativ kann ein Datenbank-Administrator das SQL-Skript einspielen." : "");
+            return false;
+        }
+        ProbeOk = true;
+        switch (probe.Status)
+        {
+            case ServerStatus.NeedsUpgrade:
+                UpgradeChanges = [.. ServerProviders.For(Kind).SchemaChanges.Where(c => c.Version > probe.SchemaVersion)];
+                Step = SetupStep.Upgrade;
+                return false;
+            case ServerStatus.Ready when IsUpgradeMode:
+                // Inzwischen hat jemand anderes aktualisiert: nichts zu tun, gleich anmelden.
+                UpgradedOnly = true;
+                SetupPassword = "";
+                return true;
+            case ServerStatus.Ready:
+                IsAlreadySetUp = true;
+                CreatesDatabase = false;
+                Step = SetupStep.Admin;
+                return false;
+            default:
+                IsAlreadySetUp = false;
+                CreatesDatabase = probe.Status == ServerStatus.DatabaseMissing;
+                Step = SetupStep.Admin;
+                return false;
+        }
+    }
+
+    private async Task<bool> RunSetupAsync(bool withAdmin)
+    {
+        if (BuildProfile(SetupUser) is not { } profile) return false;
+        if (SetupPassword.Length == 0) { Error = "Bitte das Passwort des Einrichtungskontos eingeben."; Step = SetupStep.Account; return false; }
         var progress = new Progress<string>(s => ProgressText = s);
         try
         {
-            if (!withAdmin)
-            {
-                var probe = await ServerProviders.For(Kind).ProbeAsync(profile, SetupPassword);
-                if (probe.Status is not (ServerStatus.Ready or ServerStatus.NeedsUpgrade))
-                {
-                    Error = "Für eine neue Einrichtung bitte einen Administrator mit Passwort angeben.";
-                    return false;
-                }
-            }
+            ProgressText = withAdmin ? "Einrichtung startet …" : "Aktualisierung startet …";
             await ServerProviders.For(Kind).SetupAsync(profile, SetupPassword, withAdmin ? AdminLogin.Trim() : null, withAdmin ? AdminPassword : null, progress);
             AdminProfile = withAdmin ? profile.WithUser(AdminLogin.Trim()) : null;
             AdminPasswordForLogin = withAdmin ? AdminPassword : null;
@@ -661,7 +833,7 @@ public sealed partial class ServerUserRow : ObservableObject
     private Task ResetPassword() => _owner.ResetPasswordAsync(this);
 }
 
-/// <summary>Extras → Benutzer & Rechte … (nur Administratoren einer Server-Datenquelle).</summary>
+/// <summary>Team → Benutzer & Rechte … (nur Administratoren einer Server-Datenquelle).</summary>
 public sealed partial class ServerUsersDialogViewModel : DialogViewModel
 {
     private readonly ServerDataSource _source;

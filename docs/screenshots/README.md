@@ -2,7 +2,7 @@
 
 Die Bilder erzeugt IT-Desk selbst (Screenshot-Modus, nur Debug-Builds, [ScreenshotTour.cs](../../src/ITDesk.App/Services/ScreenshotTour.cs)):
 Die App öffnet die erfundene Demo-Datei, zeigt nacheinander die Ansichten und Dialoge, speichert ihr eigenes Fenster
-als PNG (1440 × 900) und beendet sich. Vom übrigen Bildschirm wird nichts aufgenommen.
+als PNG (1440 × 900) und beendet sich. Die Website nutzt WebP-Kopien unter `website/assets/screenshots`. Vom übrigen Bildschirm wird nichts aufgenommen.
 
 So neu erzeugen (PowerShell, im Repository):
 
@@ -30,3 +30,6 @@ Vor dem Einchecken jedes Bild ansehen: keine echten Namen, Hosts, Pfade oder Ben
 | `server-einrichten.png` | Assistent „Server einrichten“ (PostgreSQL) |
 | `willkommen.png` | Einrichtungsassistent beim ersten Start |
 | `hell.png` | Hauptfenster im hellen Design |
+| `befehlskatalog.png` | Befehlsbausteine mit geöffnetem Katalog |
+| `einstellungen-sicherheit.png` | Einstellungen, Bereich Sicherheit |
+| `startbildschirm.png` | Startbildschirm (eigenes Fenster, 440 × 420) |

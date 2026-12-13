@@ -21,7 +21,7 @@ namespace ITDesk.Data.Server;
 /// <item>Beim Entfernen eines Benutzers wird der Team-Schlüssel gewechselt und alles neu verschlüsselt.</item>
 /// </list>
 /// </summary>
-public sealed class ServerDataSource : IDataSource
+public sealed class ServerDataSource : IDataSource, IDeferredSync
 {
     /// <summary>Version des laufenden Programms; wird von der App beim Start gesetzt (für die Versionssperre).</summary>
     public static string? ClientVersion { get; set; }
@@ -55,8 +55,12 @@ public sealed class ServerDataSource : IDataSource
     private byte[] _wrappedVault;
     private byte[] _check;
     private Task? _listener;
+    private CancellationTokenSource? _listenCts;
+    /// <summary>Vom Benutzer gewählt: bewusst offline arbeiten, keine Verbindung zum Server aufbauen.</summary>
+    private volatile bool _workOffline;
     private DataSourceState _state;
     private int _syncQueued;
+    private int _deferrals; // > 0: Änderungen nur vormerken, nicht einzeln senden (IDeferredSync)
     private string? _lastMarker; // pro Instanz: eine zweite Instanz mit derselben lokalen Kopie hat ihren eigenen Stand
     private HashSet<Guid> _readOnlyFolders;  // Ordnerberechtigung „nur lesen“ (Aufrufer hält _cacheLock)
     private bool _forceFull;                 // Sichtbarkeit hat sich geändert (z. B. Rolle) → nächster Abruf vollständig
@@ -118,6 +122,258 @@ public sealed class ServerDataSource : IDataSource
     public bool MustChangePassword { get; private set; }
 
     public DataSourceState State => _state;
+
+    /// <summary>Der Benutzer arbeitet bewusst offline (siehe <see cref="SetWorkOfflineAsync"/>).</summary>
+    public bool IsWorkingOffline => _workOffline;
+
+    private void StartListener()
+    {
+        var cts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
+        _listenCts = cts;
+        _listener = Task.Run(() => ListenLoopAsync(cts.Token));
+    }
+
+    /// <summary>
+    /// Bewusst offline arbeiten bzw. wieder verbinden. Offline gelten nur die lokale Kopie und vorgemerkte Änderungen; beim
+    /// Zurückschalten werden sie übertragen (Konflikte landen wie sonst als Kopie neben der Server-Fassung).
+    /// </summary>
+    public async Task SetWorkOfflineAsync(bool offline)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (offline == _workOffline) return;
+        _workOffline = offline;
+        if (offline)
+        {
+            if (Interlocked.Exchange(ref _listenCts, null) is { } cts)
+            {
+                await cts.CancelAsync();
+                if (_listener is { } l)
+                {
+                    try { await l; }
+                    catch { /* abgebrochen */ }
+                }
+                cts.Dispose();
+            }
+            SetState(DataSourceState.Offline);
+        }
+        else if (_outdated is null && !_disposed)
+            StartListener(); // verbindet, überträgt Vorgemerktes und holt Verpasstes
+        StateChanged?.Invoke();
+    }
+
+    /// <summary>Wie lange die Vorab-Prüfung auf eine TCP-Antwort wartet (ein Handshake braucht selbst über VPN selten 1 s).</summary>
+    private static readonly TimeSpan FastProbeTimeout = TimeSpan.FromSeconds(3);
+
+    private sealed class ServerUnreachableException() : Exception("Der Server antwortet nicht.");
+
+    // ───────────── Offline-Richtlinie ─────────────
+
+    private const string OfflineSealPurpose = "offline-seal";
+
+    /// <summary>Nur für Tests: Uhrzeit vorgeben (gilt für den aktuellen asynchronen Ablauf).</summary>
+    internal static readonly AsyncLocal<DateTimeOffset?> TestNow = new();
+    private static DateTimeOffset UtcNow => TestNow.Value ?? DateTimeOffset.UtcNow;
+    private int? _maxOfflineDays;
+
+    /// <summary>Höchstalter der Offline-Kopie in Tagen laut Server (Stand des letzten Abgleichs); <c>null</c> = unbegrenzt.</summary>
+    public int? MaxOfflineDays => _maxOfflineDays;
+
+    private bool _allowPasswordManager;
+
+    /// <summary>
+    /// Darf IT-Desk Zugangsdaten dieser Team-Datenbank in einen privaten Passwortmanager übertragen? Standard nein: Sonst
+    /// landeten Team-Passwörter in Tresoren, die weder Ordnerrechte noch Offline-Richtlinie oder Entfernen erreichen.
+    /// Stand des letzten Abgleichs; ohne Verbindung geöffnet: nein.
+    /// </summary>
+    public bool AllowsPasswordManager => _allowPasswordManager;
+
+    /// <summary>Abgleich mit Passwortmanagern erlauben oder verbieten (nur Administratoren, wird protokolliert).</summary>
+    public async Task SetAllowPasswordManagerAsync(bool allow, CancellationToken ct = default)
+    {
+        RequireAdmin();
+        await RunAsync(Mode.Write, async (conn, tx) =>
+        {
+            await using var cmd = ServerBackend.Command(conn, tx, _db.SetPasswordManagerPolicySql);
+            ServerBackend.Add(cmd, "allow", allow, DbType.Boolean);
+            await cmd.ExecuteNonQueryAsync(ct);
+        }, ct);
+        _allowPasswordManager = allow;
+    }
+
+    /// <summary>
+    /// Öffnet die Kopie ohne Verbindung nur, solange die Richtlinie es erlaubt. Abgelaufen (oder Siegel manipuliert): Kopie löschen
+    /// – so hat z. B. ein ausgeschiedener Mitarbeiter mit Laptop nach Ablauf keinen Zugriff mehr. Liegen noch nicht übertragene
+    /// Änderungen darin, bleibt sie nur gesperrt (verschlüsselt, ohne Verbindung nicht zu öffnen): Ein Server, der beim Start nur
+    /// kurz nicht antwortet, darf keine Arbeit vernichten. Beim nächsten Verbinden werden sie übertragen.
+    /// </summary>
+    private static void EnforceOfflinePolicy(LocalCache cache, Vault vault)
+    {
+        if (cache.OfflineSeal is not { } seal) return; // ältere Kopie ohne Richtlinie
+        DateTimeOffset lastOnline;
+        int? days;
+        try
+        {
+            var parts = vault.DecryptString(seal, OfflineSealPurpose).Split('|');
+            lastOnline = DateTimeOffset.Parse(parts[0], System.Globalization.CultureInfo.InvariantCulture);
+            days = parts[1].Length == 0 ? null : int.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture);
+        }
+        catch (Exception ex) when (ex is InvalidDataSourceException or FormatException or IndexOutOfRangeException)
+        {
+            days = 0;
+            lastOnline = DateTimeOffset.MinValue;
+        }
+        if (days is not { } max) return;
+        var now = UtcNow;
+        // Uhr zurückgestellt (Zeitpunkt in der Zukunft) zählt wie abgelaufen.
+        if (lastOnline > now.AddMinutes(10) || now - lastOnline > TimeSpan.FromDays(max))
+        {
+            if (cache.PendingCount is var unsent and > 0) throw new OfflineCopyExpiredException(max, unsent);
+            cache.Clear();
+            throw new OfflineCopyExpiredException(max);
+        }
+    }
+
+    private void SealOffline()
+    {
+        var text = $"{UtcNow.ToString("O", System.Globalization.CultureInfo.InvariantCulture)}|{_maxOfflineDays?.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+        _cache.OfflineSeal = _vault.EncryptString(text, OfflineSealPurpose);
+    }
+
+    /// <summary>Höchstalter der Offline-Kopien für alle Benutzer setzen (nur Administratoren, wird protokolliert).</summary>
+    public async Task SetMaxOfflineDaysAsync(int? days, CancellationToken ct = default)
+    {
+        RequireAdmin();
+        if (days is < 1 or > 3650) throw new ArgumentException("Erlaubt sind 1 bis 3650 Tage – oder unbegrenzt.");
+        await RunAsync(Mode.Write, async (conn, tx) =>
+        {
+            await using var cmd = ServerBackend.Command(conn, tx, _db.SetOfflinePolicySql);
+            var p = cmd.CreateParameter();
+            p.ParameterName = "days";
+            p.DbType = DbType.Int32;
+            p.Value = days is { } d ? d : DBNull.Value;
+            cmd.Parameters.Add(p);
+            await cmd.ExecuteNonQueryAsync(ct);
+        }, ct);
+        _maxOfflineDays = days;
+        lock (_cacheLock) if (!_disposed) SealOffline();
+    }
+
+    // ───────────── Sicherungen ─────────────
+
+    /// <summary>Darf dieser Benutzer gerade eine Sicherung ziehen oder einspielen? (Administrator und online verbunden.)</summary>
+    public bool CanBackup => IsAdmin && _state == DataSourceState.Online && !_workOffline && _outdated is null;
+
+    /// <summary>
+    /// Protokolliert eine Sicherung („backup“) oder ein Einspielen („restore“), bevor sie beginnt. Nur Administratoren, nur
+    /// online: Ohne Protokolleintrag keine Sicherung. Andere Administratoren werden beim nächsten Abgleich darauf hingewiesen.
+    /// </summary>
+    public async Task LogBackupAsync(string kind, CancellationToken ct = default)
+    {
+        if (kind is not ("backup" or "restore")) throw new ArgumentException("Unbekannte Art der Sicherung.", nameof(kind));
+        RequireAdmin();
+        ThrowIfWorkingOffline();
+        if (_state != DataSourceState.Online)
+            throw new DataSourceException("Sicherungen gehen nur mit Verbindung zum Server, damit sie protokolliert werden.");
+        await RunAsync(Mode.Write, async (conn, tx) =>
+        {
+            await using var cmd = ServerBackend.Command(conn, tx, _db.LogBackupSql);
+            ServerBackend.Add(cmd, "kind", kind, DbType.String);
+            await cmd.ExecuteNonQueryAsync(ct);
+        }, ct);
+    }
+
+    /// <summary>Bereich im Protokoll für den Ausgang von Sicherungen (getrennt von „backups“, siehe Migration).</summary>
+    public const string BackupResultsTable = "backup_results";
+
+    /// <summary>
+    /// Ausgang einer Sicherung oder eines Einspielens nach <see cref="LogBackupAsync"/> festhalten. Braucht die Verbindung;
+    /// bricht sie gerade dabei ab, fehlt nur dieser Eintrag – der Eintrag davor steht schon.
+    /// </summary>
+    public async Task LogBackupResultAsync(string kind, bool ok, CancellationToken ct = default)
+    {
+        if (kind is not ("backup" or "restore")) throw new ArgumentException("Unbekannte Art der Sicherung.", nameof(kind));
+        RequireAdmin();
+        ThrowIfWorkingOffline();
+        await RunAsync(Mode.Write, async (conn, tx) =>
+        {
+            await using var cmd = ServerBackend.Command(conn, tx, _db.LogBackupResultSql);
+            ServerBackend.Add(cmd, "kind", kind, DbType.String);
+            ServerBackend.Add(cmd, "ok", ok, DbType.Boolean);
+            await cmd.ExecuteNonQueryAsync(ct);
+        }, ct);
+    }
+
+    /// <summary>Sicherungen anderer, die ein Administrator noch nicht gesehen hat (beim Abgleich ermittelt).</summary>
+    public event Action<IReadOnlyList<BackupAlert>>? BackupAlerts;
+
+    /// <summary>Problem des Backup-Dienstes (alle Benutzer, jedes nur einmal).</summary>
+    public event Action<BackupServiceAlert>? BackupServiceAlert;
+
+    /// <summary>So lange darf ein geplanter Lauf überfällig sein, bevor IT-Desk warnt.</summary>
+    private static readonly TimeSpan BackupOverdueGrace = TimeSpan.FromHours(6);
+
+    /// <summary>Aufträge, von denen so lange nichts kam, gelten als gelöscht und werden nicht mehr gemeldet.</summary>
+    private static readonly TimeSpan BackupJobForgotten = TimeSpan.FromDays(30);
+
+    /// <summary>
+    /// Je Auftrag die neueste Meldung des Backup-Dienstes (sonst verdeckte ein Erfolg von Auftrag B den Fehlschlag von A).
+    /// Ergebnis: das neueste Problem samt Zahl der betroffenen Aufträge; null, wenn alles in Ordnung ist.
+    /// </summary>
+    private static async Task<BackupServiceAlert?> ReadBackupServiceAsync(DbConnection conn, DbTransaction tx, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var cmd = ServerBackend.Command(conn, tx,
+            "SELECT id, at, ok, problem, failed_targets, next_due FROM itdesk.backup_status " +
+            "WHERE id IN (SELECT MAX(id) FROM itdesk.backup_status GROUP BY job)");
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        var problems = new List<BackupServiceAlert>();
+        while (await r.ReadAsync(ct))
+        {
+            var at = r.GetFieldValue<DateTimeOffset>(1);
+            if (now - at > BackupJobForgotten) continue;
+            var alert = new BackupServiceAlert(r.GetInt64(0), at, BackupStatusReport.Parse(r.GetString(3)), r.GetInt32(4), Overdue: false);
+            if (!r.GetBoolean(2)) problems.Add(alert);
+            else if (!r.IsDBNull(5) && now > r.GetFieldValue<DateTimeOffset>(5) + BackupOverdueGrace) problems.Add(alert with { Overdue = true });
+        }
+        if (problems.Count == 0) return null;
+        return problems.MaxBy(p => p.Id)! with { AffectedJobs = problems.Count };
+    }
+
+    private long _backupSeenMax;
+
+    private static async Task<(int? MaxOfflineDays, bool AllowPasswordManager)> ReadPolicyAsync(DbConnection conn, DbTransaction tx, CancellationToken ct)
+    {
+        await using var cmd = ServerBackend.Command(conn, tx, "SELECT max_offline_days, allow_password_manager FROM itdesk.policy WHERE id = 1");
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        if (!await r.ReadAsync(ct)) return (null, false);
+        return (r.IsDBNull(0) ? null : r.GetInt32(0), r.GetBoolean(1));
+    }
+
+    /// <summary>Sicherungen anderer seit dem letzten Hinweis. Beim allerersten Mal auf diesem Gerät: die der letzten 7 Tage.</summary>
+    private async Task<List<BackupAlert>> ReadBackupAlertsAsync(DbConnection conn, DbTransaction tx, CancellationToken ct)
+    {
+        long? seen;
+        lock (_cacheLock) seen = _cache.BackupSeen;
+        var list = new List<BackupAlert>();
+        await using (var cmd = ServerBackend.Command(conn, tx,
+            "SELECT id, at, login, item FROM itdesk.audit WHERE tbl = @t AND login <> @me AND " + (seen is null ? "at > @since" : "id > @seen") + " ORDER BY id"))
+        {
+            ServerBackend.Add(cmd, "t", "backups", DbType.String);
+            ServerBackend.Add(cmd, "me", Login, DbType.String);
+            if (seen is { } s) ServerBackend.Add(cmd, "seen", s, DbType.Int64);
+            else ServerBackend.Add(cmd, "since", DateTimeOffset.UtcNow.AddDays(-7), DbType.DateTimeOffset);
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct))
+                list.Add(new BackupAlert(r.GetInt64(0), r.GetFieldValue<DateTimeOffset>(1), r.GetString(2), r.GetString(3) == "restore"));
+        }
+        if (seen is null)
+            _backupSeenMax = await ServerBackend.ScalarAsync<long>(conn, tx, "SELECT COALESCE(MAX(id), 0) FROM itdesk.audit", ct);
+        return list;
+    }
+
+    private void ThrowIfWorkingOffline()
+    {
+        if (_workOffline) throw new DataSourceException("Du arbeitest gerade offline. Schalte wieder online, um das zu tun.");
+    }
 
     public int PendingChanges
     {
@@ -188,6 +444,10 @@ public sealed class ServerDataSource : IDataSource
             {
                 try
                 {
+                    // Mit lokaler Kopie: erst kurz prüfen, ob der Server überhaupt antwortet. Sonst warten wir bei
+                    // abgeschaltetem VPN die volle Verbindungs-Zeitüberschreitung, bevor die Kopie aufgeht.
+                    if (cache.ReadKeys() is not null && !await ServerReachability.ProbeAsync(profile.Host, profile.Port, FastProbeTimeout, ct))
+                        throw new ServerUnreachableException();
                     (userKey, vault, keys, admins) = await ConnectAsync(db, password, cache, confirmedUsers, ct);
                     cache.LoginMigrated = true;
                 }
@@ -215,9 +475,10 @@ public sealed class ServerDataSource : IDataSource
                     }
                 }
             }
-            catch (Exception ex) when (db.IsConnectionProblem(ex) && cache.ReadKeys() is not null)
+            catch (Exception ex) when ((ex is ServerUnreachableException || db.IsConnectionProblem(ex)) && cache.ReadKeys() is not null)
             {
                 (userKey, vault, keys, admins) = await UnlockOfflineAsync(cache, profile, password, ct);
+                EnforceOfflinePolicy(cache, vault);
                 state = DataSourceState.Offline;
             }
             catch (ClientTooOldException tooOld) when (cache.ReadKeys() is not null)
@@ -225,6 +486,7 @@ public sealed class ServerDataSource : IDataSource
                 // Datenbank verlangt eine neuere Version: Statt gar nichts zu zeigen, die lokale Kopie nur lesbar öffnen.
                 // Das Passwort prüft UnlockOfflineAsync wie im Offline-Fall.
                 (userKey, vault, keys, admins) = await UnlockOfflineAsync(cache, profile, password, ct);
+                EnforceOfflinePolicy(cache, vault);
                 state = DataSourceState.Offline;
                 outdated = tooOld;
             }
@@ -246,7 +508,7 @@ public sealed class ServerDataSource : IDataSource
                         " Bei der nächsten Anmeldung wird es erneut versucht.");
                 }
             }
-            if (outdated is null) source._listener = Task.Run(() => source.ListenLoopAsync(source._cts.Token));
+            if (outdated is null) source.StartListener();
             return source;
         }
         catch (Exception ex)
@@ -289,7 +551,7 @@ public sealed class ServerDataSource : IDataSource
         var info = await SchemaInfo.ReadAsync(conn, null, ct);
         if (info.ClientTooOld(db.ClientSchema) is { } tooOld) throw tooOld;
         if (info.SchemaVersion < db.CurrentSchema)
-            throw new DataSourceSetupException("Die Datenbank hat einen älteren Schema-Stand. Bitte „Server einrichten“ mit dem Einrichtungskonto ausführen, um sie zu aktualisieren.");
+            throw new SchemaOutdatedException(info.SchemaVersion, db.CurrentSchema);
 
         var row = await ReadOwnRowAsync(db, conn, null, ct);
         if (row is null && cache.ReadKeys() is not null && !await ServerBackend.ScalarAsync<bool>(conn, null, db.IsAdminSql, ct))
@@ -764,6 +1026,7 @@ public sealed class ServerDataSource : IDataSource
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ThrowIfOutdated();
+        ThrowIfWorkingOffline();
         await _gate.WaitAsync(ct);
         try
         {
@@ -1281,6 +1544,7 @@ public sealed class ServerDataSource : IDataSource
         }
         StateChanged?.Invoke();
         if (rows.Count == 0) return;
+        if (Volatile.Read(ref _deferrals) > 0) return; // geht gesammelt mit ISyncDeferral.CompleteAsync raus
         if (_state == DataSourceState.Offline)
         {
             KickSync(); // im Hintergrund versuchen – blockiert die Oberfläche nicht
@@ -1560,8 +1824,101 @@ public sealed class ServerDataSource : IDataSource
 
     // ───────────────────────────── Abgleich ─────────────────────────────
 
+    public ISyncDeferral DeferSync()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        Interlocked.Increment(ref _deferrals);
+        return new SyncDeferral(this);
+    }
+
+    /// <summary>
+    /// Alles Vorgemerkte in einem Vorgang senden (eine Server-Transaktion statt einer je Änderung).
+    /// Verbindungsprobleme: offline, die Änderungen bleiben vorgemerkt. Konflikte werden wie im Hintergrund-Abgleich gemeldet.
+    /// Kam nicht alles an, wirft es <see cref="SyncIncompleteException"/>, damit niemand einen falschen Erfolg meldet.
+    /// </summary>
+    private async Task FlushDeferredAsync(CancellationToken ct)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_workOffline) return; // bewusst offline: Vorgemerktes geht beim Zurückschalten raus, das ist kein Fehler
+        if (_state == DataSourceState.Offline)
+        {
+            KickSync();
+            throw Unsent(null);
+        }
+        await _gate.WaitAsync(ct);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            _flushDiscards = 0;
+            await SyncCoreAsync(null, ct);
+            if (_flushDiscards > 0)
+                throw new SyncIncompleteException($"{_flushDiscards} Änderung(en) hat der Server nicht übernommen. Die Hinweise nennen, welche und warum.");
+            if (PendingCount() > 0) throw Unsent(null);
+        }
+        catch (ClientTooOldException tooOld)
+        {
+            MarkOutdated(tooOld);
+            throw;
+        }
+        catch (Exception ex) when (_db.IsConnectionProblem(ex))
+        {
+            SetState(DataSourceState.Offline); // bleibt vorgemerkt
+            throw Unsent(ex);
+        }
+        catch (Exception ex) when (ex is not AccessRevokedException and not OperationCanceledException)
+        {
+            throw _db.Translate(ex);
+        }
+        finally
+        {
+            _gate.Release();
+            StateChanged?.Invoke();
+        }
+    }
+
+    /// <summary>Beim gebündelten Abschluss verworfene Änderungen (abgelehnt oder Konflikt ohne Kopie).</summary>
+    private int _flushDiscards;
+
+    private int PendingCount()
+    {
+        lock (_cacheLock) return _disposed ? 0 : _cache.PendingCount;
+    }
+
+    private SyncIncompleteException Unsent(Exception? inner) =>
+        new($"Die Verbindung zum Server ist weg. {PendingCount()} Änderung(en) sind noch nicht übertragen. Sie bleiben vorgemerkt " +
+            "und gehen raus, sobald die Verbindung wieder steht.", inner);
+
+    private sealed class SyncDeferral(ServerDataSource owner) : ISyncDeferral
+    {
+        private int _ended;
+
+        public async Task CompleteAsync(CancellationToken ct = default)
+        {
+            End();
+            await owner.FlushDeferredAsync(ct);
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            if (End() && Volatile.Read(ref owner._deferrals) == 0 && !owner._disposed) owner.KickSync();
+            return ValueTask.CompletedTask;
+        }
+
+        /// <summary>Zählt genau einmal herunter; true, wenn dieser Aufruf es war.</summary>
+        private bool End()
+        {
+            if (Interlocked.Exchange(ref _ended, 1) == 1) return false;
+            Interlocked.Decrement(ref owner._deferrals);
+            return true;
+        }
+    }
+
     /// <summary>Jetzt abgleichen: ausstehende Änderungen senden, Neues holen. Wirft bei Verbindungsproblemen eine <see cref="DataSourceException"/>.</summary>
-    public Task SyncNowAsync(CancellationToken ct = default) => SyncLockedAsync(raise: true, ct);
+    public Task SyncNowAsync(CancellationToken ct = default)
+    {
+        ThrowIfWorkingOffline();
+        return SyncLockedAsync(raise: true, ct);
+    }
 
     private async Task<int> SyncLockedAsync(bool raise, CancellationToken ct)
     {
@@ -1606,7 +1963,7 @@ public sealed class ServerDataSource : IDataSource
     /// <summary>Abgleich im Hintergrund anstoßen (mehrfache Aufrufe werden zusammengefasst).</summary>
     private void KickSync()
     {
-        if (_disposed || _outdated is not null || Interlocked.Exchange(ref _syncQueued, 1) == 1) return;
+        if (_disposed || _workOffline || _outdated is not null || Interlocked.Exchange(ref _syncQueued, 1) == 1) return;
         _ = Task.Run(() => BackgroundSyncAsync(_cts.Token));
     }
 
@@ -1637,7 +1994,7 @@ public sealed class ServerDataSource : IDataSource
         Exception? error = null;
         await using (var conn = await _db.OpenAsync(ct))
         {
-            for (var pass = 0; pass < 3; pass++)
+            for (var pass = 0; pass < 3 && (interactive is not null || Volatile.Read(ref _deferrals) == 0); pass++)
             {
                 int pending;
                 lock (_cacheLock) pending = _cache.PendingCount;
@@ -1725,6 +2082,7 @@ public sealed class ServerDataSource : IDataSource
                 else
                 {
                     _cache.ReplaceFromServer(server, p.Row.Table, p.Row.Id);
+                    _flushDiscards++;
                     notices.Add(p.Row.Deleted
                         ? $"„{name}“ wurde nicht gelöscht, weil es inzwischen von jemand anderem geändert wurde."
                         : $"Deine Änderung an „{name}“ wurde verworfen, weil es inzwischen von jemand anderem geändert wurde.");
@@ -1737,7 +2095,11 @@ public sealed class ServerDataSource : IDataSource
                 _cache.ReplaceFromServer(server, p.Row.Table, p.Row.Id);
                 var translated = _db.Translate(ex);
                 if (interactive?.Contains((p.Row.Table, p.Row.Id)) == true) error ??= translated;
-                else notices.Add($"Die Änderung an „{name}“ wurde vom Server abgelehnt und verworfen: {translated.Message}");
+                else
+                {
+                    _flushDiscards++;
+                    notices.Add($"Die Änderung an „{name}“ wurde vom Server abgelehnt und verworfen: {translated.Message}");
+                }
             }
         }
         foreach (var n in notices) RaiseNotice(n);
@@ -1794,6 +2156,9 @@ public sealed class ServerDataSource : IDataSource
     /// <summary>Holt alles, was sich seit dem letzten Abruf geändert hat (beim ersten Mal: alles).</summary>
     private async Task<int> PullAsync(DbConnection conn, CancellationToken ct)
     {
+        (int? MaxOfflineDays, bool AllowPasswordManager) policy = default;
+        List<BackupAlert>? alerts = null;
+        BackupServiceAlert? serviceAlert = null;
         var rows = new List<CacheRow>();
         var readOnly = new HashSet<Guid>();
         string marker;
@@ -1826,10 +2191,29 @@ public sealed class ServerDataSource : IDataSource
                 await using var r = await cmd.ExecuteReaderAsync(ct);
                 while (await r.ReadAsync(ct)) rows.Add(ReadCacheRow(table, r));
             }
+            policy = await ReadPolicyAsync(conn, tx, ct);
+            serviceAlert = await ReadBackupServiceAsync(conn, tx, UtcNow, ct);
+            if (IsAdmin) alerts = await ReadBackupAlertsAsync(conn, tx, ct);
             await tx.CommitAsync(ct);
+        }
+        if (alerts is { Count: > 0 }) BackupAlerts?.Invoke(alerts);
+        if (serviceAlert is not null)
+        {
+            var key = $"{serviceAlert.Id}:{(serviceAlert.Overdue ? "overdue" : "fail")}";
+            bool fresh;
+            lock (_cacheLock)
+            {
+                fresh = _cache.BackupServiceSeen != key;
+                if (fresh) _cache.BackupServiceSeen = key;
+            }
+            if (fresh) BackupServiceAlert?.Invoke(serviceAlert);
         }
         lock (_cacheLock)
         {
+            _maxOfflineDays = policy.MaxOfflineDays;
+            _allowPasswordManager = policy.AllowPasswordManager;
+            if (alerts is not null) _cache.BackupSeen = alerts.Count > 0 ? alerts.Max(a => a.Id) : _cache.BackupSeen ?? _backupSeenMax;
+            SealOffline();
             var changed = _cache.ApplyFromServer(rows, full: since is null);
             _cache.SyncMarker = _lastMarker = $"{stamp}@{marker}";
             _forceFull = false;
@@ -2136,6 +2520,8 @@ public sealed class ServerDataSource : IDataSource
                             RecordCodec.Reencrypt(old, next, r.GetFieldValue<byte[]>(2), RecordCodec.ObjectPurpose(kind, id)),
                             r.IsDBNull(3) ? null : RecordCodec.Reencrypt(old, next, r.GetFieldValue<byte[]>(3), RecordCodec.ObjectSecretPurpose(kind, id))];
                     }, ct);
+                await ReencryptAsync(conn, tx, "SELECT id, name FROM itdesk.groups", "UPDATE itdesk.groups SET name = @p1 WHERE id = @p0",
+                    r => [r.GetGuid(0), RecordCodec.Reencrypt(old, next, r.GetFieldValue<byte[]>(1), RecordCodec.GroupPurpose(r.GetGuid(0)))], ct);
                 // Neuen Schlüssel nur für bestätigte öffentliche Schlüssel verpacken: Ein in der Datenbank eingeschleuster
                 // Schlüssel hat keine gültige Bestätigung eines Administrators und bekäme sonst den neuen Team-Schlüssel.
                 // Hybrid für alle mit bestätigtem ML-KEM-Schlüssel; klassisch nur, solange die Kette das noch erlaubt. Sind alle
@@ -2306,7 +2692,21 @@ public sealed class ServerDataSource : IDataSource
                     map[id] = acl = (r.GetFieldValue<DateTimeOffset>(1), r.GetString(2), []);
                 if (!r.IsDBNull(3)) acl.Members.Add(new FolderAclMember(r.GetString(3), r.GetBoolean(4)));
             }
-            return map.Select(kv => new FolderAcl(kv.Key, kv.Value.Members, kv.Value.At, kv.Value.By)).ToList();
+            await r.DisposeAsync();
+
+            var groups = new Dictionary<Guid, List<FolderAclGroup>>();
+            await using (var gcmd = ServerBackend.Command(conn, tx, "SELECT folder_id, group_id, can_edit FROM itdesk.acl_groups"))
+            await using (var gr = await gcmd.ExecuteReaderAsync(ct))
+                while (await gr.ReadAsync(ct))
+                {
+                    var fid = gr.GetGuid(0);
+                    if (!groups.TryGetValue(fid, out var list)) groups[fid] = list = [];
+                    list.Add(new FolderAclGroup(gr.GetGuid(1), gr.GetBoolean(2)));
+                }
+            return map.Select(kv => new FolderAcl(kv.Key, kv.Value.Members, kv.Value.At, kv.Value.By)
+            {
+                Groups = groups.TryGetValue(kv.Key, out var g) ? g : [],
+            }).ToList();
         }, ct);
     }
 
@@ -2314,15 +2714,29 @@ public sealed class ServerDataSource : IDataSource
     /// Ordner einschränken (<paramref name="members"/>; leer = nur Administratoren) oder die Einschränkung aufheben
     /// (<c>null</c>). Wirkt auf den Ordner und alles darunter; die Clients der Betroffenen gleichen danach vollständig ab.
     /// </summary>
-    public Task SetFolderAclAsync(Guid folderId, IReadOnlyList<FolderAclMember>? members, CancellationToken ct = default)
+    public Task SetFolderAclAsync(Guid folderId, IReadOnlyList<FolderAclMember>? members, CancellationToken ct = default) =>
+        SetFolderAclAsync(folderId, members, null, ct);
+
+    /// <summary>
+    /// Wie oben, zusätzlich mit Gruppen (<paramref name="groups"/>; <c>null</c> oder leer = keine Gruppe). Wer in einer
+    /// eingetragenen Gruppe ist, hat dieselben Rechte wie ein direkt eingetragener Benutzer; „darf ändern“ gilt, wenn es
+    /// auf einem der beiden Wege gesetzt ist.
+    /// </summary>
+    public Task SetFolderAclAsync(Guid folderId, IReadOnlyList<FolderAclMember>? members, IReadOnlyList<FolderAclGroup>? groups,
+        CancellationToken ct = default)
     {
         RequireAdmin();
         if (members is not null && members.Select(m => m.Login).Distinct().Count() != members.Count)
             throw new ArgumentException("Jeder Benutzer darf nur einmal eingetragen sein.");
+        if (groups is not null && groups.Select(g => g.GroupId).Distinct().Count() != groups.Count)
+            throw new ArgumentException("Jede Gruppe darf nur einmal eingetragen sein.");
+        if (members is null && groups is { Count: > 0 })
+            throw new ArgumentException("Gruppen lassen sich nur bei einem eingeschränkten Ordner eintragen.");
         return RunAsync(Mode.Write, async (conn, tx) =>
         {
-            await using (var del = ServerBackend.Command(conn, tx, "DELETE FROM itdesk.acl_members WHERE folder_id = @f"))
+            foreach (var table in (string[])["itdesk.acl_members", "itdesk.acl_groups"])
             {
+                await using var del = ServerBackend.Command(conn, tx, $"DELETE FROM {table} WHERE folder_id = @f");
                 ServerBackend.Add(del, "f", folderId, DbType.Guid);
                 await del.ExecuteNonQueryAsync(ct);
             }
@@ -2352,10 +2766,160 @@ public sealed class ServerDataSource : IDataSource
                 ServerBackend.Add(ins, "e", m.CanEdit, DbType.Boolean);
                 await ins.ExecuteNonQueryAsync(ct);
             }
+            foreach (var g in groups ?? [])
+            {
+                await using var ins = ServerBackend.Command(conn, tx, "INSERT INTO itdesk.acl_groups(folder_id, group_id, can_edit) VALUES (@f, @g, @e)");
+                ServerBackend.Add(ins, "f", folderId, DbType.Guid);
+                ServerBackend.Add(ins, "g", g.GroupId, DbType.Guid);
+                ServerBackend.Add(ins, "e", g.CanEdit, DbType.Boolean);
+                await ins.ExecuteNonQueryAsync(ct);
+            }
+        }, ct);
+    }
+
+    // ───────────────────────────── Gruppen ─────────────────────────────
+
+    /// <summary>Zuletzt gelesene Gruppennamen, für die Anzeige im Protokoll.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, string> _groupNames = new();
+
+    /// <summary>Alle Benutzergruppen mit Mitgliedern (nur Administratoren).</summary>
+    public Task<IReadOnlyList<ServerGroup>> GetGroupsAsync(CancellationToken ct = default)
+    {
+        RequireAdmin();
+        return RunAsync<IReadOnlyList<ServerGroup>>(Mode.Read, async (conn, tx) =>
+        {
+            var rows = new List<(Guid Id, byte[] Name, DateTimeOffset At, string By)>();
+            await using (var cmd = ServerBackend.Command(conn, tx, "SELECT id, name, updated_at, updated_by FROM itdesk.groups"))
+            await using (var r = await cmd.ExecuteReaderAsync(ct))
+                while (await r.ReadAsync(ct))
+                    rows.Add((r.GetGuid(0), r.GetFieldValue<byte[]>(1), r.GetFieldValue<DateTimeOffset>(2), r.GetString(3)));
+
+            var members = new Dictionary<Guid, List<string>>();
+            await using (var cmd = ServerBackend.Command(conn, tx, "SELECT group_id, login FROM itdesk.group_members ORDER BY login"))
+            await using (var r = await cmd.ExecuteReaderAsync(ct))
+                while (await r.ReadAsync(ct))
+                {
+                    var gid = r.GetGuid(0);
+                    if (!members.TryGetValue(gid, out var list)) members[gid] = list = [];
+                    list.Add(r.GetString(1));
+                }
+
+            var result = new List<ServerGroup>(rows.Count);
+            foreach (var row in rows)
+            {
+                string? name;
+                try { name = _codec.DecodeGroupName(row.Id, row.Name); }
+                catch (InvalidDataSourceException) { name = null; }
+                if (name is not null) _groupNames[row.Id] = name;
+                result.Add(new ServerGroup(row.Id, name, members.TryGetValue(row.Id, out var m) ? m : [], row.At, row.By));
+            }
+            return result.OrderBy(g => g.Name ?? "", StringComparer.CurrentCultureIgnoreCase).ToList();
+        }, ct);
+    }
+
+    /// <summary>Gruppe anlegen oder ändern (Name und Mitglieder werden vollständig ersetzt).</summary>
+    public Task SaveGroupAsync(Guid id, string name, IReadOnlyCollection<string> members, CancellationToken ct = default)
+    {
+        RequireAdmin();
+        name = name.Trim();
+        if (name.Length is 0 or > 100) throw new ArgumentException("Der Gruppenname muss 1 bis 100 Zeichen lang sein.");
+        if (members.Distinct(StringComparer.Ordinal).Count() != members.Count)
+            throw new ArgumentException("Jeder Benutzer darf nur einmal in der Gruppe sein.");
+        return RunAsync(Mode.Write, async (conn, tx) =>
+        {
+            var blob = _codec.EncodeGroupName(id, name);
+            await using (var upd = ServerBackend.Command(conn, tx,
+                $"UPDATE itdesk.groups SET name = @n, updated_at = {_db.Now}, updated_by = {_db.CurrentUser} WHERE id = @g"))
+            {
+                ServerBackend.Add(upd, "g", id, DbType.Guid);
+                ServerBackend.Add(upd, "n", blob, DbType.Binary);
+                if (await upd.ExecuteNonQueryAsync(ct) == 0)
+                {
+                    await using var ins = ServerBackend.Command(conn, tx, "INSERT INTO itdesk.groups(id, name) VALUES (@g, @n)");
+                    ServerBackend.Add(ins, "g", id, DbType.Guid);
+                    ServerBackend.Add(ins, "n", blob, DbType.Binary);
+                    await ins.ExecuteNonQueryAsync(ct);
+                }
+            }
+
+            // Mitglieder nur abgleichen statt neu schreiben: so bleibt das Protokoll lesbar (wer kam dazu, wer ging).
+            var current = new HashSet<string>(StringComparer.Ordinal);
+            await using (var cmd = ServerBackend.Command(conn, tx, "SELECT login FROM itdesk.group_members WHERE group_id = @g"))
+            {
+                ServerBackend.Add(cmd, "g", id, DbType.Guid);
+                await using var r = await cmd.ExecuteReaderAsync(ct);
+                while (await r.ReadAsync(ct)) current.Add(r.GetString(0));
+            }
+            foreach (var login in current.Where(l => !members.Contains(l)))
+            {
+                await using var del = ServerBackend.Command(conn, tx, "DELETE FROM itdesk.group_members WHERE group_id = @g AND login = @l");
+                ServerBackend.Add(del, "g", id, DbType.Guid);
+                ServerBackend.Add(del, "l", login, DbType.String);
+                await del.ExecuteNonQueryAsync(ct);
+            }
+            foreach (var login in members.Where(l => !current.Contains(l)))
+            {
+                await using var ins = ServerBackend.Command(conn, tx, "INSERT INTO itdesk.group_members(group_id, login) VALUES (@g, @l)");
+                ServerBackend.Add(ins, "g", id, DbType.Guid);
+                ServerBackend.Add(ins, "l", login, DbType.String);
+                await ins.ExecuteNonQueryAsync(ct);
+            }
+            _groupNames[id] = name;
+        }, ct);
+    }
+
+    /// <summary>Gruppe löschen. Ihre Freigaben verschwinden mit; die Ordner bleiben eingeschränkt.</summary>
+    public Task DeleteGroupAsync(Guid id, CancellationToken ct = default)
+    {
+        RequireAdmin();
+        return RunAsync(Mode.Write, async (conn, tx) =>
+        {
+            await using var del = ServerBackend.Command(conn, tx, "DELETE FROM itdesk.groups WHERE id = @g");
+            ServerBackend.Add(del, "g", id, DbType.Guid);
+            await del.ExecuteNonQueryAsync(ct);
         }, ct);
     }
 
     // ───────────────────────────── Protokoll ─────────────────────────────
+
+    /// <summary>Verbindungen, die offline geöffnet wurden; sie werden beim nächsten Protokolleintrag nachgetragen.</summary>
+    private readonly List<Guid> _pendingConnections = [];
+
+    /// <summary>
+    /// Trägt ins Protokoll ein, dass der angemeldete Benutzer die Sitzung geöffnet hat (Nachweis „wer war wann verbunden“).
+    /// Offline wird die Verbindung vorgemerkt und beim nächsten Eintrag nachgetragen (dann mit der Zeit des Nachtragens).
+    /// Fehler werden nicht weitergereicht: Das Protokoll darf das Verbinden nie verhindern.
+    /// </summary>
+    public async Task<bool> LogConnectionAsync(Guid entryId, CancellationToken ct = default)
+    {
+        lock (_pendingConnections) _pendingConnections.Add(entryId);
+        if (_disposed || _state == DataSourceState.Offline) return false;
+        List<Guid>? batch = null;
+        try
+        {
+            // Der Rumpf läuft hinter _gate, also nie zweimal gleichzeitig: Jede vorgemerkte Verbindung wird genau einmal gesendet.
+            await RunAsync(Mode.Write, async (conn, tx) =>
+            {
+                lock (_pendingConnections)
+                {
+                    batch = [.. _pendingConnections];
+                    _pendingConnections.Clear();
+                }
+                foreach (var id in batch)
+                {
+                    await using var cmd = ServerBackend.Command(conn, tx, _db.LogConnectionSql);
+                    ServerBackend.Add(cmd, "item", id, DbType.Guid);
+                    await cmd.ExecuteNonQueryAsync(ct);
+                }
+            }, ct);
+            return true;
+        }
+        catch (Exception)
+        {
+            if (batch is not null) lock (_pendingConnections) _pendingConnections.InsertRange(0, batch);
+            return false;
+        }
+    }
 
     /// <summary>Änderungsprotokoll (neueste zuerst) mit Filter und Seiten (nur Administratoren).</summary>
     public Task<AuditPage> GetAuditAsync(AuditQuery query, CancellationToken ct = default)
@@ -2367,13 +2931,17 @@ public sealed class ServerDataSource : IDataSource
             void Bind(DbCommand cmd)
             {
                 if (query.Login is { Length: > 0 }) ServerBackend.Add(cmd, "login", query.Login, DbType.String);
-                if (query.Item is { Length: > 0 }) ServerBackend.Add(cmd, "item", query.Item, DbType.String);
+                if (query.Item is { Length: > 0 })
+                {
+                    ServerBackend.Add(cmd, "item", query.Item.ToLowerInvariant(), DbType.String);
+                    ServerBackend.Add(cmd, "itemU", query.Item.ToUpperInvariant(), DbType.String);
+                }
                 if (query.From is { } from) ServerBackend.Add(cmd, "from", from.ToUniversalTime(), DbType.DateTimeOffset);
                 if (query.To is { } to) ServerBackend.Add(cmd, "to", to.ToUniversalTime(), DbType.DateTimeOffset);
                 for (var i = 0; i < (query.Tables?.Count ?? 0); i++) ServerBackend.Add(cmd, "t" + i, query.Tables![i], DbType.String);
             }
             if (query.Login is { Length: > 0 }) where.Add("login = @login");
-            if (query.Item is { Length: > 0 }) where.Add("item = @item");
+            if (query.Item is { Length: > 0 }) where.Add("item IN (@item, @itemU)"); // GUIDs: PostgreSQL klein, SQL Server groß
             if (query.From is not null) where.Add("at >= @from");
             if (query.To is not null) where.Add("at < @to");
             if (query.Tables is { Count: > 0 } tables) where.Add($"tbl IN ({string.Join(", ", tables.Select((_, i) => "@t" + i))})");
@@ -2442,9 +3010,13 @@ public sealed class ServerDataSource : IDataSource
     /// Lesbarer Name des betroffenen Datensatzes einer Protokollzeile – aus der lokalen Kopie entschlüsselt (der Server kennt nur IDs).
     /// Gelöschte oder unbekannte Datensätze erscheinen mit ihrer ID.
     /// </summary>
+    /// <summary>Bereich der Verbindungszeilen im Protokoll.</summary>
+    public const string ConnectionsTable = "connections";
+
     public string DescribeAuditItem(AuditRecord record)
     {
         string Folder(string id) => Guid.TryParse(id, out var g) ? Name(LocalCache.Folders, g) ?? id : id;
+        string Group(string id) => Guid.TryParse(id, out var g) && _groupNames.TryGetValue(g, out var n) ? $"„{n}“" : id;
         string? Name(string table, Guid id)
         {
             lock (_cacheLock)
@@ -2457,11 +3029,21 @@ public sealed class ServerDataSource : IDataSource
         {
             case LocalCache.Folders or LocalCache.Entries or LocalCache.Objects when Guid.TryParse(record.Item, out var id):
                 return Name(record.Table, id) ?? record.Item;
+            case ConnectionsTable when Guid.TryParse(record.Item, out var entryId):
+                return Name(LocalCache.Entries, entryId) ?? record.Item;
             case "acl_folders":
                 return Folder(record.Item);
             case "acl_members":
                 var space = record.Item.IndexOf(' ');
                 return space > 0 ? $"{Folder(record.Item[..space])} – {record.Item[(space + 1)..]}" : Folder(record.Item);
+            case "groups":
+                return Group(record.Item);
+            case "group_members":
+                var gs = record.Item.IndexOf(' ');
+                return gs > 0 ? $"{Group(record.Item[..gs])} – {record.Item[(gs + 1)..]}" : Group(record.Item);
+            case "acl_groups":
+                var fs = record.Item.IndexOf(' ');
+                return fs > 0 ? $"{Folder(record.Item[..fs])} – Gruppe {Group(record.Item[(fs + 1)..])}" : Folder(record.Item);
             default:
                 return record.Item;
         }

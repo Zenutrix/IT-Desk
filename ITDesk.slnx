@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/ITDesk.App/ITDesk.App.csproj" />
+    <Project Path="src/ITDesk.BackupService/ITDesk.BackupService.csproj" />
     <Project Path="src/ITDesk.Core/ITDesk.Core.csproj" />
     <Project Path="src/ITDesk.Crypto/ITDesk.Crypto.csproj" />
     <Project Path="src/ITDesk.Data.Common/ITDesk.Data.Common.csproj" />

@@ -23,11 +23,14 @@ public sealed class SqlTestServer : ITestServer
     static SqlTestServer() => ServerTestEnvironment.Init();
 
     public string Host => "127.0.0.1";
-    public int Port => 51433;
+    // Standard: tools/dev-mssql. Gegen einen anderen Server (z. B. einen mit itdesk-server-setup.sh
+    // eingerichteten) über ITDESK_TEST_MSSQL_PORT und ITDESK_TEST_MSSQL_PASSWORD.
+    public int Port { get; } = int.TryParse(Environment.GetEnvironmentVariable("ITDESK_TEST_MSSQL_PORT"), out var p) ? p : 51433;
     public int ClientSchema => SqlSchema.ClientSchema;
     public IServerProvider Provider => SqlProvider.Instance;
     public string Database { get; } = "itdesk_t" + Guid.NewGuid().ToString("N")[..10];
-    public string SuperPassword { get; } = ServerTestEnvironment.ReadEnv("dev-mssql", "MSSQL_SA_PASSWORD");
+    public string SuperPassword { get; } = Environment.GetEnvironmentVariable("ITDESK_TEST_MSSQL_PASSWORD") is { Length: > 0 } pw
+        ? pw : ServerTestEnvironment.ReadEnv("dev-mssql", "MSSQL_SA_PASSWORD");
     public ServerProfile Setup => new(Host, Port, Database, "sa", TlsMode.Require, ServerKind.SqlServer);
     private readonly System.Collections.Concurrent.ConcurrentBag<string> _logins = [];
     public string Login(string name)
@@ -48,6 +51,9 @@ public sealed class SqlTestServer : ITestServer
         return conn;
     }
 
+    public Task SetUpSchemaAsync(int upToVersion) =>
+        ITDesk.Data.SqlServer.SqlSetup.SetupAsync(Setup, SuperPassword, null, null, upToVersion: upToVersion);
+
     public async Task CreateEmptyDatabaseAsync()
     {
         await using var conn = await SuperAsync("master");
@@ -67,6 +73,8 @@ public sealed class SqlTestServer : ITestServer
     /// Schutz-Trigger für Signaturschlüssel; ein böswilliger Betreiber schaltet beides einfach ab. Deshalb hier ebenso
     /// (sonst träfen Manipulationen keine Zeile bzw. würden abgewiesen, und die Tests prüften nichts).
     /// </summary>
+    public async Task<System.Data.Common.DbConnection> OpenSuperAsync() => await SuperAsync(Database);
+
     public async Task ExecAsSuperAsync(string sql)
     {
         await using var conn = await SuperAsync(Database);
@@ -95,16 +103,31 @@ public class SqlDataSourceTests
 
     [SqlFact] public Task Probe_Setup_And_Bootstrap() => ServerScenarios.Probe_Setup_And_Bootstrap(Create);
     [SqlFact] public Task NotSetUp_Database_Is_Reported() => ServerScenarios.NotSetUp_Database_Is_Reported(Create);
+    [SqlFact] public Task Skipped_Schema_Updates_Are_Applied_Step_By_Step() => ServerScenarios.Skipped_Schema_Updates_Are_Applied_Step_By_Step(Create);
+    [SqlFact] public Task Older_Program_Never_Changes_A_Newer_Schema() => ServerScenarios.Older_Program_Never_Changes_A_Newer_Schema(Create);
+    [SqlFact] public Task Outdated_Schema_Is_Reported_With_Changes() => ServerScenarios.Outdated_Schema_Is_Reported_With_Changes(Create);
     [SqlFact] public Task Crud_Conflicts_And_Library() => ServerScenarios.Crud_Conflicts_And_Library(Create);
     [SqlFact] public Task Users_Roles_PasswordChange_And_Removal_With_KeyRotation() => ServerScenarios.Users_Roles_PasswordChange_And_Removal_With_KeyRotation(Create);
     [SqlFact] public Task Old_Client_Sees_Nothing() => ServerScenarios.Old_Client_Sees_Nothing(Create);
     [SqlFact] public Task Changes_From_Others_Raise_RemoteChanged() => ServerScenarios.Changes_From_Others_Raise_RemoteChanged(Create);
     [SqlFact] public Task Offline_Copy_Writes_And_Reconnect() => ServerScenarios.Offline_Copy_Writes_And_Reconnect(Create);
+    [SqlFact] public Task Work_Offline_On_Request_And_Reconnect() => ServerScenarios.Work_Offline_On_Request_And_Reconnect(Create);
     [SqlFact] public Task Outdated_Client_Opens_Copy_ReadOnly() => ServerScenarios.Outdated_Client_Opens_Copy_ReadOnly(Create);
     [SqlFact] public Task Attachments_Roundtrip() => ServerScenarios.Attachments_Roundtrip(Create);
     [SqlFact] public Task Offline_Conflict_Keeps_Copy() => ServerScenarios.Offline_Conflict_Keeps_Copy(Create);
+    [SqlFact] public Task Offline_Copy_Expires_After_Policy_Days() => ServerScenarios.Offline_Copy_Expires_After_Policy_Days(Create);
+    [SqlFact] public Task Offline_Expiry_Keeps_Unsent_Changes() => ServerScenarios.Offline_Expiry_Keeps_Unsent_Changes(Create);
+    [SqlFact] public Task Password_Manager_Sync_Needs_Team_Policy() => ServerScenarios.Password_Manager_Sync_Needs_Team_Policy(Create);
+    [SqlFact] public Task Backup_Service_Problems_Reach_All_Users() => ServerScenarios.Backup_Service_Problems_Reach_All_Users(Create);
+    [SqlFact] public Task Backups_Need_Admin_And_Connection_And_Alert_Other_Admins() => ServerScenarios.Backups_Need_Admin_And_Connection_And_Alert_Other_Admins(Create);
+    [SqlFact] public Task Offline_Edit_And_Delete_Never_Lose_Work() => ServerScenarios.Offline_Edit_And_Delete_Never_Lose_Work(Create);
     [SqlFact] public Task Folder_Acl_Restricts_Inherits_And_Is_Enforced_By_Server() => ServerScenarios.Folder_Acl_Restricts_Inherits_And_Is_Enforced_By_Server(Create);
+    [SqlFact] public Task Folder_Acl_Groups_Grant_Access_And_Are_Enforced_By_Server() => ServerScenarios.Folder_Acl_Groups_Grant_Access_And_Are_Enforced_By_Server(Create);
     [SqlFact] public Task Audit_Log_Filter_And_Paging() => ServerScenarios.Audit_Log_Filter_And_Paging(Create);
+    [SqlFact] public Task Connections_Are_Logged_Per_User_In_The_Chain() => ServerScenarios.Connections_Are_Logged_Per_User_In_The_Chain(Create);
+    [SqlFact] public Task Backup_Restores_Into_Empty_Server() => ServerScenarios.Backup_Restores_Into_Empty_Server(Create);
+    [SqlFact] public Task Deferred_Sync_Sends_Everything_At_Once() => ServerScenarios.Deferred_Sync_Sends_Everything_At_Once(Create);
+    [SqlFact] public Task Ten_Thousand_Entries_Restore_And_Load() => ServerScenarios.Ten_Thousand_Entries_Restore_And_Load(Create);
     [SqlFact] public Task Audit_Chain_Detects_Tampering() => ServerScenarios.Audit_Chain_Detects_Tampering(Create);
     [SqlFact] public Task Legacy_Login_Only_With_Consent_And_Never_After_Migration() => ServerScenarios.Legacy_Login_Only_With_Consent_And_Never_After_Migration(Create);
     [SqlFact] public Task Removed_User_Delivered_By_Server_Blocks_Rotation() => ServerScenarios.Removed_User_Delivered_By_Server_Blocks_Rotation(Create);

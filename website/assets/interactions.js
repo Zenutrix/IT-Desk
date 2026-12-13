@@ -21,6 +21,9 @@
     }
   });
 
+  // Unterseiten (Wiki) haben nur das Menü, keine Produktansicht.
+  if (!document.querySelector('.view-switch')) return;
+
   const views = {
     hauptfenster: { caption: '01 / Deine Verbindungen, nach Kunden und Geräten geordnet.', alt: 'IT-Desk-Hauptfenster: Kunden und Server im Ordnerbaum, Verbindungen in der Übersicht' },
     terminal: { caption: '02 / Eine SSH-Sitzung, direkt im selben Arbeitsplatz.', alt: 'SSH-Terminal direkt als Tab in IT-Desk mit farbiger Befehlsausgabe' },

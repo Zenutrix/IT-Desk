@@ -77,3 +77,21 @@ Gemessen mit `tools/perf-budget.ps1 -SkipLaunch` (Publish-Ordner ohne Debug-Symb
 Velopack-Pakete (komprimiert): Vollpaket 34,5 MiB, `Setup.exe` 41,7 MiB. Ein Delta zwischen zwei Builds mit gleichen Dateien ist 11 KB groß; echte Deltas hängen davon ab, wie stark sich `ITDesk.exe` ändert.
 
 Kaltstart und RAM misst der CI-Job auf dem Runner (Software-Rendering). Lokal nicht gemessen, weil die App dabei mit dem eigenen Benutzerprofil startet.
+
+## 2026-12-13 · Last mit 10.000 Sitzungen (`tests/ITDesk.Core.Tests/LoadTests.cs`)
+
+Entwicklerrechner (Windows 11, Release-Tests). 10.000 Sitzungen in 200 Ordnern, alle mit Passwort, jede zehnte mit Einmalcode.
+Die Tests prüfen mit etwa dem Zehnfachen als Grenze.
+
+| Vorgang | Messung | Grenze im Test |
+|---|---|---|
+| Anlegen in einer `.itdesk`-Datei (gebündelt) | 0,7 s | 10 s |
+| Öffnen und alle Ordner und Sitzungen laden | 0,2 s | 3 s |
+| 1.000 Passwörter entschlüsseln | 0,12 s | 2 s |
+| 100 Suchabfragen über Name und Host | 0,07 s | 2 s |
+| Sicherung erstellen | 3,3 s | 40 s |
+| Sicherung einspielen (Datei) | 3,4 s | 40 s |
+| Speicher für 10.000 geladene Sitzungen | 6,7 MB | 40 MB |
+| Einspielen auf PostgreSQL / SQL Server, jede Sitzung einzeln übertragen (vorher) | 216 s / 322 s | – |
+| Einspielen auf PostgreSQL / SQL Server, gebündelt übertragen | 37 s / 43 s | 3 min |
+| Laden vom Server ohne lokale Kopie | 0,6 s | 15 s |

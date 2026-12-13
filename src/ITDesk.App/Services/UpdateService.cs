@@ -44,6 +44,13 @@ public sealed class UpdateSettings
     public bool AutoCheck { get; set; } = true;
     public string Channel { get; set; } = "stable";
     public DateTimeOffset? LastCheck { get; set; }
+
+    /// <summary>Für diese Version wurde der Hinweis „Update bereit“ schon gezeigt (nicht bei jeder Prüfung erneut).</summary>
+    public string? NotifiedVersion { get; set; }
+
+    /// <summary>Neuerungen des geladenen Updates: nach der Installation einmal „Neu in Version …“ zeigen.</summary>
+    public string? WhatsNewVersion { get; set; }
+    public List<string>? WhatsNewNotes { get; set; }
 }
 
 /// <summary>Bereit zur Installation: geprüftes Paket auf der Platte.</summary>

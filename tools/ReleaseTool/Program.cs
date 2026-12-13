@@ -190,8 +190,10 @@ static void AddVelopack(ReleaseManifest manifest, AppVersion version, string dir
 }
 
 // Dateinamen-Konvention: ITDesk-<version>-<plattform>.<endung>, z. B. ITDesk-1.2.0-win-x64.msi
+// Andere Pakete im selben Release (z. B. itdesk-backup-service-…) gehören nicht ins Update-Manifest der App.
 static (string Platform, AssetKind Kind)? Classify(string name)
 {
+    if (!System.Text.RegularExpressions.Regex.IsMatch(name, @"^ITDesk-\d")) return null;
     string[] platforms = ["win-x64", "win-arm64", "linux-x64", "linux-arm64", "osx-x64", "osx-arm64"];
     var platform = platforms.FirstOrDefault(p => name.Contains($"-{p}", StringComparison.OrdinalIgnoreCase));
     if (platform is null) return null;

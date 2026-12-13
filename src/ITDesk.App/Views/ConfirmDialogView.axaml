@@ -13,7 +13,7 @@
         </StackPanel>
         <TextBlock Text="{Binding Message}" TextWrapping="Wrap" Margin="0,14,0,0" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,22,0,0">
-            <Button x:Name="First" Content="Abbrechen" Command="{Binding CancelCommand}" CornerRadius="6" Padding="14,7" />
+            <Button x:Name="First" Content="{Binding CancelText}" Command="{Binding CancelCommand}" CornerRadius="6" Padding="14,7" />
             <Button Classes.danger="{Binding IsDanger}" Classes.primary="{Binding !IsDanger}" Content="{Binding ConfirmText}" Command="{Binding ConfirmCommand}" />
         </StackPanel>
     </StackPanel>

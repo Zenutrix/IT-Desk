@@ -96,6 +96,30 @@ internal sealed class LocalCache : IDisposable
         set => SetText("acl_readonly", string.Join(',', value));
     }
 
+    /// <summary>
+    /// Mit dem Team-Schlüssel versiegelter Stand „zuletzt online“ und erlaubtes Höchstalter der Offline-Kopie (siehe
+    /// <c>ServerDataSource.OfflinePolicy</c>). Versiegelt, damit ein Verstellen in der Datei auffällt.
+    /// </summary>
+    public byte[]? OfflineSeal
+    {
+        get => GetMeta("offline_seal");
+        set => SetMeta("offline_seal", value);
+    }
+
+    /// <summary>Zuletzt gemeldetes Problem des Backup-Dienstes („ID:fail“ bzw. „ID:overdue“) – jedes nur einmal melden.</summary>
+    public string? BackupServiceSeen
+    {
+        get => GetText("backup_service_seen");
+        set => SetText("backup_service_seen", value);
+    }
+
+    /// <summary>Höchste Protokoll-ID einer Sicherung, auf die dieser Administrator schon hingewiesen wurde.</summary>
+    public long? BackupSeen
+    {
+        get => GetText("backup_seen") is { } t ? long.Parse(t, CultureInfo.InvariantCulture) : null;
+        set => SetText("backup_seen", value?.ToString(CultureInfo.InvariantCulture));
+    }
+
     public CachedKeys? ReadKeys()
     {
         var pub = GetMeta("public_key");

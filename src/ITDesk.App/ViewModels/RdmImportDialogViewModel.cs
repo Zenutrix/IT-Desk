@@ -56,7 +56,7 @@ public sealed partial class RdmImportRow : ObservableObject
 }
 
 /// <summary>
-/// Datei → Importieren → RDM-Export: Vorschau mit Ampel pro Eintrag, Problembericht, Auswahl. Geschrieben wird erst nach
+/// Datenquelle → Importieren → RDM-Export: Vorschau mit Ampel pro Eintrag, Problembericht, Auswahl. Geschrieben wird erst nach
 /// „Übernehmen“, und zwar in einen neuen Ordner (nichts wird überschrieben oder zusammengeführt).
 /// </summary>
 public sealed partial class RdmImportDialogViewModel : DialogViewModel

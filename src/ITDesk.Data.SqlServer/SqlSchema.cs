@@ -15,7 +15,7 @@ namespace ITDesk.Data.SqlServer;
 public static partial class SqlSchema
 {
     /// <summary>Schema-Stand, den dieses Programm erwartet und anlegen kann.</summary>
-    public const int CurrentVersion = 5;
+    public const int CurrentVersion = 11;
 
     /// <summary>Schema-Stand, den dieser Client dem Server meldet (Versionssperre per Row-Level-Security).</summary>
     public const int ClientSchema = 5;
@@ -41,10 +41,11 @@ public static partial class SqlSchema
     [GeneratedRegex(@"^\s*GO\s*$", RegexOptions.Multiline)]
     private static partial Regex GoRegex();
 
-    internal static readonly Migration[] Migrations = [new(1, Migration1.Replace("{{MIN_APP_VERSION}}", MinAppVersion)), new(2, Migration2), new(3, Migration3), new(4, Migration4), new(5, Migration5)];
+    internal static readonly Migration[] Migrations = [new(1, Migration1.Replace("{{MIN_APP_VERSION}}", MinAppVersion)), new(2, Migration2), new(3, Migration3), new(4, Migration4), new(5, Migration5), new(6, Migration6), new(7, Migration7), new(8, Migration8), new(9, Migration9), new(10, Migration10), new(11, Migration11)];
 
     /// <summary>Spielt fehlende Migrationen ein (mit Sperre, damit zwei Clients nicht gleichzeitig migrieren).</summary>
-    internal static async Task MigrateAsync(SqlConnection conn, IProgress<string>? progress, CancellationToken ct)
+    /// <param name="upToVersion">Nur für Tests: höchstens bis zu diesem Stand einspielen (ältere Datenbank nachstellen).</param>
+    internal static async Task MigrateAsync(SqlConnection conn, IProgress<string>? progress, CancellationToken ct, int? upToVersion = null)
     {
         await using var tx = (SqlTransaction)await conn.BeginTransactionAsync(ct);
         await AppLockAsync(conn, tx, MigrationLock, exclusive: true, ct);
@@ -57,8 +58,13 @@ public static partial class SqlSchema
             while (await r.ReadAsync(ct)) applied[r.GetInt32(0)] = r.GetString(1);
         }
 
+        // Neuere Datenbank als dieses Programm: nichts anfassen (ein altes Programm darf ein neueres Schema nie verändern).
+        if (applied.Count > 0 && applied.Keys.Max() > Migrations[^1].Version)
+            throw new DataSourceSetupException($"Die Datenbank hat Schema-Stand {applied.Keys.Max()}, dieses Programm kennt nur bis {Migrations[^1].Version}. Bitte zuerst IT-Desk aktualisieren – an der Datenbank wurde nichts verändert.");
+
         foreach (var m in Migrations)
         {
+            if (upToVersion is { } max && m.Version > max) break;
             if (applied.TryGetValue(m.Version, out var sum))
             {
                 if (sum != m.Checksum)
@@ -796,5 +802,280 @@ public static partial class SqlSchema
         GO
         GRANT UPDATE (kem_key, kem_private, kem_attest) ON itdesk.users TO itdesk_readonly;
         UPDATE itdesk.schema_info SET min_client_schema = 5 WHERE id = 1;
+        """;
+
+    // ───────────────────────────── Migration 6 ─────────────────────────────
+    // Verbindungsprotokoll (siehe PgSchema, Migration 7). Ohne EXECUTE AS: Über die Besitzverkettung darf die Prozedur in
+    // itdesk.audit schreiben, USER_NAME() bleibt der Aufrufer, und die Ordnerberechtigungen (Security Policy) gelten weiter.
+
+    private const string Migration6 = """
+        CREATE PROCEDURE itdesk.log_connect @p_item uniqueidentifier AS
+        BEGIN
+          SET NOCOUNT ON;
+          IF NOT EXISTS (SELECT 1 FROM itdesk.fn_client_ok())
+            THROW 50040, N'Diese IT-Desk-Version ist zu alt für die Datenbank.', 1;
+          IF EXISTS (SELECT 1 FROM itdesk.entries WHERE id = @p_item AND deleted = 0)
+            INSERT INTO itdesk.audit(tbl, item, op) VALUES (N'connections', CONVERT(nvarchar(64), @p_item), N'CONNECT');
+        END
+        GO
+        GRANT EXECUTE ON itdesk.log_connect TO itdesk_readonly;
+        """;
+
+    // ───────────────────────────── Migration 7 ─────────────────────────────
+    // Gruppen für Ordnerberechtigungen (siehe PgSchema, Migration 8). fn_acl_denied ist schemagebunden und wird von den
+    // Prädikatfunktionen benutzt; SQL Server erlaubt dann kein ALTER. Deshalb in derselben Transaktion: Prädikate vorübergehend
+    // auf fn_client_ok umstellen, die Funktionskette neu anlegen (jetzt mit Gruppen) und die Prädikate wiederherstellen.
+
+    private const string Migration7 = """
+        CREATE TABLE itdesk.groups(
+          id uniqueidentifier NOT NULL CONSTRAINT pk_groups PRIMARY KEY,
+          name varbinary(max) NOT NULL,
+          updated_at datetimeoffset NOT NULL CONSTRAINT df_groups_at DEFAULT SYSDATETIMEOFFSET(),
+          updated_by nvarchar(128) NOT NULL CONSTRAINT df_groups_by DEFAULT USER_NAME());
+
+        CREATE TABLE itdesk.group_members(
+          group_id uniqueidentifier NOT NULL
+            CONSTRAINT fk_group_members_group REFERENCES itdesk.groups(id) ON DELETE CASCADE,
+          login nvarchar(64) NOT NULL
+            CONSTRAINT fk_group_members_user REFERENCES itdesk.users(login) ON DELETE CASCADE,
+          CONSTRAINT pk_group_members PRIMARY KEY (group_id, login));
+        CREATE INDEX ix_group_members_login ON itdesk.group_members(login);
+
+        CREATE TABLE itdesk.acl_groups(
+          folder_id uniqueidentifier NOT NULL
+            CONSTRAINT fk_acl_groups_folder REFERENCES itdesk.acl_folders(folder_id) ON DELETE CASCADE,
+          group_id uniqueidentifier NOT NULL
+            CONSTRAINT fk_acl_groups_group REFERENCES itdesk.groups(id) ON DELETE CASCADE,
+          can_edit bit NOT NULL CONSTRAINT df_acl_groups_edit DEFAULT 1,
+          CONSTRAINT pk_acl_groups PRIMARY KEY (folder_id, group_id));
+        CREATE INDEX ix_acl_groups_group ON itdesk.acl_groups(group_id);
+        GO
+        ALTER SECURITY POLICY itdesk.p_client
+          ALTER FILTER PREDICATE itdesk.fn_client_ok() ON itdesk.folders,
+          ALTER BLOCK PREDICATE itdesk.fn_client_ok() ON itdesk.folders AFTER INSERT,
+          ALTER BLOCK PREDICATE itdesk.fn_client_ok() ON itdesk.folders AFTER UPDATE,
+          DROP BLOCK PREDICATE ON itdesk.folders BEFORE UPDATE,
+          DROP BLOCK PREDICATE ON itdesk.folders BEFORE DELETE,
+          ALTER FILTER PREDICATE itdesk.fn_client_ok() ON itdesk.entries,
+          ALTER BLOCK PREDICATE itdesk.fn_client_ok() ON itdesk.entries AFTER INSERT,
+          ALTER BLOCK PREDICATE itdesk.fn_client_ok() ON itdesk.entries AFTER UPDATE,
+          DROP BLOCK PREDICATE ON itdesk.entries BEFORE UPDATE,
+          DROP BLOCK PREDICATE ON itdesk.entries BEFORE DELETE,
+          ALTER FILTER PREDICATE itdesk.fn_client_ok() ON itdesk.objects,
+          ALTER BLOCK PREDICATE itdesk.fn_client_ok() ON itdesk.objects AFTER INSERT,
+          ALTER BLOCK PREDICATE itdesk.fn_client_ok() ON itdesk.objects AFTER UPDATE,
+          DROP BLOCK PREDICATE ON itdesk.objects BEFORE UPDATE,
+          DROP BLOCK PREDICATE ON itdesk.objects BEFORE DELETE;
+        GO
+        DROP FUNCTION itdesk.fn_folder_read;
+        DROP FUNCTION itdesk.fn_folder_change;
+        DROP FUNCTION itdesk.fn_folder_write;
+        DROP FUNCTION itdesk.fn_entry_read;
+        DROP FUNCTION itdesk.fn_entry_write;
+        DROP FUNCTION itdesk.fn_acl_delete_blocked;
+        DROP FUNCTION itdesk.fn_acl_denied;
+        GO
+        -- Wie Migration 2, zusätzlich Freigaben über Gruppen.
+        CREATE FUNCTION itdesk.fn_acl_denied(@write bit) RETURNS TABLE WITH SCHEMABINDING AS RETURN
+          WITH d(id, depth) AS (
+            SELECT a.folder_id, 0 FROM itdesk.acl_folders a
+            WHERE ISNULL(IS_MEMBER(N'itdesk_admin'), 0) = 0 AND ISNULL(IS_MEMBER(N'db_owner'), 0) = 0
+              AND NOT EXISTS (SELECT 1 FROM itdesk.acl_members m
+                WHERE m.folder_id = a.folder_id AND m.login = USER_NAME() COLLATE DATABASE_DEFAULT AND (m.can_edit = 1 OR @write = 0))
+              AND NOT EXISTS (SELECT 1 FROM itdesk.acl_groups g JOIN itdesk.group_members gm ON gm.group_id = g.group_id
+                WHERE g.folder_id = a.folder_id AND gm.login = USER_NAME() COLLATE DATABASE_DEFAULT AND (g.can_edit = 1 OR @write = 0))
+            UNION ALL
+            SELECT f.id, d.depth + 1 FROM itdesk.folder_tree f JOIN d ON f.parent_id = d.id WHERE d.depth < 90)
+          SELECT DISTINCT id FROM d;
+        GO
+        CREATE FUNCTION itdesk.fn_acl_delete_blocked(@id uniqueidentifier) RETURNS TABLE WITH SCHEMABINDING AS RETURN
+          WITH sub(id, depth) AS (
+            SELECT f.id, 1 FROM itdesk.folder_tree f WHERE f.parent_id = @id
+            UNION ALL
+            SELECT f.id, s.depth + 1 FROM itdesk.folder_tree f JOIN sub s ON f.parent_id = s.id WHERE s.depth < 90)
+          SELECT 1 AS blocked FROM sub JOIN itdesk.folder_tree f ON f.id = sub.id
+          WHERE f.deleted = 0 AND EXISTS (SELECT 1 FROM itdesk.fn_acl_denied(1) d WHERE d.id = sub.id);
+        GO
+        CREATE FUNCTION itdesk.fn_folder_read(@id uniqueidentifier) RETURNS TABLE WITH SCHEMABINDING AS RETURN
+          SELECT 1 AS ok FROM itdesk.schema_info s
+          WHERE s.id = 1 AND TRY_CAST(SESSION_CONTEXT(N'itdesk.client_schema') AS int) >= s.min_client_schema
+            AND NOT EXISTS (SELECT 1 FROM itdesk.fn_acl_denied(0) d WHERE d.id = @id);
+        GO
+        CREATE FUNCTION itdesk.fn_folder_change(@id uniqueidentifier) RETURNS TABLE WITH SCHEMABINDING AS RETURN
+          SELECT 1 AS ok FROM itdesk.schema_info s
+          WHERE s.id = 1 AND TRY_CAST(SESSION_CONTEXT(N'itdesk.client_schema') AS int) >= s.min_client_schema
+            AND NOT EXISTS (SELECT 1 FROM itdesk.fn_acl_denied(1) d WHERE d.id = @id);
+        GO
+        CREATE FUNCTION itdesk.fn_folder_write(@id uniqueidentifier, @parent uniqueidentifier, @deleted bit) RETURNS TABLE WITH SCHEMABINDING AS RETURN
+          SELECT 1 AS ok FROM itdesk.schema_info s
+          WHERE s.id = 1 AND TRY_CAST(SESSION_CONTEXT(N'itdesk.client_schema') AS int) >= s.min_client_schema
+            AND NOT EXISTS (SELECT 1 FROM itdesk.fn_acl_denied(1) d WHERE d.id = @id OR d.id = @parent)
+            AND (@deleted = 0 OR NOT EXISTS (SELECT 1 FROM itdesk.fn_acl_delete_blocked(@id)));
+        GO
+        CREATE FUNCTION itdesk.fn_entry_read(@folder uniqueidentifier) RETURNS TABLE WITH SCHEMABINDING AS RETURN
+          SELECT 1 AS ok FROM itdesk.schema_info s
+          WHERE s.id = 1 AND TRY_CAST(SESSION_CONTEXT(N'itdesk.client_schema') AS int) >= s.min_client_schema
+            AND (@folder IS NULL OR NOT EXISTS (SELECT 1 FROM itdesk.fn_acl_denied(0) d WHERE d.id = @folder));
+        GO
+        CREATE FUNCTION itdesk.fn_entry_write(@folder uniqueidentifier) RETURNS TABLE WITH SCHEMABINDING AS RETURN
+          SELECT 1 AS ok FROM itdesk.schema_info s
+          WHERE s.id = 1 AND TRY_CAST(SESSION_CONTEXT(N'itdesk.client_schema') AS int) >= s.min_client_schema
+            AND (@folder IS NULL OR NOT EXISTS (SELECT 1 FROM itdesk.fn_acl_denied(1) d WHERE d.id = @folder));
+        GO
+        ALTER SECURITY POLICY itdesk.p_client
+          ALTER FILTER PREDICATE itdesk.fn_folder_read(id) ON itdesk.folders,
+          ALTER BLOCK PREDICATE itdesk.fn_folder_write(id, parent_id, deleted) ON itdesk.folders AFTER INSERT,
+          ALTER BLOCK PREDICATE itdesk.fn_folder_write(id, parent_id, deleted) ON itdesk.folders AFTER UPDATE,
+          ADD BLOCK PREDICATE itdesk.fn_folder_change(id) ON itdesk.folders BEFORE UPDATE,
+          ADD BLOCK PREDICATE itdesk.fn_folder_change(id) ON itdesk.folders BEFORE DELETE,
+          ALTER FILTER PREDICATE itdesk.fn_entry_read(folder_id) ON itdesk.entries,
+          ALTER BLOCK PREDICATE itdesk.fn_entry_write(folder_id) ON itdesk.entries AFTER INSERT,
+          ALTER BLOCK PREDICATE itdesk.fn_entry_write(folder_id) ON itdesk.entries AFTER UPDATE,
+          ADD BLOCK PREDICATE itdesk.fn_entry_write(folder_id) ON itdesk.entries BEFORE UPDATE,
+          ADD BLOCK PREDICATE itdesk.fn_entry_write(folder_id) ON itdesk.entries BEFORE DELETE,
+          ALTER FILTER PREDICATE itdesk.fn_entry_read(folder_id) ON itdesk.objects,
+          ALTER BLOCK PREDICATE itdesk.fn_entry_write(folder_id) ON itdesk.objects AFTER INSERT,
+          ALTER BLOCK PREDICATE itdesk.fn_entry_write(folder_id) ON itdesk.objects AFTER UPDATE,
+          ADD BLOCK PREDICATE itdesk.fn_entry_write(folder_id) ON itdesk.objects BEFORE UPDATE,
+          ADD BLOCK PREDICATE itdesk.fn_entry_write(folder_id) ON itdesk.objects BEFORE DELETE;
+        GO
+        CREATE TRIGGER itdesk.trg_groups_audit ON itdesk.groups AFTER INSERT, UPDATE, DELETE AS
+        BEGIN
+          SET NOCOUNT ON;
+          INSERT INTO itdesk.audit(tbl, item, op)
+          SELECT N'groups', CONVERT(nvarchar(64), COALESCE(i.id, d.id)),
+            CASE WHEN i.id IS NULL THEN N'DELETE' WHEN d.id IS NULL THEN N'INSERT' ELSE N'UPDATE' END
+          FROM inserted i FULL OUTER JOIN deleted d ON i.id = d.id;
+        END
+        GO
+        CREATE TRIGGER itdesk.trg_group_members_audit ON itdesk.group_members AFTER INSERT, UPDATE, DELETE AS
+        BEGIN
+          SET NOCOUNT ON;
+          UPDATE itdesk.acl_state SET stamp = stamp + 1 WHERE id = 1;
+          INSERT INTO itdesk.audit(tbl, item, op)
+          SELECT N'group_members', CONCAT(CONVERT(nvarchar(64), COALESCE(i.group_id, d.group_id)), N' ', COALESCE(i.login, d.login)),
+            CASE WHEN i.group_id IS NULL THEN N'DELETE' WHEN d.group_id IS NULL THEN N'INSERT' ELSE N'UPDATE' END
+          FROM inserted i FULL OUTER JOIN deleted d ON i.group_id = d.group_id AND i.login = d.login;
+        END
+        GO
+        CREATE TRIGGER itdesk.trg_acl_groups_audit ON itdesk.acl_groups AFTER INSERT, UPDATE, DELETE AS
+        BEGIN
+          SET NOCOUNT ON;
+          UPDATE itdesk.acl_state SET stamp = stamp + 1 WHERE id = 1;
+          INSERT INTO itdesk.audit(tbl, item, op)
+          SELECT N'acl_groups', CONCAT(CONVERT(nvarchar(64), COALESCE(i.folder_id, d.folder_id)), N' ', CONVERT(nvarchar(64), COALESCE(i.group_id, d.group_id))),
+            CASE WHEN i.folder_id IS NULL THEN N'DELETE' WHEN d.folder_id IS NULL THEN N'INSERT' ELSE N'UPDATE' END
+          FROM inserted i FULL OUTER JOIN deleted d ON i.folder_id = d.folder_id AND i.group_id = d.group_id;
+        END
+        GO
+        GRANT SELECT ON itdesk.fn_acl_denied TO itdesk_readonly;
+        GRANT SELECT, INSERT, UPDATE, DELETE ON itdesk.groups TO itdesk_admin;
+        GRANT SELECT, INSERT, UPDATE, DELETE ON itdesk.group_members TO itdesk_admin;
+        GRANT SELECT, INSERT, UPDATE, DELETE ON itdesk.acl_groups TO itdesk_admin;
+        """;
+
+    // ───────────────────────────── Migration 8 ─────────────────────────────
+    // Richtlinien und Sicherungsprotokoll (siehe PgSchema, Migration 9). Prozeduren ohne EXECUTE AS: Über die Besitzverkettung
+    // schreiben sie in itdesk.policy bzw. itdesk.audit, USER_NAME() bleibt der Aufrufer.
+
+    private const string Migration8 = """
+        CREATE TABLE itdesk.policy(
+          id int NOT NULL PRIMARY KEY CHECK (id = 1),
+          max_offline_days int NULL CHECK (max_offline_days IS NULL OR max_offline_days BETWEEN 1 AND 3650),
+          updated_at datetimeoffset NOT NULL DEFAULT SYSDATETIMEOFFSET(),
+          updated_by nvarchar(128) NOT NULL DEFAULT USER_NAME());
+        INSERT INTO itdesk.policy(id) VALUES (1);
+        GRANT SELECT ON itdesk.policy TO itdesk_readonly;
+        GO
+        CREATE PROCEDURE itdesk.set_offline_policy @p_days int AS
+        BEGIN
+          SET NOCOUNT ON;
+          IF NOT EXISTS (SELECT 1 FROM itdesk.fn_client_ok())
+            THROW 50040, N'Diese IT-Desk-Version ist zu alt für die Datenbank.', 1;
+          IF ISNULL(IS_MEMBER(N'itdesk_admin'), 0) = 0
+            THROW 50041, N'Nur Administratoren dürfen Richtlinien ändern.', 1;
+          UPDATE itdesk.policy SET max_offline_days = @p_days, updated_at = SYSDATETIMEOFFSET(), updated_by = USER_NAME() WHERE id = 1;
+          INSERT INTO itdesk.audit(tbl, item, op)
+          VALUES (N'policy', CONCAT(N'max_offline_days=', ISNULL(CONVERT(nvarchar(16), @p_days), N'unbegrenzt')), N'UPDATE');
+        END
+        GO
+        GRANT EXECUTE ON itdesk.set_offline_policy TO itdesk_admin;
+        GO
+        CREATE PROCEDURE itdesk.log_backup @p_kind nvarchar(16) AS
+        BEGIN
+          SET NOCOUNT ON;
+          IF NOT EXISTS (SELECT 1 FROM itdesk.fn_client_ok())
+            THROW 50040, N'Diese IT-Desk-Version ist zu alt für die Datenbank.', 1;
+          IF ISNULL(IS_MEMBER(N'itdesk_admin'), 0) = 0
+            THROW 50042, N'Nur Administratoren dürfen Sicherungen ziehen oder einspielen.', 1;
+          IF @p_kind NOT IN (N'backup', N'restore')
+            THROW 50043, N'Unbekannte Art der Sicherung.', 1;
+          INSERT INTO itdesk.audit(tbl, item, op) VALUES (N'backups', @p_kind, N'BACKUP');
+        END
+        GO
+        GRANT EXECUTE ON itdesk.log_backup TO itdesk_admin;
+        """;
+
+    // ───────────────────────────── Migration 10 ─────────────────────────────
+    // Ausgang einer Sicherung oder eines Einspielens (siehe PgSchema, Migration 11).
+
+    private const string Migration10 = """
+        CREATE PROCEDURE itdesk.log_backup_result @p_kind nvarchar(16), @p_ok bit AS
+        BEGIN
+          SET NOCOUNT ON;
+          IF NOT EXISTS (SELECT 1 FROM itdesk.fn_client_ok())
+            THROW 50040, N'Diese IT-Desk-Version ist zu alt für die Datenbank.', 1;
+          IF ISNULL(IS_MEMBER(N'itdesk_admin'), 0) = 0
+            THROW 50042, N'Nur Administratoren dürfen Sicherungen ziehen oder einspielen.', 1;
+          IF @p_kind NOT IN (N'backup', N'restore') OR @p_ok IS NULL
+            THROW 50043, N'Unbekannte Art der Sicherung.', 1;
+          INSERT INTO itdesk.audit(tbl, item, op)
+          VALUES (N'backup_results', CONCAT(@p_kind, CASE WHEN @p_ok = 1 THEN N'-ok' ELSE N'-failed' END), N'BACKUP');
+        END
+        GO
+        GRANT EXECUTE ON itdesk.log_backup_result TO itdesk_admin;
+        """;
+
+    // ───────────────────────────── Migration 9 ─────────────────────────────
+    // Status des Backup-Dienstes (siehe PgSchema, Migration 10). Schreiben nur mit dem Einrichtungskonto (dbo).
+
+    private const string Migration9 = """
+        CREATE TABLE itdesk.backup_status(
+          id bigint IDENTITY(1,1) NOT NULL PRIMARY KEY,
+          at datetimeoffset NOT NULL,
+          job nvarchar(200) NOT NULL CHECK (LEN(job) >= 1),
+          ok bit NOT NULL,
+          message nvarchar(2000) NOT NULL,
+          next_due datetimeoffset NULL);
+        GRANT SELECT ON itdesk.backup_status TO itdesk_readonly;
+        """;
+
+    // ───────────────────────────── Migration 11 ─────────────────────────────
+    // Nur Auftrags-ID und feste Fehlerart statt Klartext, Richtlinie für Passwortmanager (siehe PgSchema, Migration 12).
+
+    private const string Migration11 = """
+        DELETE FROM itdesk.backup_status;
+        ALTER TABLE itdesk.backup_status DROP COLUMN message;
+        ALTER TABLE itdesk.backup_status ADD problem nvarchar(10) NOT NULL CONSTRAINT df_backup_status_problem DEFAULT N''
+          CONSTRAINT ck_backup_status_problem CHECK (problem IN (N'', N'dump', N'targets', N'other'));
+        ALTER TABLE itdesk.backup_status ADD failed_targets int NOT NULL CONSTRAINT df_backup_status_failed DEFAULT 0
+          CONSTRAINT ck_backup_status_failed CHECK (failed_targets BETWEEN 0 AND 100);
+        ALTER TABLE itdesk.backup_status ADD CONSTRAINT ck_backup_status_job_id
+          CHECK (LEN(job) BETWEEN 1 AND 40 AND job NOT LIKE N'%[^a-z0-9]%' COLLATE Latin1_General_BIN2);
+        ALTER TABLE itdesk.policy ADD allow_password_manager bit NOT NULL CONSTRAINT df_policy_password_manager DEFAULT 0;
+        GO
+        CREATE PROCEDURE itdesk.set_password_manager_policy @p_allow bit AS
+        BEGIN
+          SET NOCOUNT ON;
+          IF NOT EXISTS (SELECT 1 FROM itdesk.fn_client_ok())
+            THROW 50040, N'Diese IT-Desk-Version ist zu alt für die Datenbank.', 1;
+          IF ISNULL(IS_MEMBER(N'itdesk_admin'), 0) = 0
+            THROW 50041, N'Nur Administratoren dürfen Richtlinien ändern.', 1;
+          UPDATE itdesk.policy SET allow_password_manager = @p_allow, updated_at = SYSDATETIMEOFFSET(), updated_by = USER_NAME() WHERE id = 1;
+          INSERT INTO itdesk.audit(tbl, item, op)
+          VALUES (N'policy', CONCAT(N'allow_password_manager=', CONVERT(nvarchar(1), @p_allow)), N'UPDATE');
+        END
+        GO
+        GRANT EXECUTE ON itdesk.set_password_manager_policy TO itdesk_admin;
         """;
 }

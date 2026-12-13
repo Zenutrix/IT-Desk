@@ -22,33 +22,17 @@
                        Text="Alle eingerichteten Datenquellen. Die Reihenfolge gilt auch für den Umschalter oben in der Navigation. Entfernen nimmt nur den Eintrag aus der Liste – Dateien und Datenbanken bleiben erhalten." />
         </StackPanel>
 
-        <!-- Hinzufügen -->
-        <WrapPanel Grid.Row="1" Margin="24,0,24,10">
-            <Button Classes="add" Command="{Binding AddFileCommand}" Margin="0,0,8,6">
+        <!-- Hinzufügen: ein geführter Weg statt vier Einzelknöpfen -->
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="24,0,24,10">
+            <Button Classes="add" Command="{Binding AddCommand}">
                 <StackPanel Orientation="Horizontal" Spacing="8">
-                    <c:IconPath Data="{x:Static c:Icons.Open}" Width="16" Height="16" />
-                    <TextBlock Text="Lokale Datei hinzufügen …" />
+                    <c:IconPath Data="{x:Static c:Icons.Plus}" Width="16" Height="16" />
+                    <TextBlock Text="Datenquelle hinzufügen …" />
                 </StackPanel>
             </Button>
-            <Button Classes="add" Command="{Binding NewFileCommand}" Margin="0,0,8,6">
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <c:IconPath Data="{x:Static c:Icons.FileNew}" Width="16" Height="16" />
-                    <TextBlock Text="Neue Datei …" />
-                </StackPanel>
-            </Button>
-            <Button Classes="add" Command="{Binding AddServerCommand}" Margin="0,0,8,6">
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <c:IconPath Data="{x:Static c:Icons.Database}" Width="16" Height="16" />
-                    <TextBlock Text="Team-Server hinzufügen (PostgreSQL, SQL Server) …" />
-                </StackPanel>
-            </Button>
-            <Button Classes="add" Command="{Binding SetupServerCommand}" Margin="0,0,8,6">
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <c:IconPath Data="{x:Static c:Icons.Shield}" Width="16" Height="16" />
-                    <TextBlock Text="Server einrichten …" />
-                </StackPanel>
-            </Button>
-        </WrapPanel>
+            <TextBlock Classes="muted" FontSize="12" VerticalAlignment="Center" Margin="12,0,0,0" TextWrapping="Wrap"
+                       Text="Lokale Datei oder Team-Server – neu anlegen oder vorhandene verbinden. Der Assistent führt dich." />
+        </StackPanel>
 
         <!-- Liste -->
         <Border Grid.Row="2" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1">

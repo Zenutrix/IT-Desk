@@ -14,5 +14,6 @@ public partial class TwoFactorDialogView : UserControl
     {
         base.OnLoaded(e);
         this.FindControl<Control>("First")?.Focus();
+        (DataContext as ViewModels.TwoFactorDialogViewModel)?.AutoStartSecurityKey();
     }
 }

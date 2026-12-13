@@ -35,7 +35,20 @@ public sealed record FolderAclMember(string Login, bool CanEdit);
 /// Eingeschränkter Ordner: Er und alles darunter ist nur für die <see cref="Members"/> sichtbar (Administratoren sehen immer alles).
 /// Keine Mitglieder = nur Administratoren.
 /// </summary>
-public sealed record FolderAcl(Guid FolderId, IReadOnlyList<FolderAclMember> Members, DateTimeOffset UpdatedAt, string UpdatedBy);
+public sealed record FolderAcl(Guid FolderId, IReadOnlyList<FolderAclMember> Members, DateTimeOffset UpdatedAt, string UpdatedBy)
+{
+    /// <summary>Gruppen, die den Ordner sehen (und mit <see cref="FolderAclGroup.CanEdit"/> ändern) dürfen.</summary>
+    public IReadOnlyList<FolderAclGroup> Groups { get; init; } = [];
+}
+
+/// <summary>Freigabe eines eingeschränkten Ordners für eine Gruppe.</summary>
+public sealed record FolderAclGroup(Guid GroupId, bool CanEdit);
+
+/// <summary>
+/// Benutzergruppe für Ordnerberechtigungen. Der Name ist auf dem Server mit dem Team-Schlüssel verschlüsselt;
+/// <see cref="Name"/> ist <c>null</c>, wenn er sich nicht entschlüsseln ließ (z. B. nach einem Schlüsselwechsel durch eine alte Version).
+/// </summary>
+public sealed record ServerGroup(Guid Id, string? Name, IReadOnlyList<string> Members, DateTimeOffset UpdatedAt, string UpdatedBy);
 
 /// <summary>Filter und Seite für das Änderungsprotokoll.</summary>
 public sealed record AuditQuery(
@@ -69,7 +82,42 @@ public enum ServerStatus
 }
 
 /// <summary>Ergebnis der Prüfung vor der Einrichtung.</summary>
-public sealed record ServerProbe(ServerStatus Status, string ServerVersion, bool CanSetUp, bool IsSuperuser, string? Hint);
+/// <param name="SchemaVersion">Schema-Stand der eingerichteten Datenbank (0, wenn IT-Desk dort noch nicht eingerichtet ist).</param>
+public sealed record ServerProbe(ServerStatus Status, string ServerVersion, bool CanSetUp, bool IsSuperuser, string? Hint, int SchemaVersion = 0);
+
+/// <summary>
+/// Der Backup-Dienst meldet ein Problem: Die letzte Sicherung ist fehlgeschlagen, oder der nächste geplante Lauf ist seit
+/// Stunden überfällig (<paramref name="Overdue"/>; Dienst läuft vermutlich nicht mehr).
+/// </summary>
+public sealed record BackupServiceAlert(long Id, DateTimeOffset At, BackupProblem Problem, int FailedTargets, bool Overdue, int AffectedJobs = 1);
+
+/// <summary>Ein anderer Administrator hat eine Sicherung gezogen oder eingespielt.</summary>
+public sealed record BackupAlert(long Id, DateTimeOffset At, string Login, bool IsRestore);
+
+/// <summary>
+/// Die lokale Kopie war länger offline, als die Richtlinie erlaubt. Ohne vorgemerkte Änderungen wurde sie gelöscht; mit
+/// vorgemerkten bleibt sie gesperrt erhalten, bis die Änderungen beim nächsten Verbinden übertragen sind.
+/// </summary>
+public sealed class OfflineCopyExpiredException(int days, int unsent = 0)
+    : DataSourceException(unsent == 0
+        ? $"Die lokale Kopie war länger als {days} Tag(e) ohne Verbindung zum Server und wurde deshalb gelöscht. Verbinde dich mit dem Server, um weiterzuarbeiten."
+        : $"Die lokale Kopie war länger als {days} Tag(e) ohne Verbindung zum Server und ist deshalb gesperrt. Deine {unsent} noch nicht übertragene(n) Änderung(en) bleiben erhalten und werden beim nächsten Verbinden übertragen. Verbinde dich mit dem Server, um weiterzuarbeiten.")
+{
+    /// <summary>Die Kopie blieb gesperrt erhalten, weil sie noch nicht übertragene Änderungen enthält.</summary>
+    public bool KeptUnsentChanges { get; } = unsent > 0;
+}
+
+/// <summary>Eine Schema-Änderung, wie sie der Aktualisierungs-Assistent anzeigt.</summary>
+/// <param name="LocksOutOlderClients">Nach dieser Änderung können ältere IT-Desk-Versionen nicht mehr arbeiten.</param>
+public sealed record SchemaChange(int Version, string Text, bool LocksOutOlderClients = false);
+
+/// <summary>Die Datenbank hat einen älteren Schema-Stand und muss mit dem Einrichtungskonto aktualisiert werden.</summary>
+public sealed class SchemaOutdatedException(int serverVersion, int requiredVersion)
+    : DataSourceException("Die Datenbank muss einmal aktualisiert werden, bevor diese IT-Desk-Version damit arbeiten kann.")
+{
+    public int ServerVersion { get; } = serverVersion;
+    public int RequiredVersion { get; } = requiredVersion;
+}
 
 /// <summary>Server erreichbar, aber IT-Desk ist in dieser Datenbank (noch) nicht eingerichtet.</summary>
 public sealed class ServerNotSetUpException(string message) : DataSourceException(message);
@@ -180,6 +228,9 @@ public interface IServerProvider
 
     /// <summary>Dateiendung/Filter-Beschreibung des Skripts.</summary>
     string ScriptFileName { get; }
+
+    /// <summary>Beschreibung jeder Schema-Änderung ab Stand 2 (für den Aktualisierungs-Assistenten).</summary>
+    IReadOnlyList<SchemaChange> SchemaChanges { get; }
 }
 
 /// <summary>Verfügbare Servertypen. Die Anbieter registrieren sich beim Programmstart.</summary>

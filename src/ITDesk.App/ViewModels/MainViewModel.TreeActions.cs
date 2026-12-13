@@ -81,7 +81,8 @@ public partial class MainViewModel
     public bool SelectedCanOpenWith => SelectedIsEmbeddable || SelectedIsSsh || SelectedIsIpmi || SelectedSupportsOtherCredentials;
     public bool SelectedSupportsOtherCredentials => SingleEntry?.Entry.Type is { } t && EntryActions.IsOpenable(t)
         && ConnectionTypeInfo.HasUsername(t) && t is not ConnectionType.Document;
-    public bool ShowFolderPermissions => !IsMultiSelection && CanEditFolderPermissions;
+    public bool ShowFolderPermissions => CanEditFolderPermissions && TreeSelection.Count > 0 && TreeSelection.All(n => n.IsFolder);
+    public bool CanShowEntryAuditLog => IsServerAdmin && SingleEntry is not null;
 
     public string OpenFolderHeader
     {
@@ -114,7 +115,7 @@ public partial class MainViewModel
     {
         foreach (var name in (string[])[nameof(SelectedFolderNode), nameof(IsEntrySelected), nameof(IsFolderSelected), nameof(IsAnySelected),
                      nameof(IsSingleAnySelected), nameof(IsMultiSelection), nameof(IsSingleSelection), nameof(CanOpenSelection),
-                     nameof(OpenSelectionHeader), nameof(DeleteHeader), nameof(ShowFolderPermissions), nameof(TreeSelection),
+                     nameof(OpenSelectionHeader), nameof(DeleteHeader), nameof(ShowFolderPermissions), nameof(CanShowEntryAuditLog), nameof(TreeSelection),
                      nameof(CanOpenSelectedFolder), nameof(OpenFolderHeader), nameof(SelectedHasUsername), nameof(SelectedHasPassword),
                      nameof(SelectedHasUsernameAndPassword), nameof(SelectedHasHost), nameof(SelectedHasUrl), nameof(SelectedHasDomain),
                      nameof(SelectedHasOtp), nameof(SelectedHasWol), nameof(SelectedIsSsh), nameof(SelectedIsEmbeddable), nameof(SelectedIsIpmi), nameof(SelectedCanOpenWith),

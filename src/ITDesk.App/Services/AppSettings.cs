@@ -47,6 +47,12 @@ public sealed class AppSettings
     /// <summary>Programm-Updates (Kanal, automatische Prüfung).</summary>
     public UpdateSettings Updates { get; set; } = new();
 
+    /// <summary>Optionaler Abgleich mit Bitwarden (Einstellungen → Passwortmanager).</summary>
+    public BitwardenSettings Bitwarden { get; set; } = new();
+
+    /// <summary>Begonnene, nicht beendete Einspielvorgänge (nur auf diesem Rechner; siehe <see cref="ITDesk.Core.RestoreJournal"/>).</summary>
+    public List<ITDesk.Core.RestoreMark> PendingRestores { get; set; } = [];
+
     [JsonIgnore]
     public static string FilePath { get; } = Path.Combine(
         DevProfile.Directory(Environment.SpecialFolder.ApplicationData), "settings.json");

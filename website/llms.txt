@@ -1,6 +1,6 @@
 # IT-Desk
 
-> IT-Desk ist ein quelloffener Remote Connection Manager für Windows und Linux (macOS folgt). Er bündelt RDP, SSH, SFTP, Weboberflächen und weitere Verbindungstypen. Aktuell ist die Beta 0.3.0-beta.1 kostenlos verfügbar. Ein Produkt aus Österreich, entwickelt in Tirol von Thomas Schöpf.
+> IT-Desk ist ein quelloffener Remote Connection Manager für Windows, Linux und macOS. Er bündelt RDP, SSH, SFTP, Weboberflächen und weitere Verbindungstypen. Aktuell ist die Beta 0.3.0-beta.1 kostenlos verfügbar. Ein Produkt aus Österreich, entwickelt in Tirol von Thomas Schöpf.
 
 ## Primäre Quellen
 

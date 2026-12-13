@@ -158,6 +158,20 @@
     });
   }
 
+  // ---------- Versionswahl ----------
+  // Ohne JavaScript bleibt alles auf der aktuellen Version. Die Wahl gilt nur für diese Seite.
+  const versionSelect = document.querySelector('#wiki-version');
+  if (versionSelect) {
+    const linked = [...document.querySelectorAll('[data-version-href]')];
+    versionSelect.addEventListener('change', () => {
+      const v = versionSelect.value;
+      if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/.test(v)) return;
+      document.querySelectorAll('.wiki-article .v').forEach((el) => { el.textContent = v; });
+      linked.forEach((a) => { a.href = a.dataset.versionHref.replace(/<version>/g, v); });
+      document.documentElement.classList.toggle('older-version', versionSelect.selectedIndex > 0);
+    });
+  }
+
   // ---------- Befehle kopieren ----------
   if (navigator.clipboard) {
     document.querySelectorAll('.wiki-article pre').forEach((pre) => {

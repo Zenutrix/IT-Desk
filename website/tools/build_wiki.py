@@ -15,6 +15,10 @@ Umschalter je Betriebssystem (auf GitHub als normaler Text mit Zwischenüberschr
     :::
 
 Alle Umschalter einer Seite schalten gemeinsam um; die Wahl merkt sich der Browser.
+
+Versionen: `<version>` im Markdown (auch in Befehlen und Link-Adressen) wird zur neuesten Version aus
+docs/release-notes. Seiten mit Versionsangaben bekommen eine Auswahl, die alle Stellen auf eine ältere Version umstellt
+und auf das passende Release bei GitHub verweist. Tags heißen `v<version>`.
 """
 from __future__ import annotations
 
@@ -30,6 +34,50 @@ SRC = ROOT / "docs" / "wiki"
 OUT = ROOT / "website" / "wiki"
 SITE = "https://it-desk.at/"
 REPO = "https://github.com/Zenutrix/IT-Desk/blob/main/"
+RELEASES = "https://github.com/Zenutrix/IT-Desk/releases"
+PLACEHOLDER = "&lt;version&gt;"
+
+
+def version_key(v: str) -> tuple:
+    """Semantische Reihenfolge: 0.10 nach 0.9, Vorabversion vor der fertigen."""
+    core, _, pre = v.partition("-")
+    nums = tuple(int(x) for x in core.split("."))
+    pre_key = tuple((0, int(x), "") if x.isdigit() else (1, 0, x) for x in pre.split(".")) if pre else ()
+    return nums + ((0, pre_key) if pre else (1, ()),)
+
+
+def versions() -> list[str]:
+    """Veröffentlichte Versionen, neueste zuerst. Jede Version hat Release-Notizen."""
+    found = [p.stem for p in (ROOT / "docs" / "release-notes").glob("*.md")
+             if re.fullmatch(r"\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?", p.stem)]
+    return sorted(found, key=version_key, reverse=True)
+
+
+def fill_versions(body: str, current: str) -> str:
+    """<version> in Adressen und Text durch die aktuelle Version ersetzen, Vorlage für die Auswahl merken."""
+    def attr(m: re.Match) -> str:
+        template = m.group(1)
+        return f'href="{template.replace(PLACEHOLDER, current)}" data-version-href="{template}"'
+    body = re.sub(r'href="([^"]*&lt;version&gt;[^"]*)"', attr, body)
+    return _fill_text(body, current)
+
+
+def _fill_text(body: str, current: str) -> str:
+    # Attribute (data-version-href) behalten den Platzhalter, sichtbarer Text bekommt die Version.
+    parts = re.split(r'(<[^>]+>)', body)
+    return "".join(p if p.startswith("<") else p.replace(PLACEHOLDER, f'<span class="v">{current}</span>') for p in parts)
+
+
+def version_picker(all_versions: list[str]) -> str:
+    current = all_versions[0]
+    options = "".join(f'<option value="{v}">{v}{" (aktuell)" if v == current else ""}</option>' for v in all_versions)
+    return f"""    <div class="wiki-version">
+      <label for="wiki-version">Anleitung für Version</label>
+      <select id="wiki-version">{options}</select>
+      <a href="{RELEASES}/tag/v{current}" data-version-href="{RELEASES}/tag/v{PLACEHOLDER}">Release auf GitHub</a>
+      <a href="{RELEASES}">Alle Versionen</a>
+    </div>
+"""
 
 # Reihenfolge in der Seitenleiste
 ORDER = ["README", "Erste-Schritte", "Linux-Server-einrichten", "Windows-Server-einrichten", "Absichern", "Backup-Dienst",
@@ -70,7 +118,7 @@ def inline(text: str) -> str:
     text = re.sub(r"`([^`]+)`", keep, text)
     text = html.escape(text, quote=False)
     text = re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)",
-                  lambda m: f'<a href="{html.escape(link_target(m.group(2)))}">{m.group(1)}</a>', text)
+                  lambda m: f'<a href="{html.escape(link_target(html.unescape(m.group(2))))}">{m.group(1)}</a>', text)
     text = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", text)
     text = re.sub(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])", r"<em>\1</em>", text)
     return re.sub(r"\x00(\d+)\x00", lambda m: codes[int(m.group(1))], text)
@@ -344,7 +392,8 @@ def side_nav(stem: str, titles: dict[str, str]) -> str:
             f"{groups}    </nav>\n")
 
 
-def article_page(stem: str, title: str, description: str, body: str, titles: dict[str, str], order: list[str]) -> str:
+def article_page(stem: str, title: str, description: str, body: str, titles: dict[str, str], order: list[str],
+                 picker: str = "") -> str:
     url = SITE + "wiki/" + page_name(stem)
     body = re.sub(r"<h1>.*?</h1>\n?", "", body, count=1, flags=re.S)
     entries = toc(body)
@@ -366,7 +415,7 @@ def article_page(stem: str, title: str, description: str, body: str, titles: dic
     <div class="hero-row">
       <div class="hero-title">{icon(stem, 40)}<h1>{html.escape(title)}</h1></div>
 {search_box()}    </div>
-  </div>
+{picker}  </div>
 </section>
 
 <div class="wrap wiki-layout">
@@ -437,8 +486,14 @@ def main() -> int:
     for old in list(OUT.glob("*.html")) + list(OUT.glob("*.js")):
         old.unlink()
     index: list[dict] = []
+    all_versions = versions()
+    if not all_versions:
+        print("Keine Versionen in docs/release-notes gefunden.", file=sys.stderr)
+        return 1
     for s in stems:
         body = blocks(sources[s].split("\n"))
+        picker = version_picker(all_versions) if PLACEHOLDER in body else ""
+        body = fill_versions(body, all_versions[0])
         first_p = re.search(r"<p>(.*?)</p>", body, re.S)
         desc = html.unescape(re.sub(r"<[^>]+>", "", first_p.group(1))) if first_p else titles[s]
         if len(desc) > 160:
@@ -446,7 +501,7 @@ def main() -> int:
         if s == "README":
             text = home_page(body, desc, titles, descs)
         else:
-            text = article_page(s, titles[s], desc, body, titles, stems)
+            text = article_page(s, titles[s], desc, body, titles, stems, picker)
             index += search_sections(s, titles[s], body)
         (OUT / page_name(s)).write_text(text, encoding="utf-8", newline="\n")
 

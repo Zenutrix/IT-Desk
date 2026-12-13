@@ -59,6 +59,12 @@
         <ul id="wiki-search-results" role="listbox" hidden></ul>
       </div>
     </div>
+    <div class="wiki-version">
+      <label for="wiki-version">Anleitung für Version</label>
+      <select id="wiki-version"><option value="0.4.0-beta.1">0.4.0-beta.1 (aktuell)</option><option value="0.3.0-beta.1">0.3.0-beta.1</option><option value="0.2.0-beta.2">0.2.0-beta.2</option><option value="0.2.0-beta.1">0.2.0-beta.1</option><option value="0.1.0-beta.1">0.1.0-beta.1</option></select>
+      <a href="https://github.com/Zenutrix/IT-Desk/releases/tag/v0.4.0-beta.1" data-version-href="https://github.com/Zenutrix/IT-Desk/releases/tag/v&lt;version&gt;">Release auf GitHub</a>
+      <a href="https://github.com/Zenutrix/IT-Desk/releases">Alle Versionen</a>
+    </div>
   </div>
 </section>
 
@@ -85,7 +91,9 @@
 <p>Der Backup-Dienst sichert die Team-Datenbank nach Zeitplan und meldet jedes Ergebnis in die Datenbank. Schlägt eine Sicherung fehl oder bleibt sie länger als 6 Stunden über den geplanten Termin aus, zeigt IT-Desk das <strong>allen</strong> im Team beim nächsten Abgleich an. Administratoren bekommen den Hinweis, auf dem Server nachzusehen.</p>
 <ul><li>Läuft unter Linux (systemd) und Windows (Windows-Dienst), ein Programm ohne weitere Laufzeit.</li><li>PostgreSQL (<code>pg_dump</code>, eigenes Format) und SQL Server (<code>BACKUP DATABASE … COPY_ONLY</code>), auch in Docker.</li><li>Ziele: Ordner (auch eine eingebundene Netzwerkfreigabe), SFTP, FTP (mit oder ohne TLS). Mehrere Ziele je Auftrag.</li><li>Aufbewahrung je Ziel: die neuesten <em>n</em> Sicherungen bleiben, ältere löscht der Dienst. Er löscht nur Dateien mit der ID des Auftrags im Namen, auch nach dem Umbenennen. Ein neuer Auftrag mit dem Namen eines alten fasst dessen Dateien nicht an.</li><li>Die Sicherung ist verschlüsselt wie die Datenbank. Ohne IT-Desk-Konto ist sie unlesbar.</li></ul>
 <h2 id="installieren">Installieren<a class="anchor" href="#installieren" aria-label="Link zu diesem Abschnitt">#</a></h2>
-<p>Aus dem Release das Paket <code>itdesk-backup-service-&lt;version&gt;-linux-x64.tar.gz</code> bzw. <code>-win-x64.zip</code> auf den Datenbankserver kopieren und entpacken. Darin liegen Programm und Installationsskript.</p>
+<p>Das Paket <a href="https://github.com/Zenutrix/IT-Desk/releases/download/v0.4.0-beta.1/itdesk-backup-service-0.4.0-beta.1-linux-x64.tar.gz" data-version-href="https://github.com/Zenutrix/IT-Desk/releases/download/v&lt;version&gt;/itdesk-backup-service-&lt;version&gt;-linux-x64.tar.gz">itdesk-backup-service-<span class="v">0.4.0-beta.1</span>-linux-x64.tar.gz</a> bzw. <a href="https://github.com/Zenutrix/IT-Desk/releases/download/v0.4.0-beta.1/itdesk-backup-service-0.4.0-beta.1-win-x64.zip" data-version-href="https://github.com/Zenutrix/IT-Desk/releases/download/v&lt;version&gt;/itdesk-backup-service-&lt;version&gt;-win-x64.zip">itdesk-backup-service-<span class="v">0.4.0-beta.1</span>-win-x64.zip</a> auf den Datenbankserver kopieren und entpacken. Darin liegen Programm und Installationsskript. Unter Linux direkt auf dem Server:</p>
+<pre data-lang="bash"><code>mkdir -p ~/itdesk-backup &amp;&amp; cd ~/itdesk-backup
+curl -fsSL https://github.com/Zenutrix/IT-Desk/releases/download/v<span class="v">0.4.0-beta.1</span>/itdesk-backup-service-<span class="v">0.4.0-beta.1</span>-linux-x64.tar.gz | tar -xz</code></pre>
 <p><strong>Linux</strong> (auf dem Datenbankserver):</p>
 <pre data-lang="bash"><code>sudo ./install-linux.sh</code></pre>
 <p>Das Skript kopiert das Programm nach <code>/usr/local/bin</code>, legt <code>/etc/itdesk-backup</code> (nur root) an und startet den Dienst <code>itdesk-backup</code>. Protokoll: <code>journalctl -u itdesk-backup</code>.</p>

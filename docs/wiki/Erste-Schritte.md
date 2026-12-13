@@ -16,17 +16,17 @@ Du kannst später wechseln: Eine Datei lässt sich als Sicherung in eine neue Te
 
 ### Schritt 1: IT-Desk installieren
 
-Die neueste Version liegt auf der [Download-Seite](https://it-desk.at/download.html) bzw. direkt
-unter [GitHub Releases](https://github.com/Zenutrix/IT-Desk/releases).
+Die Links und Befehle hier zeigen auf Version `<version>`. Alle Versionen stehen unter
+[GitHub Releases](https://github.com/Zenutrix/IT-Desk/releases), eine Übersicht auf der [Download-Seite](https://it-desk.at/download.html).
 
 ::: os
 @@ Windows
-1. `ITDesk-<version>-win-x64-Setup.exe` herunterladen und doppelklicken.
+1. [ITDesk-<version>-win-x64-Setup.exe](https://github.com/Zenutrix/IT-Desk/releases/download/v<version>/ITDesk-<version>-win-x64-Setup.exe) herunterladen und doppelklicken.
 2. Meldet Windows „Der Computer wurde durch Windows geschützt“: **Weitere Informationen → Trotzdem ausführen**. Das kommt,
    weil IT-Desk neu ist und noch nicht oft heruntergeladen wurde.
 3. Der Installer braucht keine Adminrechte. Updates kommen später von selbst.
 
-Ohne Installation: `ITDesk-<version>-win-x64.zip` entpacken und `ITDesk.exe` starten.
+Ohne Installation: [ITDesk-<version>-win-x64.zip](https://github.com/Zenutrix/IT-Desk/releases/download/v<version>/ITDesk-<version>-win-x64.zip) entpacken und `ITDesk.exe` starten.
 
 Ohne Rückfragen installieren (PowerShell, etwa für die Softwareverteilung; installiert für den angemeldeten Benutzer):
 
@@ -38,11 +38,11 @@ Im Terminal:
 
 ```bash
 mkdir -p ~/it-desk && cd ~/it-desk
-curl -fsSL https://github.com/Zenutrix/IT-Desk/releases/download/<version>/ITDesk-<version>-linux-x64.tar.gz | tar -xz
+curl -fsSL https://github.com/Zenutrix/IT-Desk/releases/download/v<version>/ITDesk-<version>-linux-x64.tar.gz | tar -xz
 ./ITDesk
 ```
 
-`<version>` durch die Version von der Download-Seite ersetzen, zum Beispiel `v0.4.0-beta.1` und `0.4.0-beta.1`.
+Oder [ITDesk-<version>-linux-x64.tar.gz](https://github.com/Zenutrix/IT-Desk/releases/download/v<version>/ITDesk-<version>-linux-x64.tar.gz) im Browser laden und entpacken.
 `tar -xz` entpackt direkt beim Herunterladen. Für einen Eintrag im Startmenü die Datei `ITDesk` mit deiner
 Desktopumgebung verknüpfen.
 @@ macOS
@@ -50,7 +50,7 @@ Für Macs mit Apple-Chip (M1 und neuer). Im Terminal (Programme → Dienstprogra
 
 ```bash
 mkdir -p ~/it-desk && cd ~/it-desk
-curl -fsSL https://github.com/Zenutrix/IT-Desk/releases/download/<version>/ITDesk-<version>-osx-arm64.tar.gz | tar -xz
+curl -fsSL https://github.com/Zenutrix/IT-Desk/releases/download/v<version>/ITDesk-<version>-osx-arm64.tar.gz | tar -xz
 xattr -dr com.apple.quarantine .
 ./ITDesk
 ```
@@ -186,8 +186,12 @@ Geklappt, wenn: Kollegen die Einträge nach ihrer Anmeldung sehen, soweit ihre R
 Das Linux-Skript sichert schon täglich auf den Server selbst. Der Backup-Dienst legt Kopien auf andere Geräte (Ordner,
 Netzwerkfreigabe, SFTP, FTP) und meldet Fehler dem ganzen Team in IT-Desk.
 
-1. Paket `itdesk-backup-service-<version>-linux-x64.tar.gz` bzw. `-win-x64.zip` aus dem Release auf den Datenbankserver
-   kopieren und entpacken.
+1. Paket [itdesk-backup-service-<version>-linux-x64.tar.gz](https://github.com/Zenutrix/IT-Desk/releases/download/v<version>/itdesk-backup-service-<version>-linux-x64.tar.gz) bzw.
+   [itdesk-backup-service-<version>-win-x64.zip](https://github.com/Zenutrix/IT-Desk/releases/download/v<version>/itdesk-backup-service-<version>-win-x64.zip) auf den Datenbankserver
+   kopieren und entpacken. Unter Linux direkt auf dem Server:
+   ```bash
+   curl -fsSL https://github.com/Zenutrix/IT-Desk/releases/download/v<version>/itdesk-backup-service-<version>-linux-x64.tar.gz | tar -xz
+   ```
 2. Installieren:
    ```bash
    sudo ./install-linux.sh            # Linux

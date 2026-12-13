@@ -155,3 +155,11 @@
 .os-js .os-label { display: none; }
 .os-label { font-weight: 700; margin: 0 0 .6em; }
 .os-panel > :last-child { margin-bottom: 1.1em; }
+
+/* Versionswahl */
+.wiki-version { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-top: 18px; font-size: 14px; color: #c9d6e5; }
+.wiki-version select { font: 600 14px var(--font); color: var(--ink); background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.wiki-version select:focus-visible { outline: 2px solid var(--sky); outline-offset: 2px; }
+.wiki-version a { color: #fff; }
+.wiki-article .v { font: inherit; }
+.older-version .wiki-article .v { background: #e9a93a40; border-radius: 3px; }

@@ -81,7 +81,9 @@ dotnet run --project tools/ReleaseTool -- keygen --out C:\sicher\itdesk-update-k
    Bei einem stabilen Release ist nichts zu tun: `…/releases/latest/download/<Datei>` zeigt automatisch darauf.
 7. Website: In `website/download.html` und im Abschnitt `#download-kurz` von `website/index.html` Version, Datum und
    Dateigrößen anpassen (`gh release view v1.2.3 --json assets`), ebenso den Hinweis oben auf der Startseite und
-   `softwareVersion` im JSON-LD. Danach `python website/tools/check_site.py` und die Website hochladen.
+   `softwareVersion` im JSON-LD. Das Wiki stellt sich selbst um: `python website/tools/build_wiki.py` nimmt die neueste
+   Version aus `docs/release-notes` für alle Download-Links und Befehle und bietet ältere in der Versionswahl an.
+   Danach `python website/tools/check_site.py` und die Website hochladen.
 
 ## Wichtige Updates erzwingen
 

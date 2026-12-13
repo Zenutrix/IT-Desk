@@ -40,10 +40,11 @@ jobs:
         include:
           - { os: windows-latest, rid: win-x64 }
           - { os: ubuntu-latest,  rid: linux-x64 }
-          # macOS vorübergehend ausgesetzt (seit 0.2.0-beta.2): GitHub hat bei Engpässen keine Mac-Runner zugeteilt.
-          # Wieder einschalten: Zeile auskommentieren.
-          # - { os: macos-latest,   rid: osx-arm64 }
+          # macOS ist optional: Schlägt der Mac-Build fehl, entsteht der Entwurf trotzdem (siehe „release“).
+          - { os: macos-latest,   rid: osx-arm64 }
     runs-on: ${{ matrix.os }}
+    # Hängt ein Build (etwa ohne Mac-Runner), bricht er nach dieser Zeit ab, statt das Release zu blockieren.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -142,6 +143,8 @@ jobs:
   release:
     name: Release-Entwurf
     needs: build
+    # Auch wenn ein Build fehlschlägt (macOS ist optional). Windows und Linux prüft „Pflichtpakete vorhanden“.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

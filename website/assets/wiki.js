@@ -119,7 +119,8 @@
     const keyOf = (set) => 'itdesk-wiki-tab:' + kinds(set).sort().join('|');
     const load = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
     const save = (key, v) => { try { localStorage.setItem(key, v); } catch { /* Datei direkt geöffnet oder Speicher gesperrt */ } };
-    const guess = /win/i.test(navigator.userAgentData?.platform || navigator.platform || '') ? 'windows' : 'linux';
+    const platform = navigator.userAgentData?.platform || navigator.platform || '';
+    const guess = /win/i.test(platform) ? 'windows' : /mac/i.test(platform) ? 'macos' : 'linux';
     const select = (set, os) => {
       set.querySelectorAll('[role="tab"]').forEach((b) => {
         const on = b.dataset.os === os;

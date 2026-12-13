@@ -21,7 +21,7 @@ Die aktuelle Version gibt es auf der [Download-Seite](https://schoepf-tirol.at/P
 | Windows 10/11 (x64) | `ITDesk-<version>-win-x64-Setup.exe` | Installation pro Benutzer, ohne Adminrechte; Updates kommen automatisch |
 | Windows, portabel | `ITDesk-<version>-win-x64.zip` | Entpacken und `ITDesk.exe` starten |
 | Linux (x64) | `ITDesk-<version>-linux-x64.tar.gz` | Entpacken und `ITDesk` starten |
-| macOS (Apple Silicon) | `ITDesk-<version>-osx-arm64.tar.gz` | derzeit ausgesetzt, folgt mit einem späteren Release |
+| macOS (Apple Silicon) | `ITDesk-<version>-osx-arm64.tar.gz` | Entpacken, einmal `xattr -dr com.apple.quarantine ITDesk` und `./ITDesk` starten (noch nicht von Apple beglaubigt) |
 | Team-Server (Ubuntu/Debian) | `itdesk-server-setup.sh` | Geführte Einrichtung der Team-Datenbank, siehe [Wiki](docs/wiki/Linux-Server-einrichten.md) |
 | Backup-Dienst (Server) | `itdesk-backup-service-<version>-linux-x64.tar.gz` / `-win-x64.zip` | Sicherung der Team-Datenbank nach Zeitplan, siehe [Wiki](docs/wiki/Backup-Dienst.md) |
 

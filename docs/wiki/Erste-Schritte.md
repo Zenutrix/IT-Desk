@@ -42,9 +42,21 @@ curl -fsSL https://github.com/Zenutrix/IT-Desk/releases/download/<version>/ITDes
 ./ITDesk
 ```
 
-`<version>` durch die Version von der Download-Seite ersetzen, zum Beispiel `v0.3.0-beta.1` und `0.3.0-beta.1`.
+`<version>` durch die Version von der Download-Seite ersetzen, zum Beispiel `v0.4.0-beta.1` und `0.4.0-beta.1`.
 `tar -xz` entpackt direkt beim Herunterladen. Für einen Eintrag im Startmenü die Datei `ITDesk` mit deiner
 Desktopumgebung verknüpfen.
+@@ macOS
+Für Macs mit Apple-Chip (M1 und neuer). Im Terminal (Programme → Dienstprogramme → Terminal):
+
+```bash
+mkdir -p ~/it-desk && cd ~/it-desk
+curl -fsSL https://github.com/Zenutrix/IT-Desk/releases/download/<version>/ITDesk-<version>-osx-arm64.tar.gz | tar -xz
+xattr -dr com.apple.quarantine .
+./ITDesk
+```
+
+`xattr` entfernt die Download-Markierung. Das ist nötig, weil IT-Desk noch nicht von Apple beglaubigt ist; sonst
+blockiert macOS den Start mit „kann nicht geöffnet werden“.
 :::
 
 Geklappt, wenn: IT-Desk startet und der Einrichtungsassistent erscheint.

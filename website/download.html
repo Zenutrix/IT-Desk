@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>IT-Desk herunterladen | Windows und Linux</title>
-<meta name="description" content="IT-Desk 0.3.0-beta.1 kostenlos herunterladen: Installer für Windows, portable ZIP, Linux-Paket, Einrichtungsskript für den Team-Server und Backup-Dienst. Direkt von GitHub, mit Prüfsummen.">
+<meta name="description" content="IT-Desk 0.4.0-beta.1 kostenlos herunterladen: Installer für Windows, portable ZIP, Pakete für Linux und macOS, Einrichtungsskript für den Team-Server und Backup-Dienst. Direkt von GitHub, mit Prüfsummen.">
 <link rel="canonical" href="https://it-desk.at/download.html">
 <meta name="robots" content="index, follow">
 <meta property="og:title" content="IT-Desk herunterladen">
@@ -48,7 +48,7 @@
     <div class="wrap">
       <p class="eyebrow">Kostenlos, ohne Registrierung</p>
       <h1>Download<span>.</span></h1>
-      <p class="dl-version">Aktuelle Version: <b>0.3.0-beta.1</b> (Beta, 13. Dezember 2026) · <a href="https://github.com/Zenutrix/IT-Desk/releases/tag/v0.3.0-beta.1">Was ist neu?</a></p>
+      <p class="dl-version">Aktuelle Version: <b>0.4.0-beta.1</b> (Beta, 13. Dezember 2026) · <a href="https://github.com/Zenutrix/IT-Desk/releases/tag/v0.4.0-beta.1">Was ist neu?</a></p>
     </div>
   </div>
 
@@ -60,25 +60,31 @@
         <div class="dl-card">
           <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5 11 4.5v7H4z"/><path d="M13 4.2 20 3v8.5h-7z"/><path d="M4 12.5h7v7l-7-1z"/><path d="M13 12.5h7V21l-7-1.2z"/></svg>Windows</h3>
           <p>Für Windows 10 und 11 (64 Bit). Installiert für deinen Benutzer, ohne Adminrechte.</p>
-          <a class="btn primary" href="https://github.com/Zenutrix/IT-Desk/releases/download/v0.3.0-beta.1/ITDesk-0.3.0-beta.1-win-x64-Setup.exe">Installer herunterladen <small>47 MB</small></a>
-          <a class="btn" href="https://github.com/Zenutrix/IT-Desk/releases/download/v0.3.0-beta.1/ITDesk-0.3.0-beta.1-win-x64.zip">Portabel als ZIP <small>37 MB</small></a>
+          <a class="btn primary" href="https://github.com/Zenutrix/IT-Desk/releases/download/v0.4.0-beta.1/ITDesk-0.4.0-beta.1-win-x64-Setup.exe">Installer herunterladen <small>47 MB</small></a>
+          <a class="btn" href="https://github.com/Zenutrix/IT-Desk/releases/download/v0.4.0-beta.1/ITDesk-0.4.0-beta.1-win-x64.zip">Portabel als ZIP <small>37 MB</small></a>
           <ul>
             <li>Meldet Windows „Der Computer wurde durch Windows geschützt“: <b>Weitere Informationen → Trotzdem ausführen</b>. Der Installer ist noch nicht mit einem Firmenzertifikat signiert.</li>
-            <li>Ohne Rückfragen, etwa für die Softwareverteilung: <code>ITDesk-0.3.0-beta.1-win-x64-Setup.exe --silent</code></li>
+            <li>Ohne Rückfragen, etwa für die Softwareverteilung: <code>ITDesk-0.4.0-beta.1-win-x64-Setup.exe --silent</code></li>
           </ul>
         </div>
         <div class="dl-card">
           <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z"/><path d="m8 10 2.5 2L8 14"/><path d="M12.5 14H16"/></svg>Linux</h3>
           <p>Für aktuelle 64-Bit-Distributionen mit grafischer Oberfläche.</p>
-          <a class="btn primary" href="https://github.com/Zenutrix/IT-Desk/releases/download/v0.3.0-beta.1/ITDesk-0.3.0-beta.1-linux-x64.tar.gz">Paket herunterladen <small>35 MB</small></a>
+          <a class="btn primary" href="https://github.com/Zenutrix/IT-Desk/releases/download/v0.4.0-beta.1/ITDesk-0.4.0-beta.1-linux-x64.tar.gz">Paket herunterladen <small>35 MB</small></a>
           <p>Oder im Terminal herunterladen, entpacken und starten:</p>
 <pre class="cmd">mkdir -p ~/it-desk &amp;&amp; cd ~/it-desk
-curl -fsSL https://github.com/Zenutrix/IT-Desk/releases/download/v0.3.0-beta.1/ITDesk-0.3.0-beta.1-linux-x64.tar.gz | tar -xz
+curl -fsSL https://github.com/Zenutrix/IT-Desk/releases/download/v0.4.0-beta.1/ITDesk-0.4.0-beta.1-linux-x64.tar.gz | tar -xz
 ./ITDesk</pre>
         </div>
-        <div class="dl-card soon">
-          <h3>macOS</h3>
-          <p>Das Paket für Apple Silicon folgt. Über <a href="https://github.com/Zenutrix/IT-Desk">GitHub</a> → „Watch“ → „Releases“ bekommst du eine Nachricht.</p>
+        <div class="dl-card">
+          <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v10H5z"/><path d="M3 18h18"/></svg>macOS</h3>
+          <p>Für Macs mit Apple-Chip (M1 und neuer).</p>
+          <a class="btn primary" href="https://github.com/Zenutrix/IT-Desk/releases/download/v0.4.0-beta.1/ITDesk-0.4.0-beta.1-osx-arm64.tar.gz">Paket herunterladen <small>34 MB</small></a>
+          <p>IT-Desk ist noch nicht von Apple beglaubigt. Darum im Terminal laden und die Download-Markierung entfernen, sonst blockiert macOS den Start:</p>
+<pre class="cmd">mkdir -p ~/it-desk &amp;&amp; cd ~/it-desk
+curl -fsSL https://github.com/Zenutrix/IT-Desk/releases/download/v0.4.0-beta.1/ITDesk-0.4.0-beta.1-osx-arm64.tar.gz | tar -xz
+xattr -dr com.apple.quarantine .
+./ITDesk</pre>
         </div>
       </div>
     </div>
@@ -95,15 +101,16 @@ sudo bash itdesk-server-setup.sh</pre>
         <div class="dl-card">
           <h3>Backup-Dienst</h3>
           <p>Sichert die Team-Datenbank nach Zeitplan in einen Ordner, per SFTP oder FTP und meldet Fehler dem ganzen Team. Für den Datenbankserver.</p>
-          <a class="btn" href="https://github.com/Zenutrix/IT-Desk/releases/download/v0.3.0-beta.1/itdesk-backup-service-0.3.0-beta.1-linux-x64.tar.gz">Linux <small>13 MB</small></a>
-          <a class="btn" href="https://github.com/Zenutrix/IT-Desk/releases/download/v0.3.0-beta.1/itdesk-backup-service-0.3.0-beta.1-win-x64.zip">Windows <small>14 MB</small></a>
+          <a class="btn" href="https://github.com/Zenutrix/IT-Desk/releases/download/v0.4.0-beta.1/itdesk-backup-service-0.4.0-beta.1-linux-x64.tar.gz">Linux <small>13 MB</small></a>
+          <a class="btn" href="https://github.com/Zenutrix/IT-Desk/releases/download/v0.4.0-beta.1/itdesk-backup-service-0.4.0-beta.1-win-x64.zip">Windows <small>14 MB</small></a>
           <p>Anleitung: <a href="wiki/Backup-Dienst.html">Backup-Dienst</a></p>
         </div>
         <div class="dl-card">
           <h3>Download prüfen</h3>
-          <p>Jede Datei hat eine SHA-256-Prüfsumme in <a href="https://github.com/Zenutrix/IT-Desk/releases/download/v0.3.0-beta.1/SHA256SUMS.txt">SHA256SUMS.txt</a>. Vergleichen:</p>
-<pre class="cmd">Get-FileHash .\ITDesk-0.3.0-beta.1-win-x64-Setup.exe   # Windows
-sha256sum ITDesk-0.3.0-beta.1-linux-x64.tar.gz          # Linux</pre>
+          <p>Jede Datei hat eine SHA-256-Prüfsumme in <a href="https://github.com/Zenutrix/IT-Desk/releases/download/v0.4.0-beta.1/SHA256SUMS.txt">SHA256SUMS.txt</a>. Vergleichen:</p>
+<pre class="cmd">Get-FileHash .\ITDesk-0.4.0-beta.1-win-x64-Setup.exe   # Windows
+sha256sum ITDesk-0.4.0-beta.1-linux-x64.tar.gz          # Linux
+shasum -a 256 ITDesk-0.4.0-beta.1-osx-arm64.tar.gz      # macOS</pre>
           <p>Gebaut wird jedes Release öffentlich auf GitHub aus dem Quellcode.</p>
         </div>
       </div>
